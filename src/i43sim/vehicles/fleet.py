@@ -12,6 +12,7 @@ All randomness comes from an explicitly passed ``numpy.random.Generator``.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, fields
 
 import numpy as np
@@ -116,6 +117,7 @@ class Fleet:
         t_arrival_s: Time the vehicle arrived at the entry (incl. waiting) [s].
         t_enter_s: Time the vehicle was inserted into the first cells [s].
         n_stops: Number of times the vehicle came to a stop (v > 0 → v = 0).
+        climb_cap: Fractional speed cap on the climb [cells/step]; ``inf`` = none.
     """
 
     vid: IntArray = field(default_factory=_ints)
@@ -128,6 +130,7 @@ class Fleet:
     t_arrival_s: FloatArray = field(default_factory=_floats)
     t_enter_s: FloatArray = field(default_factory=_floats)
     n_stops: IntArray = field(default_factory=_ints)
+    climb_cap: FloatArray = field(default_factory=_floats)
 
     @property
     def size(self) -> int:
@@ -143,6 +146,7 @@ class Fleet:
         t_s: float,
         vid: int,
         t_arrival_s: float | None = None,
+        climb_cap: float = math.inf,
     ) -> None:
         """Insert a vehicle keeping the order by head cell; caller checks free cells."""
         i = int(np.searchsorted(self.head_cell, head_cell, side="left"))
@@ -157,6 +161,7 @@ class Fleet:
             "t_arrival_s": t_s if t_arrival_s is None else t_arrival_s,
             "t_enter_s": t_s,
             "n_stops": 0,
+            "climb_cap": climb_cap,
         }
         for f in fields(self):
             arr = getattr(self, f.name)

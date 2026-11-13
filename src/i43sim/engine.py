@@ -22,8 +22,9 @@ for arrivals, CA, pedestrians and buses are spawned with ``SeedSequence.spawn`` 
 changing one process does not shift the random numbers of the others.
 
 Implemented layers: 3 (open road, Poisson arrivals, speed limits per cell, vehicle lengths
-and legal speed caps). Layers 4–6 (second lane and merge, grade, signal, buses) are listed
-in :attr:`SimulationEngine.features_not_modelled` and ignored until implemented.
+and legal speed caps), 4 (climbing lane, lane changes, zip / early merge) and 5 (climb
+speed of heavy vehicles). Layer 6 (signal, buses) is listed in
+:attr:`SimulationEngine.features_not_modelled` and ignored until implemented.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ import simpy
 
 import i43sim
 from i43sim import units
+from i43sim.ca.grade import GradeParams, apply_climb_cap, climb_cap_cells, draw_climb_speed_kmh
 from i43sim.ca.lanes import LaneChangeParams, MergeParams, MergeStrategy, lane_change_step
 from i43sim.ca.nasch import FREE_GAP, step_open
 from i43sim.config import SimulationConfig
@@ -159,7 +161,6 @@ class SimulationEngine:
         """Enabled config features that the implemented layers do not model yet."""
         cfg = self.config
         out = []
-        out.append("vliv sklonu na rychlost kamionů – vrstva 5")
         if cfg.signal.enabled:
             out.append("semafor pro chodce – vrstva 6")
         if cfg.buses.enabled:
@@ -216,6 +217,21 @@ class SimulationEngine:
         self.heavy_by_kind = np.zeros(n_kinds, dtype=bool)
         for kind, vt in self.types.items():
             self.heavy_by_kind[int(kind)] = vt.is_heavy
+        self.grade: GradeParams | None = None
+        if cfg.grade.enabled:
+            g = cfg.grade
+            self.grade = GradeParams(
+                climb_cells=self.road.cell_range(
+                    self.road.points_s_m[g.climb_start_point],
+                    self.road.points_s_m[g.climb_end_point],
+                ),
+                climb_kinds=frozenset(VehicleKind.from_data_name(t) for t in g.climb_types),
+                loaded_kinds=frozenset(VehicleKind.from_data_name(t) for t in g.loaded_types),
+                loaded_share=g.loaded_share,
+                loaded_climb_kmh=g.loaded_climb_kmh,
+                other_climb_kmh=g.other_climb_kmh,
+                rounding=g.vmax_rounding,
+            )
         self.profile, self.mix = build_demand(
             self.inputs, cfg.demand, cfg.vehicles, cfg.window.start_clock
         )
@@ -232,6 +248,7 @@ class SimulationEngine:
                 max_gap_cells=math.floor(cfg.metrics.queue_max_gap_m / self.cell_m + 1e-9),
             ),
             self.cell_m,
+            self.dt,
         )
         self.fleet = Fleet()
         self.entry_queue: deque[Arrival] = deque()
@@ -277,6 +294,11 @@ class SimulationEngine:
         if f.size:
             heads = np.clip(f.head_cell, 0, self.n_cells - 1)
             vmax = self.vmax_table[f.kind, heads]
+            on_climb = None
+            if self.grade is not None:
+                apply_climb_cap(vmax, f.head_cell, f.climb_cap, self.grade, self.streams.heavy)
+                c0, c1 = self.grade.climb_cells
+                on_climb = (f.head_cell >= c0) & (f.head_cell < c1)
             x_new = f.head_cell.copy()
             v_new = f.speed.copy()
             for lane in (0, 1):
@@ -291,6 +313,8 @@ class SimulationEngine:
                     blocked, self.streams.ca,
                 )  # fmt: skip
             f.n_stops = f.n_stops + ((f.speed > 0) & (v_new == 0))
+            if on_climb is not None:
+                self.metrics.on_climb(t_s, v_new, on_climb, np.isfinite(f.climb_cap))
             f.head_cell, f.speed = x_new, v_new
             order = np.argsort(f.head_cell, kind="stable")
             if np.any(order != np.arange(f.size)):
@@ -323,8 +347,12 @@ class SimulationEngine:
             return
         head = length - 1
         speed = int(min(self.vmax_table[int(arrival.kind), head], rear_first - head - 1))
+        cap = math.inf
+        if self.grade is not None:
+            climb_kmh = draw_climb_speed_kmh(arrival.kind, self.grade, self.streams.heavy)
+            cap = climb_cap_cells(climb_kmh, self.cell_m, self.dt)
         f.spawn(vt, lane=0, head_cell=head, speed=speed, t_s=t_s, vid=self.next_vid,
-                t_arrival_s=arrival.t_s)  # fmt: skip
+                t_arrival_s=arrival.t_s, climb_cap=cap)  # fmt: skip
         self.next_vid += 1
         self.entry_queue.popleft()
 

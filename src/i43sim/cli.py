@@ -160,6 +160,8 @@ def run(
             f"  zastavení na vozidlo:  {m.stops_per_vehicle:.2f}\n"
             f"  změny pruhu / vozidlo: {m.lane_changes_per_vehicle:.2f} "
             f"(z toho povinné zařazení na konci pruhu: {m.mandatory_merges})\n"
+            f"  rychlost ve stoupání:  těžká {m.climb_speed_slowed_kmh:.0f} km/h, "
+            f"ostatní {m.climb_speed_other_kmh:.0f} km/h\n"
             f"  max. fronta před vstupem: {m.max_entry_queue_veh} voz"
         )
         if result.output_dir:
