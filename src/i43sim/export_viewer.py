@@ -279,6 +279,7 @@ def export_for_viewer(
             "t_enter": veh["t_enter_s"].to_numpy(np.float32),
             "t_exit": veh["t_exit_s"].to_numpy(np.float32),
             "kind": veh["kind"].to_numpy(np.uint8),
+            **({"trait": veh["trait"].to_numpy(np.uint8)} if "trait" in veh else {}),
         }
     )
     (out_dir / "vehicles.bin").write_bytes(vblob)

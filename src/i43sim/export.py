@@ -68,6 +68,7 @@ VEHICLE_COLUMNS: Final[dict[str, str]] = {
     "t_enter_s": "float32",  # first recorded tick on the road [s]
     "t_exit_s": "float32",  # last recorded tick on the road [s]; nan = still on the road
     "trip": "string",  # bus trip id (GTFS), "" for other vehicles
+    "trait": "uint8",  # driver behaviour flags at entry (vehicles.fleet.TRAIT_*)
 }
 
 #: Arrays in ``occupancy.npz`` (shape: ticks × lanes × cells).
@@ -169,7 +170,7 @@ class TrajectoryRecorder:
         self._speed: list[NDArray[np.int8]] = []
         self._kind: list[NDArray[np.int8]] = []
         self._t: list[float] = []
-        # vehicle id → [kind, t_arrival, first t, last t]
+        # vehicle id → [kind, t_arrival, first t, last t, trait at entry]
         self._veh: dict[int, list[float]] = {}
 
     def record(self, step: int, t_s: float, state: Fleet) -> None:
@@ -203,12 +204,12 @@ class TrajectoryRecorder:
         self._kind.append(kind)
         self._t.append(t_s)
         veh = self._veh
-        for vid, knd, t_arr in zip(
-            f.vid.tolist(), f.kind.tolist(), f.t_arrival_s.tolist(), strict=True
+        for vid, knd, t_arr, trait in zip(
+            f.vid.tolist(), f.kind.tolist(), f.t_arrival_s.tolist(), f.trait.tolist(), strict=True
         ):
             row = veh.get(vid)
             if row is None:
-                veh[vid] = [knd, t_arr, t_s, t_s]
+                veh[vid] = [knd, t_arr, t_s, t_s, trait]
             else:
                 row[3] = t_s
 
@@ -242,6 +243,7 @@ class TrajectoryRecorder:
                 "t_enter_s": [r[2] for r in rows],
                 "t_exit_s": [float("nan") if r[3] == last_t else r[3] for r in rows],
                 "trip": [trip_of.get(v, "") for v in ids],
+                "trait": [int(r[4]) for r in rows],
             }
         )
         return df.astype(VEHICLE_COLUMNS)

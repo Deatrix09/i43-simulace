@@ -24,7 +24,7 @@ from i43sim.config import (
 from i43sim.engine import N_LANES, SimulationEngine
 from i43sim.export import TrajectoryRecorder
 from i43sim.road.loader import build_road
-from i43sim.vehicles.fleet import Fleet
+from i43sim.vehicles.fleet import TRAIT_LEFT_HEAVY, Fleet
 from i43sim.vehicles.types import VehicleKind, build_vehicle_types
 
 
@@ -161,7 +161,12 @@ def test_two_lane_invariants(strategy: str) -> None:
     assert left["head_cell"].max() < merge.lane_end_cell
     rears = left["head_cell"] - np.array([TYPES[VehicleKind(k)].length_cells for k in left["kind"]])
     assert (rears + 1 >= merge.lane_start_cell).all()
-    assert not left["kind"].isin([int(VehicleKind.SOUPRAVA), int(VehicleKind.NAKLADNI_SOLO)]).any()
+    # trucks keep right, except those drawn as "uses the left lane" (TRAIT_LEFT_HEAVY)
+    trait = rec.vehicles().set_index("vehicle_id")["trait"]
+    heavy_left = left[
+        left["kind"].isin([int(VehicleKind.SOUPRAVA), int(VehicleKind.NAKLADNI_SOLO)])
+    ]
+    assert ((trait.loc[heavy_left["vehicle_id"]].to_numpy() & TRAIT_LEFT_HEAVY) > 0).all()
     # no two vehicles overlap in a lane at any tick
     length_of = {int(k): t.length_cells for k, t in TYPES.items()}
     t2 = traj.assign(rear=traj["head_cell"] - traj["kind"].map(length_of) + 1)

@@ -23,6 +23,13 @@ and T4 and relax T2/T3 to "the target cells are free and the follower in the tar
 can brake" (``gap_o ≥ 0``, ``gap_o,back ≥ v_back``) – in NaSch the follower then brakes to
 its new gap in the same tick, so no collision is possible.
 
+Driver heterogeneity (own observation on I/43, 11/2026; shares are assumptions):
+
+* **cut-in drivers** (``cut_in``) already force their way right ``cut_in_from_cell`` before
+  the mandatory zone, with the relaxed "mandatory" gaps (the follower brakes),
+* **heavy vehicles using the left lane** (``left_heavy``) ignore ``trucks_keep_right`` and
+  do not return right voluntarily – they stay left until the mandatory merge.
+
 The sub-step runs before the NaSch update, in two sequential passes (left → right incl.
 mandatory merges, then right → left) so opposite moves never conflict. Lateral moves keep
 the speed. Units: cells, cells/step.
@@ -80,6 +87,7 @@ class MergeParams:
         lane_end_cell: First cell where the left lane no longer exists (obstacle) [cells].
         mandatory_from_cell: From this cell on, left-lane vehicles must merge right [cells].
         no_entry_from_cell: From this cell on, nobody may enter the left lane [cells].
+        cut_in_from_cell: From this cell on, cut-in drivers force their way right [cells].
     """
 
     strategy: MergeStrategy
@@ -87,6 +95,7 @@ class MergeParams:
     lane_end_cell: int
     mandatory_from_cell: int
     no_entry_from_cell: int
+    cut_in_from_cell: int = -1  # -1 = same as mandatory_from_cell
 
     def __post_init__(self) -> None:
         if not (
@@ -105,15 +114,22 @@ class MergeParams:
         lane_end_cell: int,
         zip_zone_cells: int,
         early_merge_cells: int | None,
+        cut_in_cells: int = 0,
     ) -> MergeParams:
-        """Derive the mandatory / no-entry cells from the strategy."""
+        """Derive the mandatory / no-entry / cut-in cells from the strategy."""
         if strategy is MergeStrategy.EARLY:
             if early_merge_cells is None:
                 raise ValueError("early merge needs merge.early_merge_distance_m")
             start = max(lane_start_cell, lane_end_cell - early_merge_cells)
-            return cls(strategy, lane_start_cell, lane_end_cell, start, start)
-        start = max(lane_start_cell, lane_end_cell - zip_zone_cells)
-        return cls(strategy, lane_start_cell, lane_end_cell, start, start)
+        else:
+            start = max(lane_start_cell, lane_end_cell - zip_zone_cells)
+        cut = max(lane_start_cell, start - max(0, cut_in_cells))
+        return cls(strategy, lane_start_cell, lane_end_cell, start, start, cut)
+
+    @property
+    def cut_in_start(self) -> int:
+        """First cell where cut-in drivers force their way right."""
+        return self.mandatory_from_cell if self.cut_in_from_cell < 0 else self.cut_in_from_cell
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +198,7 @@ class LaneChangeStats:
     to_left: int
     to_right: int
     mandatory: int
+    cut_ins: int = 0
 
 
 def lane_change_step(
@@ -191,6 +208,8 @@ def lane_change_step(
     params: LaneChangeParams,
     merge: MergeParams,
     rng: np.random.Generator,
+    cut_in: BoolArray | None = None,
+    left_heavy: BoolArray | None = None,
 ) -> LaneChangeStats:
     """Apply one lane-change sub-step to ``fleet`` in place.
 
@@ -201,9 +220,11 @@ def lane_change_step(
         params: Rule parameters.
         merge: Left-lane geometry and merge strategy.
         rng: Random generator (one uniform per vehicle and pass is always drawn).
+        cut_in: Per-vehicle flag of drivers who cut in before the merge zone.
+        left_heavy: Per-vehicle flag of heavy vehicles that use the left lane.
 
     Returns:
-        Number of changes to the left, to the right and how many of those were mandatory.
+        Changes to the left / right, how many were mandatory and how many were cut-ins.
     """
     n = fleet.size
     u_right = rng.random(n)
@@ -215,26 +236,33 @@ def lane_change_step(
     lane = fleet.lane
     vmax_back = vmax_lookback[np.clip(x - length + 1, 0, vmax_lookback.size - 1)]
     extra = params.lookahead_extra_cells
+    no = np.zeros(n, dtype=bool)
+    cut = no if cut_in is None else cut_in
+    stay_left = no if left_heavy is None else left_heavy
 
     # ---- pass 1: left → right (keep right / mandatory merge)
     left = np.flatnonzero(lane == LEFT)
     right = np.flatnonzero(lane == RIGHT)
     to_right = np.zeros(n, dtype=bool)
     mandatory = np.zeros(n, dtype=bool)
+    cut_ins = np.zeros(n, dtype=bool)
     if left.size:
         g = other_lane_gaps(x[left], length[left], x[right], length[right], v[right])
         own = _own_gaps(x[left], length[left], end)
         must = x[left] >= merge.mandatory_from_cell
+        early_cut = cut[left] & ~must & (x[left] >= merge.cut_in_start)
         safe = (g.ahead > v[left] + extra) & (g.back > vmax_back[left])
         incentive = (
             np.ones(left.size, dtype=bool)
             if params.rule_set == "asymmetric"
             else own < v[left] + extra
         )
-        voluntary = incentive & safe & (u_right[left] < params.p_change)
-        forced = must & (g.ahead >= 0) & (g.back >= g.v_back)
+        voluntary = incentive & safe & (u_right[left] < params.p_change) & ~stay_left[left]
+        squeeze = (g.ahead >= 0) & (g.back >= g.v_back)  # target free, follower can brake
+        forced = (must | early_cut) & squeeze
         to_right[left] = voluntary | forced
-        mandatory[left] = forced & ~voluntary
+        mandatory[left] = forced & ~voluntary & must
+        cut_ins[left] = forced & ~voluntary & early_cut
     lane = np.where(to_right, RIGHT, lane)
 
     # ---- pass 2: right → left (overtaking) on the updated state
@@ -248,11 +276,14 @@ def lane_change_step(
         inside = (xr - lr + 1 >= merge.lane_start_cell) & (xr < merge.no_entry_from_cell)
         allowed = inside & ~to_right[right]  # no immediate ping-pong within one tick
         if params.trucks_keep_right:
-            allowed &= ~heavy[right]
+            allowed &= ~heavy[right] | stay_left[right]
         incentive = own < vr + extra
         safe = (g.ahead > vr + extra) & (g.back > vmax_back[right])
         to_left[right] = allowed & incentive & safe & (u_left[right] < params.p_change)
     fleet.lane = np.where(to_left, LEFT, lane).astype(np.int64)
     return LaneChangeStats(
-        to_left=int(to_left.sum()), to_right=int(to_right.sum()), mandatory=int(mandatory.sum())
+        to_left=int(to_left.sum()),
+        to_right=int(to_right.sum()),
+        mandatory=int(mandatory.sum()),
+        cut_ins=int(cut_ins.sum()),
     )

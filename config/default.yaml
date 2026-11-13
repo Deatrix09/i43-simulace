@@ -53,6 +53,9 @@ lanes:
   lookahead_extra_cells: 1        # Rickert 1996: l = l_o = v + 1
   p_change: 0.5                   # Rickert 1996 testují 1 a 0,5; 0,5 tlumí „ping-pong“ ~5×
                                   # a tok skoro nemění. Kalibrovat (krok 7).
+  heavy_left_share: 0.25          # PŘEDPOKLAD – vlastní pozorování (11/2026): část kamionů a
+                                  # autobusů jede v levém stoupacím pruhu a zařadí se až na konci;
+                                  # podíl neměřen, doměřit
 
 merge:
   strategy: zip                   # zadání: zip = střídání až na konci pruhu; S3 porovná obě.
@@ -62,6 +65,10 @@ merge:
   early_merge_distance_m: 402.3   # InTrans/Iowa State (2015), Modeling Merging Behavior at
                                   # Lane Drops, s. 29: early merge = zákaz vjezdu do končícího
                                   # pruhu ¼ míle (402 m) před koncem. Zadání: „stovky metrů“.
+  cut_in_share: 0.15              # PŘEDPOKLAD – vlastní pozorování (11/2026): část řidičů se
+                                  # „vřízne“ zprava už před zónou zipu do mezery, kde musí
+                                  # vozidlo za nimi brzdit; podíl neměřen, doměřit
+  cut_in_distance_m: 150          # PŘEDPOKLAD: odkud před začátkem zóny zipu (P3) to zkoušejí
 
 signal:
   enabled: true
@@ -81,8 +88,14 @@ signal:
   # 7:00–8:30 (cesta na zastávku, děti do školy). Četnosti samotné jsou PŘEDPOKLAD bez podkladu,
   # kalibrovat podle zdržení (Londin 2022, tab. 3) a doměřit. Citlivost: S8 (otázka 2).
   pedestrian_rate_per_h: 30       # mimo špičku – předpoklad (1 stisk za 2 min)
-  pedestrian_peak_rate_per_h: 60  # ve špičce – předpoklad (2× mimo špičku)
-  pedestrian_peak_window: ["07:00", "08:30"]  # vlastní pozorování
+  pedestrian_peak_rate_per_h: 120 # ve špičce – PŘEDPOKLAD (vlastní pozorování 11/2026: v době
+                                  # cesty do školy a příjezdů autobusů se mačká „mnohem častěji“;
+                                  # 2 stisky/min), doměřit počty stisků po 15 min
+  pedestrian_peak_window: ["06:45", "08:00"]  # vlastní pozorování (11/2026): děti do školy,
+                                  # nejvíc autobusů
+  bus_press_stops: ["Lipůvka"]    # zastávka hned za přechodem: vystupující jdou zpět k přechodu
+  bus_press_probability: 0.7      # PŘEDPOKLAD: aspoň jeden vystupující přechází – doměřit
+  bus_press_delay_s: [15, 45]     # chůze ~40 m od zastávky k tlačítku (1,0–2,7 m/s) – odhad
 
 buses:
   enabled: true
@@ -94,6 +107,21 @@ buses:
                                   # zasahuje do vozovky (pozorování; Londin 2022, s. 27 a 48)
   # Zastávka na znamení: autobus v modelu staví vždy (počet výstupů/nástupů neznáme).
   bay_exit_priority: true         # řidiči autobus ze zastávky pouštějí (Londin 2022, s. 27)
+
+side_road:
+  # Přítok z vedlejší silnice zprava – II/379 od Tišnova, zaústění P7 (STOP na II/379),
+  # podle OSM 12,6 m za přechodem se semaforem (s = 2502,5 m).
+  enabled: true
+  point: P7
+  demand_share_of_main: null      # null = z CSD 2025: (SV 6-0360 − SV 6-0370) / SV 6-0370
+                                  # = (18 290 − 16 007) / 16 007 = 14,3 % hlavního proudu;
+  count_section_after: "6-0360"   # PŘEDPOKLAD: stejný ranní průběh a podíl směru jako I/43
+  count_section_before: "6-0370"
+  courtesy_kinds: [nakladni_solo, souprava, autobus]  # vlastní pozorování (11/2026): pouštějí
+                                  # nejčastěji kamioňáci a autobusáci, i na zelenou
+  courtesy_probability_listed: 0.3   # PŘEDPOKLAD – neměřeno, doměřit
+  courtesy_probability_other: 0.03   # PŘEDPOKLAD – neměřeno
+  courtesy_lookahead_m: 30        # rozhoduje se řidič do 30 m před zaústěním (odhad)
 
 demand:
   profile: quarter_hourly         # vstupy.demand.quarter_hourly (odhad TP 189 × CSD 2025)

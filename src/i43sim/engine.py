@@ -47,7 +47,7 @@ from i43sim.ca.grade import GradeParams, apply_climb_cap, climb_cap_cells, draw_
 from i43sim.ca.lanes import LaneChangeParams, MergeParams, MergeStrategy, lane_change_step
 from i43sim.ca.nasch import FREE_GAP, step_open
 from i43sim.config import SimulationConfig
-from i43sim.events.arrivals import Arrival, arrival_process, build_demand
+from i43sim.events.arrivals import Arrival, DemandProfile, arrival_process, build_demand
 from i43sim.events.buses import (
     BusState,
     BusTrip,
@@ -76,7 +76,13 @@ from i43sim.export import (
 from i43sim.metrics import MetricsCollector, QueueDefinition, RunMetrics
 from i43sim.road.loader import build_road
 from i43sim.schemas import InputsData, RoadData
-from i43sim.vehicles.fleet import Fleet
+from i43sim.vehicles.fleet import (
+    TRAIT_COURTEOUS,
+    TRAIT_CUT_IN,
+    TRAIT_LEFT_HEAVY,
+    TRAIT_SIDE_ROAD,
+    Fleet,
+)
 from i43sim.vehicles.types import VehicleKind, build_vehicle_types, vmax_map_for
 
 #: Number of lanes in exports (right + climbing lane), even while only lane 0 is used.
@@ -103,6 +109,8 @@ class RandomStreams:
         pedestrians: Pedestrian arrivals at the signal.
         buses: Bus dwell times.
         heavy: Climb speed of heavy vehicles.
+        behavior: Driver traits (cut-in, left lane, courtesy) and bus-passenger presses.
+        side: Arrivals and vehicle types on the side road.
     """
 
     arrivals: np.random.Generator
@@ -110,11 +118,16 @@ class RandomStreams:
     pedestrians: np.random.Generator
     buses: np.random.Generator
     heavy: np.random.Generator
+    behavior: np.random.Generator
+    side: np.random.Generator
 
     @classmethod
     def from_seed(cls, seed: int) -> RandomStreams:
-        """Spawn the sub-streams from a single run seed (``SeedSequence.spawn``)."""
-        children = np.random.SeedSequence(seed).spawn(5)
+        """Spawn the sub-streams from a single run seed (``SeedSequence.spawn``).
+
+        Children are indexed, so adding streams at the end keeps the earlier ones unchanged.
+        """
+        children = np.random.SeedSequence(seed).spawn(7)
         gens = [np.random.default_rng(c) for c in children]
         return cls(*gens)
 
@@ -216,6 +229,7 @@ class SimulationEngine:
                 lane_end_cell=lane_range[1],
                 zip_zone_cells=zip_cells,
                 early_merge_cells=None if early is None else round(early / self.cell_m),
+                cut_in_cells=round(cfg.merge.cut_in_distance_m / self.cell_m),
             )
             self.lane_params = LaneChangeParams(
                 rule_set=cfg.lanes.rule_set,
@@ -296,6 +310,23 @@ class SimulationEngine:
             self.bus_trips = trips_from_data(
                 self.inputs.buses.arrivals, cfg.window.start_clock, self.t_end_s
             )
+        # bus passengers walking back to the crossing (stops right after the signal)
+        self.bus_press_stop_s = {
+            stop_s[n] for n in cfg.signal.bus_press_stops if n in stop_s
+        } if self.signal is not None else set()  # fmt: skip
+        unknown = set(cfg.signal.bus_press_stops) - set(stop_s)
+        if unknown:
+            raise ValueError(f"signal.bus_press_stops: neznámé zastávky {sorted(unknown)}")
+        # side road (II/379 at P7): own Poisson stream, STOP sign, courtesy of main-road drivers
+        sr = cfg.side_road
+        self.side_queue: deque[Arrival] = deque()
+        self.side_cell = self.road.cell_of_point(sr.point) if sr.enabled else -1
+        self.side_share = self._side_share() if sr.enabled else 0.0
+        self.courtesy_p = np.full(n_kinds, sr.courtesy_probability_other)
+        for name in sr.courtesy_kinds:
+            self.courtesy_p[int(VehicleKind.from_data_name(name))] = sr.courtesy_probability_listed
+        self.courtesy_lookahead = max(1, round(sr.courtesy_lookahead_m / self.cell_m))
+        self.yielding_vid = -1  # main-road vehicle currently stopping to let one in
         pts = self.road.points_s_m
         self.metrics = MetricsCollector(
             cfg.window.warmup_s,
@@ -324,6 +355,18 @@ class SimulationEngine:
                 self.env, self.profile, self.mix.sample, self._on_arrival, self.streams.arrivals
             )
         )
+        if self.side_share > 0:
+            side_profile = DemandProfile(
+                self.profile.interval_s,
+                tuple(r * self.side_share for r in self.profile.rates_vph),
+                self.profile.t0_s,
+            )
+            self.env.process(
+                arrival_process(
+                    self.env, side_profile, self.mix.sample, self._on_side_arrival,
+                    self.streams.side,
+                )
+            )  # fmt: skip
         if self.signal is not None:
             self.env.process(signal_controller(self.env, self.signal))
             self.env.process(pedestrian_process(self.env, self.signal, self.streams.pedestrians))
@@ -336,6 +379,30 @@ class SimulationEngine:
         self.entry_queue.append(arrival)
         self.n_arrived += 1
         self.metrics.on_arrival(arrival.t_s)
+
+    def _on_side_arrival(self, arrival: Arrival) -> None:
+        self.side_queue.append(arrival)
+        self.n_arrived += 1  # conservation only; not part of the corridor demand
+
+    def _side_share(self) -> float:
+        """Side-road inflow / main demand: config value or CSD 2025 (after − before) / before."""
+        sr = self.config.side_road
+        if sr.demand_share_of_main is not None:
+            return sr.demand_share_of_main
+        csd = self.inputs.traffic_counts.csd_2025
+        after = float(csd[sr.count_section_after]["SV"])
+        before = float(csd[sr.count_section_before]["SV"])
+        return max(0.0, (after - before) / before)
+
+    def _bus_press(self, env: Any, delay_s: float, trip_id: str) -> Generator[Any, Any]:
+        """Passengers of a bus walk back to the crossing and press the button."""
+        yield env.timeout(delay_s)
+        if self.signal is not None:
+            t = float(env.now)
+            self.signal.press(t)
+            self.metrics.on_bus_press(t)
+            s_sig = self.road.points_s_m[self.config.signal.point]
+            self.events.append((t, "bus_press", s_sig, trip_id))
 
     def _on_bus(self, trip: BusTrip) -> None:
         """A timetable bus reaches its entry (s = 0 → entry queue, else side road)."""
@@ -364,9 +431,12 @@ class SimulationEngine:
         if f.size and self.merge is not None:
             stats = lane_change_step(
                 f, self.vmax_lookback, self.heavy_by_kind[f.kind], self.lane_params, self.merge,
-                self.streams.ca,
+                self.streams.ca, cut_in=(f.trait & TRAIT_CUT_IN) > 0,
+                left_heavy=(f.trait & TRAIT_LEFT_HEAVY) > 0,
             )  # fmt: skip
-            self.metrics.on_lane_changes(t_s, stats.to_left + stats.to_right, stats.mandatory)
+            self.metrics.on_lane_changes(
+                t_s, stats.to_left + stats.to_right, stats.mandatory, stats.cut_ins
+            )
         if f.size:
             heads = np.clip(f.head_cell, 0, self.n_cells - 1)
             vmax = self.vmax_table[f.kind, heads]
@@ -380,6 +450,7 @@ class SimulationEngine:
                 if cap is not None:
                     vmax[i] = min(int(vmax[i]), cap)
             red = self.signal is not None and self.signal.is_red
+            courtesy_cell = self._courtesy_block(f)
             x_new = f.head_cell.copy()
             v_new = f.speed.copy()
             for lane in (0, 1):
@@ -391,6 +462,8 @@ class SimulationEngine:
                     cells.append(self.signal.cell)
                 if lane == 1 and self.merge is not None:
                     cells.append(self.merge.lane_end_cell)
+                if lane == 0 and courtesy_cell is not None:
+                    cells.append(courtesy_cell)
                 blocked = np.unique(np.array(cells, dtype=np.int64))
                 x_new[m], v_new[m] = step_open(
                     f.head_cell[m], f.speed[m], f.length_cells[m], vmax[m], f.p_slowdown[m],
@@ -411,6 +484,7 @@ class SimulationEngine:
                                  self._draw_dwell):  # fmt: skip
                     s_stop = st.trip.stop_s_m[stop]
                     self.events.append((t_s, "bus_stop_start", s_stop, st.trip.trip_id))
+                    self._maybe_bus_press(s_stop, st.trip.trip_id)
                     cell = int(f.head_cell[i])
                     if self.bay_used.get(cell, 0) < self.bay_capacity.get(cell, 0):
                         self.bay_used[cell] += 1
@@ -431,12 +505,16 @@ class SimulationEngine:
                         self.events.append((t_s, "bus_exit", self.road.length_m,
                                             st_exit.trip.trip_id))  # fmt: skip
                         continue
+                    if int(f.trait[j]) & TRAIT_SIDE_ROAD:
+                        continue  # joined at P7: not part of the corridor travel times
                     self.metrics.on_exit(
                         t_s, float(f.t_arrival_s[j]), float(f.t_enter_s[j]), int(f.n_stops[j])
                     )
                 self.n_exited += int(exited.sum())
                 self.fleet = f.remove(exited)
         self.metrics.on_tick(t_s, self.fleet, len(self.entry_queue))
+        if self.side_cell >= 0:
+            self.metrics.on_side_queue(len(self.side_queue))
         if self.recorder is not None:
             self.recorder.record(k, t_s, self.fleet)
 
@@ -454,16 +532,17 @@ class SimulationEngine:
 
     def _spawn(
         self, kind: VehicleKind, head: int, speed: int, t_s: float, t_arrival_s: float,
-        trip: BusTrip | None,
+        trip: BusTrip | None, extra_trait: int = 0,
     ) -> None:  # fmt: skip
-        """Put a vehicle on the right lane (climb speed draw, bus state)."""
+        """Put a vehicle on the right lane (climb speed, driver traits, bus state)."""
         vt = self.types[kind]
         cap = math.inf
         if self.grade is not None:
             climb_kmh = draw_climb_speed_kmh(kind, self.grade, self.streams.heavy)
             cap = climb_cap_cells(climb_kmh, self.cell_m, self.dt)
+        trait = extra_trait | self._draw_traits(kind)
         self.fleet.spawn(vt, lane=0, head_cell=head, speed=speed, t_s=t_s, vid=self.next_vid,
-                         t_arrival_s=t_arrival_s, climb_cap=cap)  # fmt: skip
+                         t_arrival_s=t_arrival_s, climb_cap=cap, trait=trait)  # fmt: skip
         if trip is not None:
             self.bus_states[self.next_vid] = BusState(
                 trip=trip,
@@ -473,6 +552,93 @@ class SimulationEngine:
             self.bus_vid[trip.trip_id] = self.next_vid
             self.events.append((t_s, "bus_enter", trip.entry_s_m, trip.trip_id))
         self.next_vid += 1
+
+    def _draw_traits(self, kind: VehicleKind) -> int:
+        """Driver behaviour flags; always three uniforms per vehicle (reproducible stream)."""
+        u_cut, u_left, u_court = self.streams.behavior.random(3)
+        cfg = self.config
+        trait = 0
+        if u_cut < cfg.merge.cut_in_share:
+            trait |= TRAIT_CUT_IN
+        if (self.heavy_by_kind[int(kind)] or kind is VehicleKind.AUTOBUS) and (
+            u_left < cfg.lanes.heavy_left_share
+        ):
+            trait |= TRAIT_LEFT_HEAVY
+        if self.side_cell >= 0 and u_court < self.courtesy_p[int(kind)]:
+            trait |= TRAIT_COURTEOUS
+        return trait
+
+    def _maybe_bus_press(self, s_stop: float, trip_id: str) -> None:
+        """A bus stopped where passengers cross back over the signalised crossing."""
+        if self.signal is None or s_stop not in self.bus_press_stop_s:
+            return
+        u, w = self.streams.behavior.random(2)
+        sc = self.config.signal
+        if u < sc.bus_press_probability:
+            a, b = sc.bus_press_delay_s
+            self.env.process(self._bus_press(self.env, a + (b - a) * float(w), trip_id))
+
+    def _side_rear(self) -> int:
+        """Rear cell of the first waiting side-road vehicle at the junction."""
+        if not self.side_queue:
+            return self.side_cell
+        return self.side_cell - self.types[self.side_queue[0].kind].length_cells + 1
+
+    def _courtesy_block(self, f: Fleet) -> int | None:
+        """Cell the yielding main-road vehicle stops before (``None`` = nobody yields).
+
+        The nearest right-lane vehicle upstream of the junction decides once: a courteous
+        driver within ``courtesy_lookahead`` who can still stop leaves a gap for one vehicle.
+        """
+        if self.side_cell < 0 or not self.side_queue:
+            self.yielding_vid = -1
+            return None
+        rear = self._side_rear()
+        r = np.flatnonzero((f.lane == 0) & (f.head_cell < rear))
+        if r.size == 0:
+            self.yielding_vid = -1
+            return None
+        i = int(r[-1])  # nearest upstream (fleet sorted by head cell)
+        vid = int(f.vid[i])
+        gap = rear - int(f.head_cell[i]) - 1
+        if vid == self.yielding_vid:
+            return rear
+        if (
+            (int(f.trait[i]) & TRAIT_COURTEOUS)
+            and gap <= self.courtesy_lookahead
+            and (gap >= int(f.speed[i]))
+        ):
+            self.yielding_vid = vid
+            return rear
+        self.yielding_vid = -1
+        return None
+
+    def _insert_side(self, t_s: float) -> None:
+        """First vehicle at the STOP sign joins when the gap allows (or someone lets it in)."""
+        if self.side_cell < 0 or not self.side_queue:
+            return
+        arrival = self.side_queue[0]
+        length = self.types[arrival.kind].length_cells
+        f = self.fleet
+        r = f.lane == 0
+        speeds = f.speed[r]
+        courtesy = False
+        if self.yielding_vid >= 0:
+            j = np.flatnonzero(f.vid == self.yielding_vid)
+            if j.size and int(f.speed[j[0]]) == 0:
+                speeds = np.zeros_like(speeds)  # the driver waits for it
+                courtesy = True
+        if not side_entry_ok(self.side_cell, length, f.head_cell[r], f.length_cells[r], speeds):
+            return
+        self.side_queue.popleft()
+        if courtesy:
+            j = np.flatnonzero(f.vid == self.yielding_vid)
+            f.trait[j] = f.trait[j] & ~TRAIT_COURTEOUS  # lets in one vehicle
+            self.events.append((t_s, "courtesy", self.road.points_s_m[self.config.side_road.point],
+                                str(self.yielding_vid)))  # fmt: skip
+            self.yielding_vid = -1
+        self.metrics.on_side_entry(t_s, arrival.t_s, courtesy)
+        self._spawn(arrival.kind, self.side_cell, 0, t_s, arrival.t_s, None, TRAIT_SIDE_ROAD)
 
     def _leave_bays(self, t_s: float) -> None:
         """Buses whose dwell in a bay is over re-enter the right lane at the stop."""
@@ -500,6 +666,7 @@ class SimulationEngine:
     def _insert(self, t_s: float) -> None:
         """Insert waiting vehicles: buses from bays and side roads, then one at s = 0."""
         self._leave_bays(t_s)
+        self._insert_side(t_s)
         for trip in list(self.pending_buses):
             f = self.fleet
             head = self.road.cell_of(trip.entry_s_m)

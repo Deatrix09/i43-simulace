@@ -193,7 +193,12 @@ def test_engine_conservation_and_reproducibility() -> None:
     r1 = e1.run()
     # every arrival is either still waiting, on the road, or has left: nothing is lost
     assert e1.n_arrived == (
-        len(e1.entry_queue) + len(e1.pending_buses) + len(e1.in_bay) + e1.fleet.size + e1.n_exited
+        len(e1.entry_queue)
+        + len(e1.side_queue)
+        + len(e1.pending_buses)
+        + len(e1.in_bay)
+        + e1.fleet.size
+        + e1.n_exited
     )
     assert e1.next_vid == e1.fleet.size + e1.n_exited
     assert e1.n_exited > 0

@@ -130,6 +130,13 @@ class LaneConfig(_Cfg):
     )
     lookahead_extra_cells: int = Field(ge=0, description="l = l_o = v + this [cells]")
     p_change: float = Field(ge=0, le=1, description="probability of a voluntary change [-]")
+    heavy_left_share: float = Field(
+        default=0.0,
+        ge=0,
+        le=1,
+        description="share of heavy vehicles and buses that do use the left (climbing) lane "
+        "and stay there until the merge, despite trucks_keep_right [-]",
+    )
 
 
 class MergeConfig(_Cfg):
@@ -140,6 +147,18 @@ class MergeConfig(_Cfg):
         description="points whose distance gives the zip merge zone before the lane end"
     )
     early_merge_distance_m: float | None = Field(default=None, gt=0)
+    cut_in_share: float = Field(
+        default=0.0,
+        ge=0,
+        le=1,
+        description="share of drivers who force their way into the right lane already before "
+        "the merge zone, accepting gaps where the follower has to brake [-]",
+    )
+    cut_in_distance_m: float = Field(
+        default=0.0,
+        ge=0,
+        description="how far before the start of the mandatory merge zone they start [m]",
+    )
 
 
 class SignalConfig(_Cfg):
@@ -158,6 +177,18 @@ class SignalConfig(_Cfg):
     )
     pedestrian_peak_window: tuple[str, str] | None = Field(
         default=None, description="peak window of button presses, clock HH:MM – HH:MM"
+    )
+
+    bus_press_stops: list[str] = Field(
+        default_factory=list,
+        description="stops (vstupy.buses.stops) where alighting passengers walk back to the "
+        "crossing and press the button",
+    )
+    bus_press_probability: float = Field(
+        default=0.0, ge=0, le=1, description="probability that a bus stop causes a press [-]"
+    )
+    bus_press_delay_s: tuple[float, float] = Field(
+        default=(0.0, 0.0), description="walk from the stop to the button, uniform [s]"
     )
 
     @model_validator(mode="after")
@@ -181,6 +212,31 @@ class BusConfig(_Cfg):
         default=True,
         description="leaving the bay the bus only needs free cells (drivers let it out); "
         "else it waits for a gap like at a STOP sign",
+    )
+
+
+class SideRoadConfig(_Cfg):
+    """Vehicles joining from a side road on the right (II/379 at P7) and courtesy."""
+
+    enabled: bool = False
+    point: str = Field(default="P7", description="point code of the junction")
+    demand_share_of_main: float | None = Field(
+        default=None,
+        ge=0,
+        description="side-road inflow as a share of the main-road demand [-]; "
+        "null = from CSD 2025 (sections after / before the junction)",
+    )
+    count_section_after: str = "6-0360"
+    count_section_before: str = "6-0370"
+    courtesy_kinds: list[str] = Field(
+        default_factory=list, description="vehicle types (vstupy names) with the higher courtesy"
+    )
+    courtesy_probability_listed: float = Field(
+        default=0.0, ge=0, le=1, description="P(driver of a listed type lets one vehicle in) [-]"
+    )
+    courtesy_probability_other: float = Field(default=0.0, ge=0, le=1)
+    courtesy_lookahead_m: float = Field(
+        default=30.0, gt=0, description="drivers closer than this to the junction decide [m]"
     )
 
 
@@ -247,6 +303,7 @@ class SimulationConfig(_Cfg):
     merge: MergeConfig
     signal: SignalConfig
     buses: BusConfig
+    side_road: SideRoadConfig = Field(default_factory=SideRoadConfig)
     demand: DemandConfig
     speed_limits: SpeedLimitConfig
     experiment: ExperimentConfig
@@ -262,6 +319,7 @@ class SimulationConfig(_Cfg):
             *self.merge.zip_zone_points,
             self.grade.climb_start_point,
             self.grade.climb_end_point,
+            self.side_road.point,
         ):
             road.point(code)
         for seg in self.speed_limits.climb_segments:

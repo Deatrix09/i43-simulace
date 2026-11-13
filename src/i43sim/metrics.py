@@ -65,6 +65,12 @@ class RunMetrics:
         n_buses: Buses that left the section in the measured period [-].
         bus_travel_time_s: Mean bus travel time entry → exit incl. dwells [s].
         bus_lost_time_s: Mean time a bus stood still outside its stops [s].
+        n_cut_ins: Forced merges before the merge zone (cut-in drivers) [-].
+        n_side_vehicles: Vehicles that joined from the side road (II/379) [-].
+        side_wait_mean_s: Mean wait of side-road vehicles at the STOP sign [s].
+        side_wait_max_s: Longest wait of a side-road vehicle [s].
+        n_courtesy: Side-road vehicles let in by a main-road driver who stopped [-].
+        n_bus_presses: Button presses by passengers alighting from buses [-].
     """
 
     mean_travel_time_s: float
@@ -89,6 +95,12 @@ class RunMetrics:
     n_buses: int = 0
     bus_travel_time_s: float = float("nan")
     bus_lost_time_s: float = float("nan")
+    n_cut_ins: int = 0
+    n_side_vehicles: int = 0
+    side_wait_mean_s: float = float("nan")
+    side_wait_max_s: float = float("nan")
+    n_courtesy: int = 0
+    n_bus_presses: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         """Plain dict (for JSON)."""
@@ -198,6 +210,11 @@ class MetricsCollector:
         self._max_entry = 0
         self._lane_changes = 0
         self._mandatory = 0
+        self._cut_ins = 0
+        self._side_wait: list[float] = []
+        self._courtesy = 0
+        self._bus_presses = 0
+        self.series_side_queue: list[int] = []
         self.series_t_s: list[float] = []
         self.series_on_road: list[int] = []
         self.series_entry_queue: list[int] = []
@@ -263,11 +280,29 @@ class MetricsCollector:
                 return z
         return ""
 
-    def on_lane_changes(self, t_s: float, n_changes: int, n_mandatory: int) -> None:
+    def on_lane_changes(
+        self, t_s: float, n_changes: int, n_mandatory: int, n_cut_ins: int = 0
+    ) -> None:
         """Observe the lane changes of one tick."""
         if t_s >= self.warmup_s:
             self._lane_changes += n_changes
             self._mandatory += n_mandatory
+            self._cut_ins += n_cut_ins
+
+    def on_side_entry(self, t_s: float, t_arrival_s: float, courtesy: bool) -> None:
+        """Observe a side-road vehicle entering the main road (wait at the STOP sign)."""
+        if t_s >= self.warmup_s:
+            self._side_wait.append(t_s - t_arrival_s)
+            self._courtesy += int(courtesy)
+
+    def on_bus_press(self, t_s: float) -> None:
+        """Observe a button press by passengers of a bus."""
+        if t_s >= self.warmup_s:
+            self._bus_presses += 1
+
+    def on_side_queue(self, n: int) -> None:
+        """Length of the side-road queue after the current tick (time series)."""
+        self.series_side_queue.append(n)
 
     def on_climb(
         self, t_s: float, speed: IntArray, on_climb: NDArray[np.bool_], slowed: NDArray[np.bool_]
@@ -333,6 +368,12 @@ class MetricsCollector:
             n_buses=len(self._bus_travel),
             bus_travel_time_s=float(np.mean(self._bus_travel)) if self._bus_travel else nan,
             bus_lost_time_s=float(np.mean(self._bus_lost)) if self._bus_lost else nan,
+            n_cut_ins=self._cut_ins,
+            n_side_vehicles=len(self._side_wait),
+            side_wait_mean_s=float(np.mean(self._side_wait)) if self._side_wait else nan,
+            side_wait_max_s=float(np.max(self._side_wait)) if self._side_wait else nan,
+            n_courtesy=self._courtesy,
+            n_bus_presses=self._bus_presses,
         )
 
     def timeseries(self) -> dict[str, NDArray[np.float64]]:
@@ -347,4 +388,9 @@ class MetricsCollector:
                 f"queue_{z}_m": np.asarray(v, dtype=np.float64)
                 for z, v in self.series_zone_m.items()
             },
+            **(
+                {"side_queue": np.asarray(self.series_side_queue, dtype=np.float64)}
+                if len(self.series_side_queue) == len(self.series_t_s)
+                else {}
+            ),
         }

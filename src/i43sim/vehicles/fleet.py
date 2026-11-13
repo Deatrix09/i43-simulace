@@ -23,6 +23,12 @@ from i43sim.vehicles.types import VehicleKind, VehicleType
 IntArray = NDArray[np.int64]
 FloatArray = NDArray[np.float64]
 
+#: Driver / vehicle behaviour flags (``Fleet.trait`` bit mask).
+TRAIT_CUT_IN = 1  # forces its way right already before the merge zone
+TRAIT_LEFT_HEAVY = 2  # heavy vehicle / bus that uses the left lane until the merge
+TRAIT_SIDE_ROAD = 4  # entered from the side road (not part of the corridor metrics)
+TRAIT_COURTEOUS = 8  # lets one side-road vehicle in
+
 
 class VehicleMix:
     """Probability of each vehicle type at the entry, possibly time-dependent."""
@@ -118,6 +124,7 @@ class Fleet:
         t_enter_s: Time the vehicle was inserted into the first cells [s].
         n_stops: Number of times the vehicle came to a stop (v > 0 → v = 0).
         climb_cap: Fractional speed cap on the climb [cells/step]; ``inf`` = none.
+        trait: Behaviour flags (``TRAIT_*`` bit mask).
     """
 
     vid: IntArray = field(default_factory=_ints)
@@ -131,6 +138,7 @@ class Fleet:
     t_enter_s: FloatArray = field(default_factory=_floats)
     n_stops: IntArray = field(default_factory=_ints)
     climb_cap: FloatArray = field(default_factory=_floats)
+    trait: IntArray = field(default_factory=_ints)
 
     @property
     def size(self) -> int:
@@ -147,6 +155,7 @@ class Fleet:
         vid: int,
         t_arrival_s: float | None = None,
         climb_cap: float = math.inf,
+        trait: int = 0,
     ) -> None:
         """Insert a vehicle keeping the order by head cell; caller checks free cells."""
         i = int(np.searchsorted(self.head_cell, head_cell, side="left"))
@@ -162,6 +171,7 @@ class Fleet:
             "t_enter_s": t_s,
             "n_stops": 0,
             "climb_cap": climb_cap,
+            "trait": trait,
         }
         for f in fields(self):
             arr = getattr(self, f.name)
