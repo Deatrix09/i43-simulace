@@ -15,6 +15,9 @@ autobusů, zipového zařazování, rychlostního limitu a intenzity dopravy.
 > (`i43 run`). Další krok je kalibrace podle vlastního měření (četnost stisků, délka
 > červené, doby průjezdu, počet aut po 5 min). Výchozí buňka 7,5 m odpovídá kapacitě
 > naměřené v Lipůvce (DP Londin 2022) lépe než 2,5 m – viz `docs/architektura.md`, oddíl 12.
+>
+> **3D přehrávač** (`viewer3d/`, Three.js) přehraje libovolný běh po `uv run i43 export`
+> na skutečné ose silnice z OSM s výškami z DMR 5G. Návod je ve `viewer3d/README.md`.
 
 ## Úsek
 
@@ -39,6 +42,8 @@ uv run i43 validate          # kontrola data/*.json a scénářů S0–S8
 uv run i43 ring              # krok 2: okruh → outputs/ring/ (fundamentální a časoprostorový diagram)
 uv run i43 run -s S0         # jeden běh scénáře → outputs/S0/run_<seed>/ (+ spacetime.png)
 uv run i43 run -s S6 --cell-length 2.5   # jemná mřížka 2,5 m
+uv run i43 export -s S0 --seed 1   # běh pro 3D přehrávač → viewer3d/public/runs/S0_seed1/
+cd viewer3d && npm install && npm run dev   # 3D přehrávač (Node.js LTS)
 uv run python -m pytest      # testy
 uv run ruff check            # lint
 uv run mypy                  # typy (strict, src/)
@@ -56,8 +61,9 @@ data/usek.json     úseky, body, stoupání, mapy buněk (generováno)
 data/vstupy.json   intenzity, mix vozidel, typy, autobusy (generováno)
 config/            default.yaml + scenarios/S0–S8.yaml
 src/i43sim/        balíček (units, schemas, config, road, vehicles, ca, events,
-                   engine, metrics, experiments, export, viz, cli)
-scripts/           convert_raw.py
+                   engine, metrics, experiments, export, export_viewer, viz, cli)
+viewer3d/          3D přehrávač (Vite + TypeScript + Three.js)
+scripts/           convert_raw.py, fetch_axis.py (osa OSM + DMR 5G), check_viewer.py
 tests/             smoke testy
 docs/              architektura.md, zdroje.md
 notebooks/         kalibrace, průzkum

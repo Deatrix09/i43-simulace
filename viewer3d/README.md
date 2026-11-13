@@ -1,11 +1,108 @@
-# viewer3d – 3D přehrávač (krok 2, zatím neimplementováno)
+# viewer3d – 3D přehrávač simulace I/43
 
-Plán: webová aplikace **Three.js + Vite**, která přehraje jeden běh simulace ve 3D.
+Statická webová aplikace (Vite + TypeScript + Three.js) přehrává jeden běh simulace ve 3D.
+Simulace se v prohlížeči nepočítá. Přehrávač čte soubory, které vyexportuje Python
+(`uv run i43 export`), a běží bez backendu a offline (žádné mapové API ani klíče).
 
-* Vstup: adresář běhu `outputs/<varianta>/run_<seed>/` (`meta.json` + `trajectories.parquet`),
-  nebo jeho převod přes `uv run i43 export --target viewer3d/public/data`.
-* Formát dat popisuje `docs/architektura.md`, oddíl 5, a definuje `src/i43sim/export.py`.
-* Silnice se vykreslí z `meta.polyline` (s_m → lat/lon/z) a `meta.segments` (počet pruhů).
-  Vozidla jsou kvádry délky `vehicle_types[kind].length_m` a mezi ticky se interpolují.
+## Spuštění
 
-`node_modules/`, `dist/` a `public/data/` nepatří do gitu (viz `.gitignore`).
+Potřebuje Node.js LTS (≥ 20). npm má cache ve složce projektu (`.npmrc` → `.npm-cache/`).
+
+```powershell
+# 1) export běhu (z kořene repozitáře)
+uv run i43 export --scenario S0 --seed 1                       # spustí S0 a převede ho → public/runs/S0_seed1/
+uv run i43 export --run-dir outputs/S0/run_43 --out viewer3d/public/runs/S0_seed43   # převede hotový běh
+uv run i43 export --scenario S7 --variant 1800 --from 07:00 --to 08:00               # varianta + výřez času
+
+# 2) přehrávač
+cd viewer3d
+npm install
+npm run dev        # http://localhost:5173  (výběr běhu z public/runs/index.json)
+npm run build      # typová kontrola + dist/ (statický web, otevře se přes npm run preview)
+npm run lint       # ESLint + Prettier
+npm test           # Vitest: loader, hodiny, semafor, geometrie pruhů, interpolace vozidel
+```
+
+V gitu je jen malý ukázkový běh `public/runs/sample_S0/` (S0, seed 43, 06:15–08:30, 3,9 MB).
+Ostatní běhy a `index.json` git ignoruje. Bez `index.json` se nabídne jen ukázka.
+
+Parametry URL: `?run=<id>`, `&t=7:30` (čas), `&view=overview|lazany|climb|merge|signal`,
+`&nogui`, `&nohud` a `&stress=500`. Poslední jen pro test výkonu: doplní vykreslovaná
+vozidla kopiemi do 500.
+
+## Ovládání
+
+| co              | jak                                                                                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| přehrát / pauza | tlačítko v panelu nebo mezerník                                                                                                            |
+| rychlost        | posuvník 1×–60×                                                                                                                            |
+| čas             | posuvník, šipky ←/→ (±1 s, se Shiftem ±60 s), klik do časoprostorového diagramu                                                            |
+| skok na čas     | pole „skok na čas“ (např. `7:30`) + „skočit“                                                                                               |
+| běh             | výběr v panelu „Běh“ (seznam z `public/runs/index.json`)                                                                                   |
+| kamera          | orbit (myš: otáčení, posun, zoom), shora, sledovat vybrané vozidlo; pevné pohledy Celý úsek, Lažany, Stoupací pruh, Spojení pruhů, Semafor |
+| vozidlo         | klik → id, typ, rychlost, doba v systému (od příjezdu ke vstupu), poloha; „sledovat kamerou“                                               |
+| barvy           | podle typu (kategorie, pevné pořadí) nebo podle rychlosti (jednobarevná škála 0–90 km/h)                                                   |
+| převýšení       | zvětšení výšek ×1–×5 (výchozí ×1, měřítko 1 jednotka = 1 m)                                                                                |
+| export          | snímek PNG, nahrávání WebM (MediaRecorder z canvasu)                                                                                       |
+
+HUD ukazuje:
+
+- čas a počet vozidel ve vozovce a ve frontě před vstupem,
+- stav semaforu se zbývající červenou,
+- délku kolony před spojením a před semaforem (`queue_spojeni_m`, `queue_semafor_m` ze simulace),
+- časoprostorový diagram celého běhu s kurzorem.
+
+## Nahrávání a kontroly (`npm run record`)
+
+Skript `scripts/record.mjs` spustí Vite server a ovládá stránku přes Playwright
+(`playwright-core`). Používá nainstalovaný Edge (`--browser chrome` pro Chrome), žádný
+prohlížeč nestahuje. Výstupy jdou do `captures/`, kterou git ignoruje.
+
+```powershell
+npm run record -- --mode shots --run sample_S0 --at 7:21:45              # 3 snímky: celek, spojení, semafor
+npm run record -- --mode png   --run sample_S0 --from 7:30 --to 7:31 --fps 10   # PNG sekvence
+npm run record -- --mode webm  --run sample_S0 --from 7:21 --seconds 60 --speed 1 --view signal
+npm run record -- --mode fps   --run sample_S0 --at 7:30 --speed 10 [--stress 500]
+npm run check-page -- --run sample_S0                                  # konzole, semafor, staničení, polohy
+uv run python ../scripts/check_viewer.py captures/check_sample_S0.json    # polohy vs. trajectories.parquet
+```
+
+## Formát dat
+
+Popis je v `docs/architektura.md`, oddíl 5.2, a v `src/i43sim/export_viewer.py`. Typy jsou
+v `src/data/types.ts`. Stručně:
+
+- `manifest.json`: běh, body P0–P8, úseky, zastávky, intervaly červené, autobusy v zálivu,
+  osa silnice a rozvržení binárních souborů;
+- `frames_NNN.bin`: CSR po snímcích se sloupci `offsets`, `id`, `s` (čelo [m]), `v` [m/s],
+  `kind`, `lane`;
+- `vehicles.bin` (příjezd, vjezd, výjezd) a `series.bin` (časové řady, kolony).
+
+## Struktura
+
+```
+src/
+├── main.ts               start aplikace, smyčka, výběr vozidla, API pro skripty (window.__i43)
+├── data/loader.ts        index.json, manifest, binární chunky → typová pole
+├── data/types.ts         typy formátu exportu
+├── scene/road.ts         osa (GPS → lokální metry, výška z DMR 5G), pruhy, spojení, zálivy
+├── scene/terrain.ts      pás terénu podle profilu osy
+├── scene/props.ts        cedule obcí, semafor, zastávky, staničení po 100 m, popisky
+├── scene/labels.ts       textové sprity
+├── scene/vehicles.ts     VehicleSampler (interpolace) + VehicleLayer (InstancedMesh)
+├── playback/clock.ts     čas, rychlost, seek, převod na hodiny
+├── playback/events.ts    časová osa semaforu a zálivů
+├── camera/controls.ts    orbit, shora, sledování, pevné pohledy
+├── ui/panel.ts, ui/hud.ts
+└── capture/record.ts     PNG, WebM
+```
+
+## Známá omezení
+
+- Šířka pruhu (3,5 m), šířka a výška vozidel, tvar zálivu, náběh stoupacího pruhu (20 m před
+  P2) a zaústění II/379 jsou jen vizuální, v datech nejsou. Staničení všech prvků je z dat.
+- Terén vedle silnice je rovný v příčném směru. Výška je známá jen na ose (DMR 5G).
+- Semafor ukazuje jen červenou a zelenou, jak je exportováno. Žlutou model nemá (prodleva
+  3 s po stisku není samostatná fáze).
+- Zastávky, které nemají v `usek.json` vlastní bod („Lažany, rozcestí Újezd“), mají jen
+  staničení z `vstupy.json`.

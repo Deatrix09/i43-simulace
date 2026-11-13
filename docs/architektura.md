@@ -24,7 +24,7 @@ vypracování*). Šipka znamená „závisí na“.
 | Měření | `metrics` | doba průjezdu, kolona, propustnost, zastavení | hotovo |
 | Experimenty | `experiments` | 30 replikací, 95% IS, souhrny | stub |
 | Výstupy | `export`, `viz.*` | soubory běhu, grafy, MP4; vstup pro 3D přehrávač | export a časoprostorový/fundamentální diagram hotovo; animace stub |
-| Rozhraní | `cli` | `i43 run / batch / plot / export / ring / validate` | `run`, `plot` (spacetime), `ring`, `validate` hotovo; `batch`, `export` stub |
+| Rozhraní | `cli` | `i43 run / batch / plot / export / ring / validate` | `run`, `plot` (spacetime), `export` (3D přehrávač), `ring`, `validate` hotovo; `batch` stub |
 
 ## 2. Datový tok
 
@@ -59,11 +59,21 @@ flowchart LR
     EV -- "sdílený stav: fronta na vstupu,<br/>fáze semaforu, stojící bus" --> EN
     EN -- "tick k" --> CA
     CA --> M["metrics: RunMetrics"]
-    CA --> X["export: outputs/&lt;varianta&gt;/run_&lt;seed&gt;/"]
+    CA --> X["export: outputs/&lt;varianta&gt;/run_&lt;seed&gt;/<br/>Parquet + NPZ + JSON"]
     M --> EXP["experiments: 30 běhů, 95% IS"]
     X --> VIZ["viz: časoprostorový a fundamentální<br/>diagram, MP4"]
-    X --> V3D["viewer3d (Three.js + Vite, krok 2)"]
     EXP --> VIZ
+
+    subgraph WEB["3D přehrávač (statický web, offline)"]
+        VB["viewer3d/public/runs/&lt;běh&gt;/<br/>manifest.json + frames_*.bin,<br/>vehicles.bin, series.bin; index.json"]
+        V3D["viewer3d: Vite + TypeScript + Three.js<br/>loader → scéna → přehrávání → HUD"]
+        CAP["PNG / WebM (MediaRecorder),<br/>npm run record (Playwright)"]
+    end
+    OSM["OSM API 0.6 + DMR 5G ČÚZK"] -- "scripts/fetch_axis.py (jednorázově)" --> OSA["data/raw/osa_i43.json<br/>osa po 10 m: s, lat, lon, z"]
+    X -- "i43 export (export_viewer)" --> VB
+    OSA -- "manifest.axis" --> VB
+    VB -- "fetch + typed arrays" --> V3D
+    V3D --> CAP
 ```
 
 Postupně: **data → konfigurace → model → výsledky → analýza/vizualizace**.
@@ -76,7 +86,8 @@ Postupně: **data → konfigurace → model → výsledky → analýza/vizualiza
    `Variant`, každá s plně validovanou `SimulationConfig`.
 3. `SimulationEngine(config, road_data, inputs, seed)` provede jeden běh.
 4. `experiments` spustí `runs` replikací s nezávislými seedy a spočte intervaly spolehlivosti.
-5. `export` zapíše soubory běhu. Čtou je `viz` (2D) a později `viewer3d` (3D).
+5. `export` zapíše soubory běhu. Čte je `viz` (2D). `i43 export` je převede do binárního
+   formátu pro `viewer3d` (3D), viz oddíl 5.2.
 
 ## 3. Jednotky a provenience
 
@@ -126,7 +137,8 @@ sequenceDiagram
 
 ## 5. Formát výstupu běhu (pro analýzu i 3D přehrávač)
 
-Formát definuje `src/i43sim/export.py` (`FORMAT_NAME = "i43sim-run"`, `FORMAT_VERSION = 1`).
+Formát definuje `src/i43sim/export.py` (`FORMAT_NAME = "i43sim-run"`, `FORMAT_VERSION = 2`).
+Verze 2 přidala `vehicles.parquet` a druh bodu (`kind`) v `meta.polyline`.
 
 ```
 outputs/<label varianty>/run_<seed>/
@@ -134,6 +146,7 @@ outputs/<label varianty>/run_<seed>/
 │                         polyline osy (s_m, lat, lon, z_m), úseky (pruhy, limit),
 │                         poloha semaforu a zastávek, typy vozidel, mapa souborů, celá konfigurace
 ├── trajectories.parquet  dlouhá tabulka, 1 řádek = 1 vozidlo × 1 zaznamenaný tick
+├── vehicles.parquet      1 řádek = 1 vozidlo: příjezd ke vstupu, první a poslední tick, spoj autobusu
 ├── events.parquet        stisky tlačítka, začátek a konec červené, stání autobusů
 ├── occupancy.npz         husté pole tick × pruh × buňka pro časoprostorový diagram
 ├── timeseries.parquet    po ticích: vozidel na silnici, fronta před vstupem, nejdelší kolona a její čelo
@@ -154,16 +167,66 @@ outputs/<label varianty>/run_<seed>/
 | `speed_cells` | int8 | rychlost [buňky/krok] |
 | `v_ms` | float32 | rychlost [m/s] |
 
-Pravidla pro 3D přehrávač:
+`vehicles.parquet`: `vehicle_id`, `kind`, `t_arrival_s` (příjezd ke vstupu, tedy i do fronty
+před ním), `t_enter_s` a `t_exit_s` (první a poslední zaznamenaný tick ve vozovce, `NaN` = na
+konci běhu ještě jede), `trip` (id spoje GTFS u autobusů). Doba v systému = t − `t_arrival_s`.
 
-* Poloha ve 3D vznikne z `s_m` lineární interpolací po `meta.polyline`, výška z `z_m`.
-  Dnešní polyline obsahuje jen klíčové body P0–P8. Hustší osa z OSM je `TODO doplnit`.
-* Plynulý pohyb mezi ticky zajistí lineární interpolace `s_m` mezi dvěma po sobě jdoucími
-  řádky téhož `vehicle_id`. Změna `lane` se animuje jako příčný posun.
-* Délka modelu vozidla je `meta.vehicle_types[kind].length_m`. Vozidlo se vykreslí od `s_m`
-  dozadu.
-* Parquet se v prohlížeči čte přes `parquet-wasm` nebo `apache-arrow`, případně ho `i43 export`
-  převede do kompaktnějšího binárního formátu ve `viewer3d/public/data/`. To se rozhodne v kroku 2.
+`events.parquet`: `t_s`, `event`, `s_m`, `ref` (id spoje). Události jsou `button_press`,
+`red_start`, `red_end`, `bus_enter`, `bus_stop_start`, `bus_bay_in`, `bus_bay_out` a
+`bus_exit`. **Autobus v zálivu v `trajectories.parquet` chybí** (není ve vozovce), mezi
+`bus_bay_in` a `bus_bay_out` ho je třeba kreslit v zálivu.
+
+### 5.2 Formát pro 3D přehrávač (`i43sim.export_viewer`, „i43sim-viewer“ v1)
+
+Prohlížeč Parquet bez velkých knihoven nepřečte. `uv run i43 export` proto převede adresář
+běhu do statických souborů, které `viewer3d` načte přes `fetch` jako typová pole:
+
+```
+viewer3d/public/runs/
+├── index.json               seznam běhů (id, scénář, seed, buňka, od–do, cesta k manifestu)
+└── <id běhu>/
+    ├── manifest.json        běh, rozvržení binárních souborů, body P0–P8 s popisem, úseky,
+    │                        zastávky (kapacita zálivu), červené [od, do), stisky, autobusy v zálivu,
+    │                        zóny kolon, osa (manifest.axis) a metriky běhu
+    ├── frames_000.bin …     stavy vozidel, 600 ticků na soubor
+    ├── vehicles.bin         tabulka vozidel (id, příjezd, vjezd, výjezd, typ)
+    └── series.bin           časové řady z timeseries.parquet (on_road, entry_queue, queue_*_m)
+```
+
+Binární soubory jsou sloupce v little-endian, každý začíná na offsetu dělitelném 4. Manifest
+pro každý sloupec uvádí `{"offset": bajty, "type": "u32|i32|f32|u8", "length": n}`.
+Snímek (frame) `i` je v čase `frames.t0_s + i·frames.dt_s`, řádky snímku jsou
+`offsets[i] … offsets[i+1]−1` (CSR):
+
+| sloupec | typ | význam |
+|---|---|---|
+| `offsets` | u32[F+1] | začátky snímků v chunku |
+| `id` | i32 | `vehicle_id` |
+| `s` | f32 | staničení **čela** vozidla [m] |
+| `v` | f32 | rychlost [m/s] |
+| `kind` | u8 | typ vozidla (`manifest.vehicle_types`) |
+| `lane` | u8 | 0 = pravý, 1 = levý (stoupací) pruh |
+
+Ukázkový běh S0 (seed 43, 06:15–08:30, 8 100 ticků, 258 tis. řádků) má 3,9 MB. Volby
+`--from/--to` vyříznou časový úsek.
+
+Pravidla přehrávače (`viewer3d/src/scene/vehicles.ts`):
+
+* Poloha ve 3D: `s` → osa z OSM převzorkovaná po 1 m (`manifest.axis`, `data/raw/osa_i43.json`),
+  výška z DMR 5G vyhlazená klouzavým průměrem 11 m. Bez osy se použije 18 bodů z `usek.json`.
+* Mezi ticky k a k+1 se `s`, rychlost a příčná poloha (změna pruhu) interpolují lineárně.
+  Vozidlo, které v ticku k+1 chybí (výjezd za P8, vjezd do zálivu), se neinterpoluje: jede dál
+  svou rychlostí, nebo u zálivu stojí. Vozidlo, které se v k+1 objeví (vjezd, výjezd ze
+  zálivu), se kreslí od své první polohy.
+* Vozidlo se kreslí od `s` dozadu v délce `vehicle_types[kind].length_m`. Šířka, výška vozidel,
+  šířka pruhu (3,5 m) a tvar zálivu jsou jen vizuální, v datech nejsou.
+* Semafor svítí červeně přesně v intervalech `signal.red` [od, do).
+
+Ověření (`npm run check-page` + `uv run python scripts/check_viewer.py`): vykreslené polohy
+promítnuté zpět na osu se v 13 časech liší od `trajectories.parquet` nejvýš o 0,01 m (limit
+± 1 buňka). Autobusy v zálivu sedí s intervaly `bus_bay_in/out`. Lampa semaforu v 1 016
+časech (všechny hranice červených + 500 náhodných) odpovídá exportu. P2, P3, P4 a P6 leží
+na staničení 1247,7, 1781,7, 1939,5 a 2489,9 m. Body z `usek.json` jsou na ose do 0,1 m.
 
 ## 6. Konfigurace a scénáře
 
@@ -193,7 +256,7 @@ Pravidla pro 3D přehrávač:
 | 6 Semafor a autobusy ✅ | chodci, tlačítko, prodleva, červená, odstup zelených; spoje GTFS, zastávky v pruhu | `events.signal`, `events.buses`, `metrics` | hotovo, viz oddíl 12 |
 | 7 Kalibrace a validace | p a rychlosti kamionů podle naměřených dob průjezdu | `notebooks/`, `experiments` | kolona vzniká ve špičce, ne mimo ni, a na správném místě |
 | 8 Experimenty | S0–S7, 30 běhů, 95% IS | `experiments`, `cli batch` | reprodukovatelnost: stejný seed dá stejný výsledek |
-| 9 Vizualizace | časoprostorový diagram, animace shora, grafy scénářů; 3D přehrávač | `viz.*`, `export`, `viewer3d/` | snapshot testy grafů, validace `meta.json` |
+| 9 Vizualizace | časoprostorový diagram, animace shora, grafy scénářů; 3D přehrávač ✅ | `viz.*`, `export`, `export_viewer`, `viewer3d/` | 3D přehrávač hotový (oddíl 5.2, `viewer3d/README.md`); grafy scénářů zbývají |
 | 10 Zpráva | zpráva a prezentace | `docs/` | – |
 
 ## 8. Výsledky kroku 2: NaSch na okruhu
