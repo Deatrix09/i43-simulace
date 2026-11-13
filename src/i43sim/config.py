@@ -163,6 +163,13 @@ class ExperimentConfig(_Cfg):
     base_seed: int = Field(ge=0)
 
 
+class MetricsConfig(_Cfg):
+    """Definition of a queue for the metrics (model choice, not a measurement)."""
+
+    queue_max_speed_kmh: float = Field(ge=0, description="queued at or below this speed [km/h]")
+    queue_max_gap_m: float = Field(ge=0, description="max. gap inside one queue [m]")
+
+
 class OutputConfig(_Cfg):
     """What to store from a run."""
 
@@ -185,6 +192,7 @@ class SimulationConfig(_Cfg):
     demand: DemandConfig
     speed_limits: SpeedLimitConfig
     experiment: ExperimentConfig
+    metrics: MetricsConfig
     output: OutputConfig
 
     def check_against(self, road: RoadData) -> None:

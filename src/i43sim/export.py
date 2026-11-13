@@ -10,6 +10,7 @@ Directory of one run::
         trajectories.parquet   one row per vehicle per recorded tick (TRAJECTORY_COLUMNS)
         events.parquet         signal / bus events (EVENT_COLUMNS)
         occupancy.npz          dense space-time arrays for 2D plots (OCCUPANCY_ARRAYS)
+        timeseries.parquet     per-tick totals: vehicles on road, entry queue, longest queue
         metrics.json           RunMetrics
 
 Positions: ``s_m`` is the stationing of the vehicle *front* [m] = downstream edge of its
@@ -19,11 +20,18 @@ ticks and maps ``s_m`` to 3D through the road polyline in ``meta.json``.
 
 from __future__ import annotations
 
+import json
+import re
 from datetime import datetime
 from pathlib import Path
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
+import numpy as np
+import pandas as pd
+from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict
+
+from i43sim.vehicles.fleet import Fleet
 
 FORMAT_NAME: Final = "i43sim-run"
 FORMAT_VERSION: Final = 1
@@ -106,37 +114,148 @@ class ExportMeta(_Meta):
     warmup_s: float
     duration_s: float
     n_steps: int
+    n_cells: int
+    n_lanes: int
     road_length_m: float
     polyline: list[PolylinePoint]
     segments: list[SegmentMeta]
     signal_s_m: float | None
     bus_stops_s_m: list[float]
     vehicle_types: list[VehicleTypeMeta]
+    features_not_modelled: list[str]
     files: dict[str, str]
-    config: dict[str, object]
+    config: dict[str, Any]
+
+
+FILES: Final[dict[str, str]] = {
+    "trajectories": "trajectories.parquet",
+    "events": "events.parquet",
+    "occupancy": "occupancy.npz",
+    "timeseries": "timeseries.parquet",
+    "metrics": "metrics.json",
+}
+
+
+class TrajectoryRecorder:
+    """Collects the fleet state after every recorded tick (engine ``StateRecorder``)."""
+
+    def __init__(
+        self, n_cells: int, n_lanes: int, cell_length_m: float, time_step_s: float, every: int = 1
+    ):
+        """Create a recorder for a road of ``n_cells`` × ``n_lanes``; record every k-th tick."""
+        if every < 1:
+            raise ValueError("every must be >= 1")
+        self.n_cells = n_cells
+        self.n_lanes = n_lanes
+        self.cell_length_m = cell_length_m
+        self.time_step_s = time_step_s
+        self.every = every
+        self._rows: list[dict[str, NDArray[Any]]] = []
+        self._speed: list[NDArray[np.int8]] = []
+        self._kind: list[NDArray[np.int8]] = []
+        self._t: list[float] = []
+
+    def record(self, step: int, t_s: float, state: Fleet) -> None:
+        """Store the state of tick ``step`` at time ``t_s`` [s]."""
+        if step % self.every:
+            return
+        f = state
+        inside = (f.head_cell >= 0) & (f.head_cell < self.n_cells)
+        self._rows.append(
+            {
+                "step": np.full(f.size, step, dtype=np.int32),
+                "t_s": np.full(f.size, t_s, dtype=np.float32),
+                "vehicle_id": f.vid.astype(np.int32),
+                "kind": f.kind.astype(np.uint8),
+                "lane": f.lane.astype(np.int8),
+                "head_cell": f.head_cell.astype(np.int32),
+                "s_m": ((f.head_cell + 1) * self.cell_length_m).astype(np.float32),
+                "speed_cells": f.speed.astype(np.int8),
+                "v_ms": (f.speed * self.cell_length_m / self.time_step_s).astype(np.float32),
+            }
+        )
+        speed = np.full((self.n_lanes, self.n_cells), -1, dtype=np.int8)
+        kind = np.zeros((self.n_lanes, self.n_cells), dtype=np.int8)
+        for k in range(int(f.length_cells.max(initial=0))):
+            has = (f.length_cells > k) & inside
+            cells = f.head_cell[has] - k
+            ok = cells >= 0
+            speed[f.lane[has][ok], cells[ok]] = f.speed[has][ok]
+            kind[f.lane[has][ok], cells[ok]] = f.kind[has][ok] + 1
+        self._speed.append(speed)
+        self._kind.append(kind)
+        self._t.append(t_s)
+
+    @property
+    def n_records(self) -> int:
+        """Number of recorded ticks."""
+        return len(self._t)
+
+    def trajectories(self) -> pd.DataFrame:
+        """All recorded rows as a DataFrame with :data:`TRAJECTORY_COLUMNS`."""
+        if not self._rows:
+            return pd.DataFrame({c: pd.Series(dtype=t) for c, t in TRAJECTORY_COLUMNS.items()})
+        data = {c: np.concatenate([r[c] for r in self._rows]) for c in TRAJECTORY_COLUMNS}
+        return pd.DataFrame(data)
+
+    def occupancy(self) -> dict[str, NDArray[Any]]:
+        """Dense arrays for ``occupancy.npz``."""
+        shape = (0, self.n_lanes, self.n_cells)
+        return {
+            "speed": np.stack(self._speed) if self._speed else np.empty(shape, np.int8),
+            "kind": np.stack(self._kind) if self._kind else np.empty(shape, np.int8),
+            "t_s": np.asarray(self._t, dtype=np.float32),
+        }
+
+
+def safe_label(label: str) -> str:
+    """File-system friendly version of a variant label."""
+    return re.sub(r"[^A-Za-z0-9_.=-]+", "_", label).strip("_")
 
 
 def run_dir(output_root: Path, label: str, seed: int) -> Path:
     """Directory of one run: ``<root>/<label>/run_<seed>``."""
-    raise NotImplementedError
+    return output_root / safe_label(label) / f"run_{seed}"
+
+
+def empty_events() -> pd.DataFrame:
+    """An events table with the right columns and no rows."""
+    return pd.DataFrame({c: pd.Series(dtype=t) for c, t in EVENT_COLUMNS.items()})
 
 
 def write_run(
     directory: Path,
     meta: ExportMeta,
-    trajectories: object,
-    events: object,
-    occupancy: dict[str, object],
+    trajectories: pd.DataFrame,
+    events: pd.DataFrame,
+    occupancy: dict[str, NDArray[Any]],
+    timeseries: dict[str, NDArray[np.float64]],
+    metrics: dict[str, float],
 ) -> None:
     """Write all files of one run (Parquet via pyarrow, NPZ compressed, JSON)."""
-    raise NotImplementedError
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "meta.json").write_text(meta.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    trajectories.to_parquet(directory / FILES["trajectories"], index=False)
+    events.to_parquet(directory / FILES["events"], index=False)
+    np.savez_compressed(directory / FILES["occupancy"], **occupancy)  # type: ignore[arg-type]
+    pd.DataFrame(timeseries).to_parquet(directory / FILES["timeseries"], index=False)
+    (directory / FILES["metrics"]).write_text(
+        json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=True) + "\n",
+        encoding="utf-8",
+    )
 
 
 def read_meta(directory: Path) -> ExportMeta:
     """Read and validate ``meta.json`` of a run."""
-    raise NotImplementedError
+    return ExportMeta.model_validate_json((directory / "meta.json").read_text(encoding="utf-8"))
 
 
-def read_trajectories(directory: Path) -> object:
+def read_trajectories(directory: Path) -> pd.DataFrame:
     """Read ``trajectories.parquet`` as a pandas DataFrame."""
-    raise NotImplementedError
+    return pd.read_parquet(directory / FILES["trajectories"])
+
+
+def read_occupancy(directory: Path) -> dict[str, NDArray[Any]]:
+    """Read ``occupancy.npz``."""
+    with np.load(directory / FILES["occupancy"]) as data:
+        return {k: data[k] for k in data.files}

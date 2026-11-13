@@ -68,6 +68,12 @@ experiment:
   confidence_level: 0.95          # zadání: 95% interval spolehlivosti
   base_seed: 43                   # libovolný kořen pro numpy SeedSequence (reprodukovatelnost)
 
+metrics:
+  # Definice kolony pro měření – volba modelu, ne měření; upřesnit při kalibraci (zdroj: doplnit).
+  # Vozidlo je v koloně, jede-li nejvýše touto rychlostí; mezery uvnitř kolony nejvýše queue_max_gap_m.
+  queue_max_speed_kmh: 10       # při buňce 7,5 m = jen stojící vozidla (v = 0)
+  queue_max_gap_m: 15           # = 2 buňky po 7,5 m
+
 output:
   dir: outputs
   record_trajectories: true

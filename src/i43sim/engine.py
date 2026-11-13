@@ -20,19 +20,49 @@ Interface SimPy ↔ CA
 Randomness: one ``numpy.random.Generator`` per run, created from the run seed; sub-streams
 for arrivals, CA, pedestrians and buses are spawned with ``SeedSequence.spawn`` so that
 changing one process does not shift the random numbers of the others.
+
+Implemented layers: 3 (open road, Poisson arrivals, speed limits per cell, vehicle lengths
+and legal speed caps). Layers 4–6 (second lane and merge, grade, signal, buses) are listed
+in :attr:`SimulationEngine.features_not_modelled` and ignored until implemented.
 """
 
 from __future__ import annotations
 
+import math
+from collections import deque
 from collections.abc import Generator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Protocol
 
 import numpy as np
+import simpy
 
+import i43sim
+from i43sim import units
+from i43sim.ca.nasch import FREE_GAP, step_open
 from i43sim.config import SimulationConfig
-from i43sim.metrics import RunMetrics
+from i43sim.events.arrivals import Arrival, arrival_process, build_demand
+from i43sim.export import (
+    FILES,
+    ExportMeta,
+    PolylinePoint,
+    SegmentMeta,
+    TrajectoryRecorder,
+    VehicleTypeMeta,
+    empty_events,
+    run_dir,
+    write_run,
+)
+from i43sim.metrics import MetricsCollector, QueueDefinition, RunMetrics
+from i43sim.road.loader import build_road
 from i43sim.schemas import InputsData, RoadData
+from i43sim.vehicles.fleet import Fleet
+from i43sim.vehicles.types import VehicleKind, build_vehicle_types, vmax_map_for
+
+#: Number of lanes in exports (right + climbing lane), even while only lane 0 is used.
+N_LANES = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,13 +86,15 @@ class RandomStreams:
     @classmethod
     def from_seed(cls, seed: int) -> RandomStreams:
         """Spawn the sub-streams from a single run seed (``SeedSequence.spawn``)."""
-        raise NotImplementedError
+        children = np.random.SeedSequence(seed).spawn(5)
+        gens = [np.random.default_rng(c) for c in children]
+        return cls(*gens)
 
 
 class StateRecorder(Protocol):
     """Receives the CA state after every tick (export / metrics)."""
 
-    def record(self, step: int, t_s: float, state: Any) -> None:
+    def record(self, step: int, t_s: float, state: Fleet) -> None:
         """Store the state of tick ``step`` at time ``t_s`` [s]."""
         ...
 
@@ -76,12 +108,14 @@ class RunResult:
         seed: Run seed.
         metrics: Aggregated metrics over the measured period.
         output_dir: Directory with exported files, if recording was enabled.
+        features_not_modelled: Config features ignored by the current model layers.
     """
 
     label: str
     seed: int
     metrics: RunMetrics
     output_dir: str | None
+    features_not_modelled: tuple[str, ...] = field(default_factory=tuple)
 
 
 class SimulationEngine:
@@ -95,6 +129,7 @@ class SimulationEngine:
         seed: int,
         label: str = "run",
         recorder: StateRecorder | None = None,
+        scenario_id: str = "S0",
     ) -> None:
         """Prepare a run.
 
@@ -105,6 +140,7 @@ class SimulationEngine:
             seed: Seed of this run (reproducibility).
             label: Variant label used in outputs.
             recorder: Optional sink for per-tick state (trajectory export).
+            scenario_id: Scenario the variant belongs to.
         """
         self.config = config
         self.road_data = road_data
@@ -112,15 +148,214 @@ class SimulationEngine:
         self.seed = seed
         self.label = label
         self.recorder = recorder
+        self.scenario_id = scenario_id
+        self._ready = False
+
+    # ------------------------------------------------------------------------ setup
+
+    @property
+    def features_not_modelled(self) -> list[str]:
+        """Enabled config features that the implemented layers do not model yet."""
+        cfg = self.config
+        out = []
+        if cfg.lanes.two_lanes_enabled:
+            out.append("druhý (stoupací) pruh a spojení pruhů – vrstva 4")
+        out.append("vliv sklonu na rychlost kamionů – vrstva 5")
+        if cfg.signal.enabled:
+            out.append("semafor pro chodce – vrstva 6")
+        if cfg.buses.enabled:
+            out.append("autobusy podle jízdního řádu – vrstva 6")
+        return out
 
     def setup(self) -> None:
-        """Build road, vehicle types, signal, SimPy environment and processes."""
-        raise NotImplementedError
+        """Build road, vehicle types, demand, SimPy environment and processes."""
+        cfg = self.config
+        self.dt = cfg.grid.time_step_s
+        self.cell_m = cfg.grid.cell_length_m
+        self.road = build_road(self.road_data, self.cell_m)
+        overrides: dict[str, float] = {}
+        if cfg.speed_limits.climb_limit_kmh is not None:
+            overrides = {
+                s: cfg.speed_limits.climb_limit_kmh for s in cfg.speed_limits.climb_segments
+            }
+        lane_range = None
+        if cfg.lanes.two_lanes_enabled:
+            lane_range = self.road.cell_range(
+                self.road.points_s_m[cfg.lanes.second_lane_start_point],
+                self.road.points_s_m[cfg.lanes.second_lane_end_point],
+            )
+        self.maps = self.road.build_cell_maps(lane_range, overrides)
+        self.n_cells = self.road.n_cells
+        self.types = build_vehicle_types(self.inputs, cfg.vehicles, self.cell_m)
+        n_kinds = max(int(k) for k in VehicleKind) + 1
+        self.vmax_table = np.zeros((n_kinds, self.n_cells), dtype=np.int64)
+        for kind, vt in self.types.items():
+            self.vmax_table[int(kind)] = vmax_map_for(
+                vt, self.maps.speed_limit_kmh, self.cell_m, self.dt
+            )
+        self.profile, self.mix = build_demand(
+            self.inputs, cfg.demand, cfg.vehicles, cfg.window.start_clock
+        )
+        self.streams = RandomStreams.from_seed(self.seed)
+        self.metrics = MetricsCollector(
+            cfg.window.warmup_s,
+            QueueDefinition(
+                max_speed_cells=math.floor(
+                    units.kmh_to_cells_per_step(
+                        cfg.metrics.queue_max_speed_kmh, self.cell_m, self.dt
+                    )
+                    + 1e-9
+                ),
+                max_gap_cells=math.floor(cfg.metrics.queue_max_gap_m / self.cell_m + 1e-9),
+            ),
+            self.cell_m,
+        )
+        self.fleet = Fleet()
+        self.entry_queue: deque[Arrival] = deque()
+        self.next_vid = 0
+        self.n_arrived = 0
+        self.n_exited = 0
+        self.t_end_s = cfg.window.warmup_s + cfg.window.duration_s
+        self.n_ticks = round(self.t_end_s / self.dt)
+        self.env = simpy.Environment()
+        self.env.process(
+            arrival_process(
+                self.env, self.profile, self.mix.sample, self._on_arrival, self.streams.arrivals
+            )
+        )
+        self.env.process(self.ca_process(self.env))
+        self._ready = True
+
+    def _on_arrival(self, arrival: Arrival) -> None:
+        self.entry_queue.append(arrival)
+        self.n_arrived += 1
+        self.metrics.on_arrival(arrival.t_s)
+
+    # ------------------------------------------------------------------------- ticks
 
     def ca_process(self, env: Any) -> Generator[Any, Any]:
-        """SimPy process performing one CA tick per ``time_step_s``."""
-        raise NotImplementedError
+        """SimPy process performing one CA tick per ``time_step_s`` (at half steps)."""
+        yield env.timeout(0.5 * self.dt)
+        for k in range(self.n_ticks):
+            self.tick(k)
+            yield env.timeout(self.dt)
 
-    def run(self) -> RunResult:
-        """Run warm-up + measured period and return the result."""
-        raise NotImplementedError
+    def tick(self, k: int) -> None:
+        """One CA tick ``k``; recorded time is ``(k + 1)·Δt``."""
+        t_s = (k + 1) * self.dt
+        self._insert(t_s)
+        f = self.fleet
+        if f.size:
+            heads = np.clip(f.head_cell, 0, self.n_cells - 1)
+            vmax = self.vmax_table[f.kind, heads]
+            blocked = np.empty(0, dtype=np.int64)  # signal / lane end: layers 4 and 6
+            x_new, v_new = step_open(
+                f.head_cell, f.speed, f.length_cells, vmax, f.p_slowdown, blocked, self.streams.ca
+            )
+            f.n_stops = f.n_stops + ((f.speed > 0) & (v_new == 0))
+            f.head_cell, f.speed = x_new, v_new
+            exited = f.head_cell >= self.n_cells
+            if exited.any():
+                for i in np.flatnonzero(exited):
+                    self.metrics.on_exit(
+                        t_s, float(f.t_arrival_s[i]), float(f.t_enter_s[i]), int(f.n_stops[i])
+                    )
+                self.n_exited += int(exited.sum())
+                self.fleet = f.remove(exited)
+        self.metrics.on_tick(t_s, self.fleet, len(self.entry_queue))
+        if self.recorder is not None:
+            self.recorder.record(k, t_s, self.fleet)
+
+    def _insert(self, t_s: float) -> None:
+        """Insert the first waiting vehicle if the entry cells are free (one per tick)."""
+        if not self.entry_queue:
+            return
+        arrival = self.entry_queue[0]
+        vt = self.types[arrival.kind]
+        length = vt.length_cells
+        f = self.fleet
+        rear_first = int(f.head_cell[0] - f.length_cells[0] + 1) if f.size else FREE_GAP
+        if rear_first < length:
+            return
+        head = length - 1
+        speed = int(min(self.vmax_table[int(arrival.kind), head], rear_first - head - 1))
+        f.spawn(vt, lane=0, head_cell=head, speed=speed, t_s=t_s, vid=self.next_vid,
+                t_arrival_s=arrival.t_s)  # fmt: skip
+        self.next_vid += 1
+        self.entry_queue.popleft()
+
+    # --------------------------------------------------------------------------- run
+
+    def run(self, output_root: Path | None = None) -> RunResult:
+        """Run warm-up + measured period; write the run directory if ``output_root``."""
+        if not self._ready:
+            self.setup()
+        self.env.run(until=self.t_end_s + self.dt)
+        metrics = self.metrics.result(self.config.window.duration_s)
+        out_dir = None
+        if output_root is not None and isinstance(self.recorder, TrajectoryRecorder):
+            directory = run_dir(output_root, self.label, self.seed)
+            write_run(
+                directory,
+                self._meta(),
+                self.recorder.trajectories(),
+                empty_events(),
+                self.recorder.occupancy(),
+                self.metrics.timeseries(),
+                metrics.to_dict(),
+            )
+            out_dir = str(directory)
+        return RunResult(
+            label=self.label,
+            seed=self.seed,
+            metrics=metrics,
+            output_dir=out_dir,
+            features_not_modelled=tuple(self.features_not_modelled),
+        )
+
+    def _meta(self) -> ExportMeta:
+        cfg = self.config
+        rd = self.road_data
+        assert isinstance(self.recorder, TrajectoryRecorder)
+        return ExportMeta(
+            created_utc=datetime.now(UTC),
+            i43sim_version=i43sim.__version__,
+            scenario_id=self.scenario_id,
+            label=self.label,
+            seed=self.seed,
+            cell_length_m=self.cell_m,
+            time_step_s=self.dt,
+            start_clock=cfg.window.start_clock,
+            warmup_s=cfg.window.warmup_s,
+            duration_s=cfg.window.duration_s,
+            n_steps=self.recorder.n_records,
+            n_cells=self.n_cells,
+            n_lanes=N_LANES,
+            road_length_m=self.road.length_m,
+            polyline=[
+                PolylinePoint(code=p.code, s_m=p.s_m, lat=p.lat, lon=p.lon, z_m=p.z_m)
+                for p in sorted(rd.points, key=lambda p: p.s_m)
+                if p.in_model
+            ],
+            segments=[
+                SegmentMeta(
+                    code=s.code,
+                    s_start_m=s.s_start_m,
+                    s_end_m=s.s_end_m,
+                    lanes=s.lanes,
+                    speed_limit_kmh=float(s.speed_limit_kmh),
+                )
+                for s in rd.segments
+            ],
+            signal_s_m=rd.point(cfg.signal.point).s_m if cfg.signal.enabled else None,
+            bus_stops_s_m=[s.s_m for s in self.inputs.buses.stops],
+            vehicle_types=[
+                VehicleTypeMeta(
+                    code=int(k), name=k.data_name, length_m=t.length_m, length_cells=t.length_cells
+                )
+                for k, t in sorted(self.types.items())
+            ],
+            features_not_modelled=self.features_not_modelled,
+            files=dict(FILES),
+            config=cfg.model_dump(mode="json"),
+        )
