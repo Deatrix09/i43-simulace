@@ -323,9 +323,7 @@ class SimulationEngine:
                 self.inputs.buses.arrivals, cfg.window.start_clock, self.t_end_s
             )
         # bus passengers walking back to the crossing (stops right after the signal)
-        self.bus_press_stop_s = {
-            stop_s[n] for n in cfg.signal.bus_press_stops if n in stop_s
-        } if self.signal is not None else set()  # fmt: skip
+        self.bus_press_stop_s = {stop_s[n] for n in cfg.signal.bus_press_stops if n in stop_s}
         unknown = set(cfg.signal.bus_press_stops) - set(stop_s)
         if unknown:
             raise ValueError(f"signal.bus_press_stops: neznámé zastávky {sorted(unknown)}")
@@ -371,7 +369,15 @@ class SimulationEngine:
         self.crossings: list[Crossing] = []
         self.signal_crossing = -1
         if pc.enabled:
-            if self.signal is not None:
+            if pc.underpass_point is not None:
+                # S9: pedestrians at this point go under the road (signal normally off)
+                self.signal_crossing = len(self.crossings)
+                self.crossings.append(Crossing(
+                    pc.underpass_point, "underpass", self.road.cell_of_point(pc.underpass_point),
+                    self.road.points_s_m[pc.underpass_point],
+                    pc.crossing_width_m + pc.underpass_extra_m,
+                ))  # fmt: skip
+            elif self.signal is not None:
                 self.signal_crossing = len(self.crossings)
                 self.crossings.append(Crossing(
                     cfg.signal.point, "signal", self.signal.cell,
@@ -464,7 +470,7 @@ class SimulationEngine:
         c = self.crossings[idx]
         cfg = self.config
         t0 = units.clock_to_s(cfg.window.start_clock)
-        if c.kind == "signal":
+        if c.kind in ("signal", "underpass"):  # same pedestrians, with or without the signal
             sc = cfg.signal
             base = float(sc.pedestrian_rate_per_h or 0.0)
             peak = float(sc.pedestrian_peak_rate_per_h or base)
@@ -502,6 +508,9 @@ class SimulationEngine:
             if sig.phase is SignalPhase.GREEN:
                 sig.press(t_s)
             return
+        if c.kind == "underpass":
+            c.start(g, t_s)  # under the road: no waiting, no effect on traffic
+            return
         c.waiting.append(g)
 
     def _walk_to_signal(self, env: Any, delay_s: float, source: str) -> Generator[Any, Any]:
@@ -518,6 +527,8 @@ class SimulationEngine:
         r = f.lane == 0
         for c in self.crossings:
             c.finish(t_s)
+            if c.kind == "underpass":
+                continue
             if c.kind == "signal" and self.signal is not None:
                 sig = self.signal
                 if sig.is_red and t_s < sig.red_since_s + green:
@@ -569,12 +580,14 @@ class SimulationEngine:
     def _bus_press(self, env: Any, delay_s: float, trip_id: str) -> Generator[Any, Any]:
         """Passengers of a bus walk back to the crossing and press the button."""
         yield env.timeout(delay_s)
+        t = float(env.now)
+        if self.signal_crossing >= 0:
+            self._ped_arrive(self.signal_crossing, t, "bus")
+        elif self.signal is not None:
+            self.signal.press(t)
+        else:
+            return
         if self.signal is not None:
-            t = float(env.now)
-            if self.signal_crossing >= 0:
-                self._ped_arrive(self.signal_crossing, t, "bus")
-            else:
-                self.signal.press(t)
             self.metrics.on_bus_press(t)
             s_sig = self.road.points_s_m[self.config.signal.point]
             self.events.append((t, "bus_press", s_sig, trip_id))
@@ -813,7 +826,9 @@ class SimulationEngine:
 
     def _maybe_bus_press(self, s_stop: float, trip_id: str) -> None:
         """A bus stopped where passengers cross back over the signalised crossing."""
-        if self.signal is None or s_stop not in self.bus_press_stop_s:
+        if (self.signal is None and self.signal_crossing < 0) or (
+            s_stop not in self.bus_press_stop_s
+        ):
             return
         u, w = self.streams.behavior.random(2)
         sc = self.config.signal

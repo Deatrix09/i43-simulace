@@ -269,6 +269,14 @@ class PedestrianConfig(_Cfg):
         default=7.0, gt=0, description="pedestrian green at the signal (start window) [s]"
     )
     zebras: list[ZebraConfig] = Field(default_factory=list)
+    underpass_point: str | None = Field(
+        default=None,
+        description="point where pedestrians use an underpass instead of crossing the road "
+        "(scenario S9: underpass instead of the signal); they never block traffic",
+    )
+    underpass_extra_m: float = Field(
+        default=40.0, ge=0, description="extra walking length of stairs / ramps (both sides) [m]"
+    )
 
 
 class SideRoadConfig(_Cfg):
@@ -386,6 +394,7 @@ class SimulationConfig(_Cfg):
             self.side_road.point,
             *(a.point for a in self.accesses),
             *(z.point for z in self.pedestrians.zebras),
+            *([self.pedestrians.underpass_point] if self.pedestrians.underpass_point else []),
         ):
             road.point(code)
         for seg in self.speed_limits.climb_segments:

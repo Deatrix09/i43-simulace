@@ -1,4 +1,4 @@
-"""config/default.yaml and all scenarios S0–S8 load and validate."""
+"""config/default.yaml and all scenarios S0–S9 load and validate."""
 
 import pytest
 
@@ -13,7 +13,7 @@ from i43sim.config import (
     set_dotted,
 )
 
-ALL = [f"S{i}" for i in range(9)]
+ALL = [f"S{i}" for i in range(10)]
 
 
 def test_default_config() -> None:
@@ -62,7 +62,14 @@ def test_expected_variant_counts() -> None:
         "S6": 2,
         "S7": 13,
         "S8": 4,
+        "S9": 1,
     }
+
+
+def test_s9_underpass_instead_of_signal() -> None:
+    (s9,) = scenario_variants(load_scenario("S9"))
+    assert s9.config.signal.enabled is False
+    assert s9.config.pedestrians.underpass_point == "P6"
 
 
 def test_scenario_overrides_applied() -> None:

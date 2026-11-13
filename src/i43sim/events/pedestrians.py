@@ -6,7 +6,9 @@ Responsibility:
     * at the signal a group arriving during green presses the button and waits; groups may
       start while the pedestrian green lasts (first ``signal_green_s`` of the red for cars),
       later arrivals wait for the next phase (and press again when the red ends),
-    * at a zebra drivers give way: a waiting group steps on as soon as no vehicle is on the
+    * in an underpass (scenario S9) groups walk under the road right away and never block it;
+  the walk is longer by the stairs / ramps,
+* at a zebra drivers give way: a waiting group steps on as soon as no vehicle is on the
       crossing and the nearest approaching vehicle can still stop (gap ≥ speed); while people
       are on the zebra its cell is blocked for the right lane. Others join a crossing in
       progress.
@@ -44,7 +46,7 @@ class Crossing:
     """State of one crossing."""
 
     code: str
-    kind: Literal["signal", "zebra"]
+    kind: Literal["signal", "zebra", "underpass"]
     cell: int
     s_m: float
     width_m: float

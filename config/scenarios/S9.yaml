@@ -1,0 +1,14 @@
+# S9 – podchod místo semaforu (zadavatel 11/2026): o kolik semafor zhoršuje kolony.
+# Porovnání se S0: `uv run i43 compare -s S0 -s S9 --runs 10` (stejné seedy = párové rozdíly).
+id: S9
+name: Podchod místo semaforu
+description: >-
+  Semafor na výzvu v Lipůvce (P6) nahradí podchod. Chodci, cestující z autobusů i řidiči
+  z parkoviště jdou pod silnicí a provoz nezastavují; cesta je delší o schodiště / rampy
+  (pedestrians.underpass_extra_m, předpoklad 2 × 20 m). Zebra v Lipůvce zůstává.
+research_questions: [1, 2]
+overrides:
+  signal:
+    enabled: false
+  pedestrians:
+    underpass_point: P6
