@@ -44,10 +44,3 @@ def test_all_expected_modules_exist() -> None:
 def test_module_imports_and_is_documented(name: str) -> None:
     module = importlib.import_module(name)
     assert module.__doc__, f"{name} is missing a module docstring"
-
-
-def test_stubs_raise_not_implemented() -> None:
-    from i43sim import experiments
-
-    with pytest.raises(NotImplementedError):
-        experiments.run_seeds(1, 2)

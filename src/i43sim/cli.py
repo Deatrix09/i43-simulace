@@ -202,9 +202,107 @@ def batch(
     scenario: ScenarioOpt = "S0",
     runs: Annotated[int, typer.Option("--runs", "-n", min=1, help="Počet replikací.")] = 30,
 ) -> None:
-    """Opakované běhy scénáře a 95% intervaly spolehlivosti."""
-    _prepare(scenario)
-    _not_implemented("batch")
+    """Opakované běhy scénáře a 95% intervaly spolehlivosti (CSV v outputs/batch/)."""
+    from i43sim.experiments import run_variant, summarize
+
+    _, _, variants = _prepare(scenario)
+    results = []
+    for v in variants:
+        typer.echo(f"{v.label}: {runs} běhů …")
+        results.append(run_variant(v, runs, v.config.experiment.base_seed, _progress))
+    level = variants[0].config.experiment.confidence_level
+    table = summarize(results, level)
+    out = OUTPUT_DIR / "batch"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{variants[0].scenario_id}.csv"
+    table.to_csv(path, index=False)
+    for r in results:
+        typer.echo(f"\n{r.label}")
+        for key, label in KEY_METRICS:
+            row = table[(table["variant"] == r.label) & (table["metric"] == key)]
+            if not row.empty:
+                x = row.iloc[0]
+                typer.echo(
+                    f"  {label:42s} {x['mean']:9.1f}  [{x['ci_low']:.1f}; {x['ci_high']:.1f}]"
+                )
+    typer.echo(f"\nTabulka: {path}")
+
+
+#: Metrics shown by ``batch`` and ``compare`` (full tables go to CSV).
+KEY_METRICS: tuple[tuple[str, str], ...] = (
+    ("mean_travel_time_s", "průměrná doba průjezdu [s]"),
+    ("mean_travel_time_road_s", "z toho na silnici [s]"),
+    ("throughput_vph", "propustnost koridoru [voz/h]"),
+    ("max_queue_length_m", "nejdelší kolona [m]"),
+    ("max_entry_queue_veh", "nejvíc aut před vstupem (za Lažany) [voz]"),
+    ("queue_zone_mean_m.semafor", "průměrná kolona vzniklá v Lipůvce před P6 [m]"),
+    ("queue_zone_mean_m.spojeni", "průměrná kolona u spojení pruhů [m]"),
+    ("queue_zone_mean_m.za_prechodem", "průměrná kolona za přechodem [m]"),
+    ("queue_zone_reach_s_m.semafor", "ta kolona sahá nejdál po s [m] (0 = Lažany)"),
+    ("stops_per_vehicle", "zastavení na vozidlo [-]"),
+    ("red_time_share", "podíl červené [-]"),
+    ("bus_travel_time_s", "průjezd autobusu [s]"),
+    ("ped_wait_mean_s.P6", "čekání chodců u P6 [s]"),
+    ("n_side_vehicles", "vozidel z vedlejších silnic [-]"),
+)
+
+
+def _progress(i: int, n: int) -> None:
+    typer.echo(f"  běh {i}/{n}", err=True)
+
+
+@app.command()
+def compare(
+    scenarios: Annotated[
+        list[str] | None,
+        typer.Option("--scenario", "-s", help="Scénáře k porovnání, první je základ (S0 S9)."),
+    ] = None,
+    runs: Annotated[int, typer.Option("--runs", "-n", min=2, help="Běhů na scénář.")] = 10,
+    sets: Annotated[
+        list[str] | None,
+        typer.Option("--set", help="Změna parametru pro všechny scénáře (klíč=hodnota)."),
+    ] = None,
+) -> None:
+    """Párové porovnání scénářů se stejnými seedy, např. semafor (S0) × podchod (S9)."""
+    from i43sim.catalog import apply_sets
+    from i43sim.experiments import compare_paired, run_variant
+
+    ids = scenarios or ["S0", "S9"]
+    if len(ids) < 2:
+        typer.secho("Zadej aspoň dva scénáře (-s S0 -s S9).", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+    results = []
+    for sid in ids:
+        _, _, variants = _prepare(sid)
+        if len(variants) != 1:
+            typer.secho(f"{sid} má {len(variants)} variant – porovnej scénáře s jednou.",
+                        fg=typer.colors.RED, err=True)  # fmt: skip
+            raise typer.Exit(code=1)
+        changed = apply_sets(variants, sets or [])[0]
+        v = Variant(scenario_id=changed.scenario_id, label=sid, config=changed.config)
+        typer.echo(f"{v.label}: {runs} běhů …")
+        # same base seed for all scenarios → the same seeds (paired comparison)
+        results.append(run_variant(v, runs, variants[0].config.experiment.base_seed, _progress))
+    level = 0.95
+    out = OUTPUT_DIR / "compare"
+    out.mkdir(parents=True, exist_ok=True)
+    base = results[0]
+    for other in results[1:]:
+        table = compare_paired(base, other, level)
+        path = out / f"{base.label}_{other.label}.csv"
+        table.to_csv(path, index=False)
+        typer.echo(f"\n{other.label} proti {base.label}  ({runs} párových běhů, 95% IS rozdílu)")
+        typer.echo(f"  {'':42s} {base.label:>10s} {other.label:>10s}   rozdíl [95% IS]")
+        for key, label in KEY_METRICS:
+            row = table[table["metric"] == key]
+            if row.empty:
+                continue
+            x = row.iloc[0]
+            typer.echo(
+                f"  {label:42s} {x[base.label]:10.1f} {x[other.label]:10.1f}   "
+                f"{x['diff']:+8.1f} [{x['diff_low']:+.1f}; {x['diff_high']:+.1f}]"
+            )
+        typer.echo(f"  celá tabulka: {path}")
 
 
 @app.command()
