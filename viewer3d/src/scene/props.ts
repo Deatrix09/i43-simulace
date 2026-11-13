@@ -1,0 +1,204 @@
+import * as THREE from 'three';
+import type { Manifest } from '../data/types';
+import { textSprite } from './labels';
+import { type Bay, type RoadFrame, type RoadLayout } from './road';
+
+/**
+ * Static props along the road: town signs (P0, P1, P5), the pedestrian signal at P6,
+ * bus stops, chainage posts every 100 m and labels of key points.
+ * Positions come from manifest.points / bus_stops; shapes and sizes are visual only.
+ */
+
+export interface Props {
+  group: THREE.Group;
+  labels: THREE.Group;
+  /** Set the signal head: red or green for vehicles. */
+  setSignal(red: boolean): void;
+  /** World position of the signal head (verification). */
+  signalHead: THREE.Object3D | null;
+  /** State shown by the lamps right now (true = red lamp lit), for verification. */
+  signalShowsRed(): boolean;
+}
+
+const POLE_MAT = () => new THREE.MeshStandardMaterial({ color: 0x8b8d90, roughness: 0.5 });
+
+/** "Začátek obce Lažany (IS12a) …" → { name: "Lažany", end: false } */
+export function townSign(description: string): { name: string; end: boolean } | null {
+  const m = /(Začátek|Konec) obce ([^\s(,]+)/.exec(description);
+  return m ? { name: m[2], end: m[1] === 'Konec' } : null;
+}
+
+function signPlate(name: string, end: boolean): THREE.Sprite {
+  const s = textSprite(end ? `${name}` : name, {
+    height: 1.4,
+    background: '#ffffff',
+    border: '#111111',
+    color: '#111111',
+    font: '700 48px system-ui, sans-serif',
+  });
+  if (end) {
+    // red diagonal of IS12b drawn onto the same canvas texture
+    const tex = (s.material as THREE.SpriteMaterial).map as THREE.CanvasTexture;
+    const canvas = tex.image as HTMLCanvasElement;
+    const ctx = canvas.getContext('2d')!;
+    ctx.strokeStyle = '#d03b3b';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(8, canvas.height - 8);
+    ctx.lineTo(canvas.width - 8, 8);
+    ctx.stroke();
+    tex.needsUpdate = true;
+  }
+  return s;
+}
+
+function pole(height: number, mat: THREE.Material): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, height, 8), mat);
+  m.position.y = height / 2;
+  return m;
+}
+
+export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, bays: Bay[]): Props {
+  const group = new THREE.Group();
+  group.name = 'props';
+  const labels = new THREE.Group();
+  labels.name = 'labels';
+  const v = new THREE.Vector3();
+  const poleMat = POLE_MAT();
+  const place = (obj: THREE.Object3D, s: number, lateral: number, above = 0) => {
+    frame.position(s, lateral, v, above);
+    obj.position.copy(v);
+    const t = frame.tangent(s, new THREE.Vector3());
+    obj.rotation.y = Math.atan2(t.x, t.z);
+    return obj;
+  };
+
+  // town signs on the right side
+  for (const p of m.points) {
+    if (p.kind !== 'city_limit' && p.kind !== 'model_start') continue;
+    const sign = townSign(p.description);
+    if (!sign) continue;
+    const g = new THREE.Group();
+    g.add(pole(2.2, poleMat));
+    const plate = signPlate(sign.name, sign.end);
+    plate.position.y = 1.9;
+    g.add(plate);
+    group.add(place(g, p.s_m, layout.right(p.s_m) + 1.5));
+  }
+
+  // pedestrian signal at P6 (head on the right before the crossing)
+  let setSignal = (_red: boolean) => {};
+  let signalHead: THREE.Object3D | null = null;
+  let signalShowsRed = () => false;
+  if (m.signal) {
+    const s = m.signal.s_m - 4;
+    const g = new THREE.Group();
+    g.add(pole(3.6, poleMat));
+    const head = new THREE.Group();
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 1.25, 0.35),
+      new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.6 }),
+    );
+    head.add(box);
+    const lamp = (color: number, y: number) => {
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0x222222,
+        emissive: color,
+        emissiveIntensity: 0,
+      });
+      const l = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), mat);
+      l.position.set(0, y, -0.2);
+      head.add(l);
+      return mat;
+    };
+    const red = lamp(0xff2a1f, 0.38);
+    lamp(0xffb000, 0); // amber is not modelled (always off)
+    const green = lamp(0x22e05a, -0.38);
+    head.position.y = 3.6;
+    g.add(head);
+    // big indicator above the road, visible from the overview
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(1.1, 20, 14),
+      new THREE.MeshBasicMaterial({ color: 0x22e05a }),
+    );
+    // local +x points to the left of the driving direction
+    beacon.position.set(layout.right(s) + 1.2 - (layout.centreLine(s) + layout.right(s)) / 2, 9, 0);
+    g.add(beacon);
+    group.add(place(g, s, layout.right(s) + 1.2));
+    signalHead = head;
+    setSignal = (isRed: boolean) => {
+      red.emissiveIntensity = isRed ? 3 : 0;
+      green.emissiveIntensity = isRed ? 0 : 3;
+      (beacon.material as THREE.MeshBasicMaterial).color.setHex(isRed ? 0xff2a1f : 0x22e05a);
+    };
+    setSignal(false);
+    signalShowsRed = () => red.emissiveIntensity > 0 && green.emissiveIntensity === 0;
+  }
+
+  // bus stops: shelter + name; bays come from road.ts
+  const shelterMat = new THREE.MeshStandardMaterial({ color: 0x3987e5, roughness: 0.5 });
+  for (const st of m.bus_stops) {
+    const bay = bays.find((b) => b.stopName === st.name);
+    const lat = (bay ? bay.lateral + 1.5 : layout.right(st.s_m)) + 2.5;
+    const g = new THREE.Group();
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 4), shelterMat);
+    roof.position.y = 2.5;
+    g.add(roof);
+    const back = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 2.4, 4),
+      new THREE.MeshStandardMaterial({ color: 0xcfe3f7, transparent: true, opacity: 0.6 }),
+    );
+    back.position.set(-0.75, 1.2, 0); // away from the road (local -x = right)
+    g.add(back);
+    const label = textSprite(`🚌 ${st.name}${st.bay_capacity ? '\nzáliv' : ''}`, {
+      height: 2.2,
+      background: 'rgba(255,255,255,0.9)',
+      color: '#104281',
+    });
+    label.position.y = 3;
+    g.add(label);
+    group.add(place(g, (bay?.frontS ?? st.s_m) - 6, lat));
+  }
+
+  // chainage posts every 100 m (label every 100 m, bigger every 500 m)
+  const postMat = new THREE.MeshStandardMaterial({ color: 0xf5f5f0 });
+  for (let s = 0; s <= m.run.road_length_m; s += 100) {
+    const g = new THREE.Group();
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.1, 0.15), postMat);
+    post.position.y = 0.55;
+    g.add(post);
+    const big = s % 500 === 0;
+    const label = textSprite(`${s} m`, {
+      height: big ? 2.4 : 1.4,
+      background: 'rgba(255,255,255,0.85)',
+      color: '#0b0b0b',
+    });
+    label.position.y = 1.2;
+    g.add(label);
+    labels.add(place(g, s, layout.left(s) - 1.2));
+  }
+
+  // key point labels above the road
+  const keys: Record<string, string> = {
+    lane_start: 'P2 začátek stoupacího pruhu',
+    merge_start: 'P3 spojení 2→1',
+    lane_end: 'P4 konec pruhu',
+    signalized_crossing: 'P6 semafor na výzvu',
+    junction: 'P7 II/379',
+    model_start: 'P0 začátek modelu',
+    model_end: 'P8 konec modelu',
+  };
+  for (const p of m.points) {
+    const text = keys[p.kind];
+    if (!text) continue;
+    const label = textSprite(`${text}\ns = ${p.s_m.toFixed(1)} m`, {
+      height: 4,
+      background: 'rgba(11,11,11,0.78)',
+      color: '#f0efec',
+    });
+    // stagger heights so labels of nearby points (P6/P7) do not overlap
+    labels.add(place(label, p.s_m, 0, p.kind === 'junction' ? 26 : 14));
+  }
+
+  return { group, labels, setSignal, signalHead, signalShowsRed: () => signalShowsRed() };
+}

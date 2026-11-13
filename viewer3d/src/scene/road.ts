@@ -1,0 +1,446 @@
+import * as THREE from 'three';
+import type { AxisInfo, Manifest } from '../data/types';
+
+/**
+ * Road geometry.
+ *
+ * RoadFrame maps stationing s [m] to world coordinates: x = east, z = −north (both metres from
+ * P0), y = height above the lowest axis point × exaggeration. 1 world unit = 1 m.
+ * The centre line comes from the OSM axis (data/raw/osa_i43.json → manifest.axis), heights from
+ * DMR 5G. Without an axis the 18 points of usek.json are used (coarse polyline).
+ *
+ * RoadLayout gives lateral offsets (positive = right of the driving direction towards Brno).
+ * Lane widths are a visual assumption (not in the data); stationing of lane changes is data.
+ */
+
+const EARTH_R = 6_371_008.8;
+/** Visual lane width [m] – not in the data, only for drawing. */
+export const LANE_W = 3.5;
+/** Visual taper before P2 where the climbing lane opens [m]. */
+export const OPEN_TAPER_M = 20;
+
+export interface AxisSamples {
+  s: number[];
+  lat: number[];
+  lon: number[];
+  z: number[];
+}
+
+export function axisFromManifest(m: Manifest): { axis: AxisSamples; fromOsm: boolean } {
+  const a: AxisInfo | null = m.axis;
+  if (a && a.s_m.length > 1)
+    return { axis: { s: a.s_m, lat: a.lat, lon: a.lon, z: a.z_m }, fromOsm: true };
+  const pts = [...m.points].sort((p, q) => p.s_m - q.s_m);
+  return {
+    axis: {
+      s: pts.map((p) => p.s_m),
+      lat: pts.map((p) => p.lat),
+      lon: pts.map((p) => p.lon),
+      z: pts.map((p) => p.z_m),
+    },
+    fromOsm: false,
+  };
+}
+
+export class RoadFrame {
+  readonly length: number;
+  readonly zRef: number;
+  private readonly n: number;
+  private readonly px: Float64Array;
+  private readonly pz: Float64Array;
+  private readonly h: Float64Array;
+  private readonly tx: Float64Array;
+  private readonly tz: Float64Array;
+  exaggeration: number;
+
+  /** Samples every 1 m; heights smoothed with an 11 m moving average (DMR noise). */
+  constructor(axis: AxisSamples, length: number, exaggeration = 1) {
+    this.length = length;
+    this.exaggeration = exaggeration;
+    this.n = Math.ceil(length) + 1;
+    const lat0 = axis.lat[0];
+    const lon0 = axis.lon[0];
+    const ky = (Math.PI / 180) * EARTH_R;
+    const kx = ky * Math.cos((lat0 * Math.PI) / 180);
+    this.px = new Float64Array(this.n);
+    this.pz = new Float64Array(this.n);
+    const raw = new Float64Array(this.n);
+    let j = 0;
+    for (let i = 0; i < this.n; i++) {
+      const s = Math.min(i, length);
+      while (j < axis.s.length - 2 && axis.s[j + 1] < s) j++;
+      const s0 = axis.s[j];
+      const s1 = axis.s[j + 1];
+      const f = s1 > s0 ? Math.min(1, Math.max(0, (s - s0) / (s1 - s0))) : 0;
+      const lat = axis.lat[j] + f * (axis.lat[j + 1] - axis.lat[j]);
+      const lon = axis.lon[j] + f * (axis.lon[j + 1] - axis.lon[j]);
+      this.px[i] = (lon - lon0) * kx;
+      this.pz[i] = -(lat - lat0) * ky;
+      raw[i] = axis.z[j] + f * (axis.z[j + 1] - axis.z[j]);
+    }
+    this.h = new Float64Array(this.n);
+    const W = 5;
+    for (let i = 0; i < this.n; i++) {
+      let sum = 0;
+      let c = 0;
+      for (let k = Math.max(0, i - W); k <= Math.min(this.n - 1, i + W); k++) {
+        sum += raw[k];
+        c++;
+      }
+      this.h[i] = sum / c;
+    }
+    let zMin = Infinity;
+    for (const z of this.h) zMin = Math.min(zMin, z);
+    this.zRef = zMin;
+    this.tx = new Float64Array(this.n);
+    this.tz = new Float64Array(this.n);
+    const D = 4;
+    for (let i = 0; i < this.n; i++) {
+      const a = Math.max(0, i - D);
+      const b = Math.min(this.n - 1, i + D);
+      const dx = this.px[b] - this.px[a];
+      const dz = this.pz[b] - this.pz[a];
+      const len = Math.hypot(dx, dz) || 1;
+      this.tx[i] = dx / len;
+      this.tz[i] = dz / len;
+    }
+  }
+
+  static fromManifest(m: Manifest, exaggeration = 1): RoadFrame {
+    return new RoadFrame(axisFromManifest(m).axis, m.run.road_length_m, exaggeration);
+  }
+
+  private idx(s: number): [number, number] {
+    const c = Math.min(this.n - 1.000001, Math.max(0, s));
+    const i = Math.floor(c);
+    return [i, c - i];
+  }
+
+  /** Height of the road surface [m above zRef] at s (without exaggeration). */
+  height(s: number): number {
+    const [i, f] = this.idx(s);
+    return this.h[i] + f * (this.h[i + 1] - this.h[i]) - this.zRef;
+  }
+
+  /** Terrain height above sea level [m] at s (for display). */
+  altitude(s: number): number {
+    return this.height(s) + this.zRef;
+  }
+
+  /** World position of stationing s with lateral offset (right = +) and height above road. */
+  position(s: number, lateral: number, out: THREE.Vector3, above = 0): THREE.Vector3 {
+    const [i, f] = this.idx(s);
+    const tx = this.tx[i] + f * (this.tx[i + 1] - this.tx[i]);
+    const tz = this.tz[i] + f * (this.tz[i + 1] - this.tz[i]);
+    let x = this.px[i] + f * (this.px[i + 1] - this.px[i]);
+    let z = this.pz[i] + f * (this.pz[i + 1] - this.pz[i]);
+    // beyond the model ends: extend straight along the end tangent
+    if (s < 0 || s > this.length) {
+      const ds = s < 0 ? s : s - this.length;
+      x += tx * ds;
+      z += tz * ds;
+    }
+    const len = Math.hypot(tx, tz) || 1;
+    // right vector = tangent × up = (−tz, 0, tx)
+    x += (-tz / len) * lateral;
+    z += (tx / len) * lateral;
+    return out.set(x, this.height(s) * this.exaggeration + above, z);
+  }
+
+  /** Unit horizontal driving direction at s. */
+  tangent(s: number, out: THREE.Vector3): THREE.Vector3 {
+    const [i, f] = this.idx(s);
+    const tx = this.tx[i] + f * (this.tx[i + 1] - this.tx[i]);
+    const tz = this.tz[i] + f * (this.tz[i + 1] - this.tz[i]);
+    return out.set(tx, 0, tz).normalize();
+  }
+
+  /** Unit direction including the grade (for tilting vehicles). */
+  direction(s: number, out: THREE.Vector3): THREE.Vector3 {
+    this.tangent(s, out);
+    const dh = (this.height(s + 2) - this.height(s - 2)) * this.exaggeration;
+    return out.set(out.x * 4, dh, out.z * 4).normalize();
+  }
+
+  /** Stationing of the axis sample nearest to a world point (x, z) and its lateral offset. */
+  project(x: number, z: number): { s: number; lateral: number } {
+    let best = Infinity;
+    let bi = 0;
+    for (let i = 0; i < this.n; i++) {
+      const d = (this.px[i] - x) ** 2 + (this.pz[i] - z) ** 2;
+      if (d < best) {
+        best = d;
+        bi = i;
+      }
+    }
+    // refine along the tangent
+    const ds = (x - this.px[bi]) * this.tx[bi] + (z - this.pz[bi]) * this.tz[bi];
+    const lat = (x - this.px[bi]) * -this.tz[bi] + (z - this.pz[bi]) * this.tx[bi];
+    return { s: bi + ds, lateral: lat };
+  }
+}
+
+/** Lanes along the section: one opposite lane, lane 0 (right), lane 1 (left climbing lane). */
+export class RoadLayout {
+  readonly p2: number;
+  readonly p3: number;
+  readonly p4: number;
+
+  constructor(m: Manifest) {
+    const two = m.segments.filter((g) => g.lanes >= 2);
+    const pt = (kind: string) => m.points.find((p) => p.kind === kind)?.s_m;
+    this.p2 =
+      pt('lane_start') ?? (two.length ? Math.min(...two.map((g) => g.s_start_m)) : Infinity);
+    this.p4 = pt('lane_end') ?? (two.length ? Math.max(...two.map((g) => g.s_end_m)) : Infinity);
+    this.p3 = pt('merge_start') ?? this.p4;
+  }
+
+  /** Width share of the climbing lane: 0 (absent) … 1 (full); tapers in P3–P4. */
+  climbFraction(s: number): number {
+    if (s < this.p2 - OPEN_TAPER_M || s >= this.p4) return 0;
+    if (s < this.p2) return (s - (this.p2 - OPEN_TAPER_M)) / OPEN_TAPER_M;
+    if (s <= this.p3) return 1;
+    return (this.p4 - s) / (this.p4 - this.p3);
+  }
+
+  /** Number of lanes in the driving direction used by the simulation at s. */
+  lanesAt(s: number): number {
+    return s >= this.p2 && s < this.p4 ? 2 : 1;
+  }
+
+  left(s: number): number {
+    return (-(2 + this.climbFraction(s)) * LANE_W) / 2;
+  }
+
+  right(s: number): number {
+    return ((2 + this.climbFraction(s)) * LANE_W) / 2;
+  }
+
+  /** Line between the opposite lane and our direction. */
+  centreLine(s: number): number {
+    return this.left(s) + LANE_W;
+  }
+
+  /** Line between lane 1 and lane 0 (only where the climbing lane exists). */
+  laneLine(s: number): number {
+    return this.right(s) - LANE_W;
+  }
+
+  laneCentre(s: number, lane: number): number {
+    if (lane === 0) return this.right(s) - LANE_W / 2;
+    return this.centreLine(s) + (this.climbFraction(s) * LANE_W) / 2;
+  }
+}
+
+/** Ribbon between two lateral offset functions, sampled along s. */
+export function ribbon(
+  frame: RoadFrame,
+  s0: number,
+  s1: number,
+  step: number,
+  latA: (s: number) => number,
+  latB: (s: number) => number,
+  above: number,
+): THREE.BufferGeometry {
+  const n = Math.max(2, Math.ceil((s1 - s0) / step) + 1);
+  const pos = new Float32Array(n * 2 * 3);
+  const v = new THREE.Vector3();
+  const idx: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const s = Math.min(s1, s0 + i * step);
+    frame.position(s, latA(s), v, above).toArray(pos, i * 6);
+    frame.position(s, latB(s), v, above).toArray(pos, i * 6 + 3);
+    if (i < n - 1) {
+      const a = i * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Many short quads (dashes, zebra stripes) merged into one geometry. */
+class QuadBatch {
+  private pos: number[] = [];
+  private idx: number[] = [];
+  private v = new THREE.Vector3();
+
+  constructor(private frame: RoadFrame) {}
+
+  /** Quad from s0 to s1 between two lateral offsets. */
+  add(s0: number, s1: number, l0: number, l1: number, above: number): void {
+    const base = this.pos.length / 3;
+    for (const [s, l] of [
+      [s0, l0],
+      [s0, l1],
+      [s1, l0],
+      [s1, l1],
+    ]) {
+      this.frame.position(s, l, this.v, above);
+      this.pos.push(this.v.x, this.v.y, this.v.z);
+    }
+    this.idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+  }
+
+  geometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setIndex(this.idx);
+    g.computeVertexNormals();
+    return g;
+  }
+}
+
+export interface Bay {
+  stopName: string;
+  stopS: number;
+  /** Front of a bus dwelling in the bay. */
+  frontS: number;
+  /** Lateral offset of the bus centre in the bay. */
+  lateral: number;
+}
+
+const BAY_W = 3.0; // visual
+const BAY_LEN_EXTRA = 2; // visual margin around the bus
+const BAY_TAPER = 12; // visual
+
+export function baysOf(m: Manifest, layout: RoadLayout): Bay[] {
+  const cell = m.run.cell_length_m;
+  const busLen = m.vehicle_types.find((t) => t.name === 'autobus')?.length_m ?? 12;
+  return m.bus_stops
+    .filter((b) => b.bay_capacity > 0)
+    .map((b) => {
+      const frontS = (Math.floor(b.s_m / cell + 1e-9) + 1) * cell;
+      return {
+        stopName: b.name,
+        stopS: b.s_m,
+        frontS,
+        lateral: layout.right(frontS - busLen / 2) + BAY_W / 2,
+      };
+    });
+}
+
+export interface RoadMeshes {
+  group: THREE.Group;
+  bays: Bay[];
+}
+
+/** Asphalt, markings, merge zone, bays, crossings and the II/379 stub. */
+export function buildRoad(m: Manifest, frame: RoadFrame, layout: RoadLayout): RoadMeshes {
+  const group = new THREE.Group();
+  group.name = 'road';
+  const L = m.run.road_length_m;
+  const asphalt = new THREE.MeshStandardMaterial({ color: 0x55565a, roughness: 0.95 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.6 });
+  const mergeMat = new THREE.MeshStandardMaterial({
+    color: 0xeda100,
+    roughness: 0.8,
+    transparent: true,
+    opacity: 0.55,
+  });
+
+  const road = ribbon(
+    frame,
+    0,
+    L,
+    2,
+    (s) => layout.left(s),
+    (s) => layout.right(s),
+    0.05,
+  );
+  group.add(new THREE.Mesh(road, asphalt));
+
+  // solid lines: both edges and the centre line
+  const lines = new QuadBatch(frame);
+  const solid = (lat: (s: number) => number) => {
+    for (let s = 0; s < L; s += 2) {
+      const e = Math.min(L, s + 2);
+      lines.add(s, e, lat(s) - 0.075, lat(s) + 0.075, 0.07);
+    }
+  };
+  solid((s) => layout.left(s) + 0.3);
+  solid((s) => layout.right(s) - 0.3);
+  solid((s) => layout.centreLine(s));
+  // dashed line between lane 1 and lane 0 (3 m dash / 6 m gap)
+  for (let s = layout.p2; s < layout.p4 - 3; s += 9) {
+    lines.add(s, s + 3, layout.laneLine(s) - 0.075, layout.laneLine(s) + 0.075, 0.07);
+  }
+  // stop line before the signalised crossing (our lanes)
+  const sig = m.signal?.s_m;
+  if (sig !== undefined) {
+    lines.add(sig - 3.5, sig - 3.0, layout.centreLine(sig), layout.right(sig) - 0.3, 0.07);
+  }
+  // zebra stripes (crossings with markings; PRECH_NESIG has crossing:markings=no in usek.json)
+  for (const p of m.points) {
+    if (!['crossing', 'signalized_crossing'].includes(p.kind) || p.code === 'PRECH_NESIG') continue;
+    for (let l = layout.left(p.s_m) + 0.5; l < layout.right(p.s_m) - 0.5; l += 1.0) {
+      lines.add(p.s_m - 2, p.s_m + 2, l, l + 0.5, 0.07);
+    }
+  }
+  group.add(new THREE.Mesh(lines.geometry(), white));
+
+  // merge zone P3–P4: the climbing lane that ends, highlighted
+  const merge = ribbon(
+    frame,
+    layout.p3,
+    layout.p4,
+    1,
+    (s) => layout.centreLine(s) + 0.1,
+    (s) => layout.laneLine(s) - 0.1,
+    0.06,
+  );
+  group.add(new THREE.Mesh(merge, mergeMat));
+
+  // bus bays (to the right of lane 0)
+  const bays = baysOf(m, layout);
+  const busLen = m.vehicle_types.find((t) => t.name === 'autobus')?.length_m ?? 12;
+  for (const b of bays) {
+    const a = b.frontS - busLen - BAY_LEN_EXTRA;
+    const e = b.frontS + BAY_LEN_EXTRA;
+    const width = (s: number) => {
+      if (s < a) return (BAY_W * (s - (a - BAY_TAPER))) / BAY_TAPER;
+      if (s > e) return (BAY_W * (e + BAY_TAPER - s)) / BAY_TAPER;
+      return BAY_W;
+    };
+    const g = ribbon(
+      frame,
+      a - BAY_TAPER,
+      e + BAY_TAPER,
+      1,
+      (s) => layout.right(s) - 0.01,
+      (s) => layout.right(s) + Math.max(0, width(s)),
+      0.05,
+    );
+    group.add(new THREE.Mesh(g, asphalt));
+  }
+
+  // junction stub II/379 (P7) to the right – schematic, not real geometry
+  const p7 = m.points.find((p) => p.kind === 'junction');
+  if (p7) {
+    const stub = new QuadBatch(frame);
+    const v = new THREE.Vector3();
+    const r = layout.right(p7.s_m);
+    const g = new THREE.BufferGeometry();
+    const pts: number[] = [];
+    const corners: [number, number][] = [
+      [p7.s_m - 4, r - 0.01],
+      [p7.s_m + 4, r - 0.01],
+      [p7.s_m - 4, r + 60],
+      [p7.s_m + 4, r + 60],
+    ];
+    for (const [s, l] of corners) {
+      frame.position(s, l, v, 0.05);
+      pts.push(v.x, v.y, v.z);
+    }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    g.setIndex([0, 2, 1, 2, 3, 1]);
+    g.computeVertexNormals();
+    group.add(new THREE.Mesh(g, asphalt));
+    stub.add(p7.s_m - 4.5, p7.s_m - 4, r, r + 5, 0.07); // give-way line hint
+    group.add(new THREE.Mesh(stub.geometry(), white));
+  }
+  return { group, bays };
+}

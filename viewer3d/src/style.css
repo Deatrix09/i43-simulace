@@ -1,0 +1,179 @@
+:root {
+  --surface: rgba(252, 252, 251, 0.92);
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --line: #e1e0d9;
+  --red: #d03b3b;
+  --green: #0ca30c;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  color: var(--ink);
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #bcd3e6;
+}
+
+#view {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  touch-action: none;
+}
+
+.hud {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+  max-width: min(540px, calc(100vw - 24px));
+}
+
+.hud-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  pointer-events: auto;
+}
+
+.hud-clock {
+  font-size: 26px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.hud-run,
+.muted {
+  color: var(--ink-2);
+}
+
+.hud-text b {
+  font-variant-numeric: tabular-nums;
+}
+
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+.dot.red {
+  background: var(--red);
+}
+
+.dot.green {
+  background: var(--green);
+}
+
+.hud-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 6px;
+  align-items: center;
+  color: var(--ink-2);
+}
+
+.hud-legend .key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hud-legend i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.hud-legend .ramp {
+  width: 140px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.hud-st canvas {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  aspect-ratio: 1040 / 300;
+  cursor: crosshair;
+}
+
+.hud-st-title {
+  color: var(--ink-2);
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.info {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  min-width: 240px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+.info button {
+  font: inherit;
+  margin-top: 4px;
+  cursor: pointer;
+}
+
+.info .close {
+  position: absolute;
+  right: 6px;
+  top: 4px;
+  border: none;
+  background: none;
+  font-size: 18px;
+}
+
+.loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  background: rgba(188, 211, 230, 0.6);
+}
+
+.loading[hidden],
+.info[hidden],
+.hud[hidden] {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .hud-st {
+    display: none;
+  }
+}

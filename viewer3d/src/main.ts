@@ -1,0 +1,556 @@
+import * as THREE from 'three';
+import './style.css';
+import { CameraRig, type CameraPreset } from './camera/controls';
+import { blobToBase64, download, snapshot, WebmRecorder } from './capture/record';
+import { httpFetcher, loadIndex, loadRun } from './data/loader';
+import type { RunData, RunIndexEntry } from './data/types';
+import { PlaybackClock } from './playback/clock';
+import { SignalTimeline } from './playback/events';
+import { buildProps, type Props } from './scene/props';
+import { buildRoad, RoadFrame, RoadLayout } from './scene/road';
+import { buildTerrain } from './scene/terrain';
+import { KIND_LABELS, VehicleLayer, VehicleSampler, type ColorMode } from './scene/vehicles';
+import { Hud } from './ui/hud';
+import { Panel } from './ui/panel';
+
+const RUNS_BASE = './runs/';
+
+interface World {
+  run: RunData;
+  frame: RoadFrame;
+  layout: RoadLayout;
+  group: THREE.Group;
+  props: Props;
+  sampler: VehicleSampler;
+  layer: VehicleLayer;
+  signal: SignalTimeline;
+  clock: PlaybackClock;
+}
+
+function disposeTree(obj: THREE.Object3D): void {
+  obj.traverse((o) => {
+    const m = o as THREE.Mesh;
+    m.geometry?.dispose();
+    const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+    for (const mat of mats) {
+      const map = (mat as THREE.SpriteMaterial).map;
+      map?.dispose();
+      mat.dispose();
+    }
+  });
+}
+
+class App {
+  readonly canvas = document.getElementById('view') as HTMLCanvasElement;
+  readonly renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(45, 1, 0.5, 30000);
+  readonly fetcher = httpFetcher(RUNS_BASE);
+  readonly hud = new Hud(document.getElementById('hud')!);
+  readonly info = document.getElementById('info')!;
+  readonly loading = document.getElementById('loading')!;
+  readonly recorder = new WebmRecorder();
+  rig!: CameraRig;
+  panel!: Panel;
+  runs: RunIndexEntry[] = [];
+  world: World | null = null;
+  colorMode: ColorMode = 'kind';
+  labels = true;
+  exaggeration = 1;
+  selectedId = -1;
+  private last = performance.now();
+  private fpsFrames = 0;
+  private fpsT = performance.now();
+  fps = 0;
+  /** CPU time of the last frame (sampling + matrices + render submit) [ms]. */
+  frameMs = 0;
+  private readonly tmpV = new THREE.Vector3();
+  private readonly tmpD = new THREE.Vector3();
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pointer = new THREE.Vector2();
+  ready = false;
+  error: string | null = null;
+
+  constructor() {
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.scene.background = new THREE.Color(0xbcd3e6);
+    this.scene.fog = new THREE.Fog(0xbcd3e6, 2500, 9000);
+    this.scene.add(new THREE.HemisphereLight(0xe8f0ff, 0x5c6b4a, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    sun.position.set(-800, 1200, -400);
+    this.scene.add(sun);
+    window.addEventListener('resize', () => this.resize());
+    this.resize();
+    this.installInput();
+  }
+
+  resize(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  async init(): Promise<void> {
+    this.runs = await loadIndex(this.fetcher);
+    const params = new URLSearchParams(location.search);
+    const wanted = params.get('run');
+    const entry =
+      this.runs.find((r) => r.id === wanted) ??
+      this.runs.find((r) => r.id === 'sample_S0') ??
+      this.runs[0];
+    this.panel = new Panel(this.runs, entry.id, {
+      selectRun: (id) => void this.selectRun(id),
+      togglePlay: () => this.togglePlay(),
+      setSpeed: (x) => this.world && (this.world.clock.speed = x),
+      seek: (t) => this.world?.clock.seek(t),
+      seekClock: (c) => this.world?.clock.seekClock(c) ?? false,
+      setColorMode: (m) => (this.colorMode = m),
+      setLabels: (v) => {
+        this.labels = v;
+        if (this.world) this.world.props.labels.visible = v;
+      },
+      setExaggeration: (x) => this.setExaggeration(x),
+      setCamera: (m) => this.setCameraMode(m),
+      preset: (p) => this.rig.preset(p),
+      snapshot: () => void this.savePng(),
+      toggleRecording: () => void this.toggleRecording(),
+    });
+    if (params.has('nogui')) this.panel.gui.hide();
+    if (params.has('nohud')) this.hud.visible = false;
+    await this.selectRun(entry.id);
+    const clockParam = params.get('t');
+    if (clockParam) this.world?.clock.seekClock(clockParam);
+    const stress = Number(params.get('stress') ?? 0);
+    if (stress > 0 && this.world) this.world.sampler.stressTarget = stress;
+    const view = params.get('view') as CameraPreset | null;
+    this.rig.preset(view ?? 'overview');
+    this.ready = true;
+    requestAnimationFrame((t) => this.loop(t));
+  }
+
+  async selectRun(id: string): Promise<void> {
+    const entry = this.runs.find((r) => r.id === id);
+    if (!entry) throw new Error(`běh ${id} není v index.json`);
+    this.loading.hidden = false;
+    this.loading.textContent = `Načítám ${entry.label}…`;
+    const run = await loadRun(entry, this.fetcher, (d, n) => {
+      this.loading.textContent = `Načítám ${entry.label}… ${d}/${n}`;
+    });
+    const prevT = this.world?.clock.t;
+    this.buildWorld(run);
+    const w = this.world!;
+    if (prevT !== undefined) w.clock.seek(prevT);
+    this.panel.setRun(id);
+    this.panel.setTimeRange(w.clock.tMin, w.clock.tMax);
+    this.hud.setRun(run, w.clock);
+    this.hud.onSeek = (t) => w.clock.seek(t);
+    this.loading.hidden = true;
+  }
+
+  private buildWorld(run: RunData): void {
+    const old = this.world;
+    if (old) {
+      this.scene.remove(old.group);
+      disposeTree(old.group);
+    }
+    const frame = RoadFrame.fromManifest(run.manifest, this.exaggeration);
+    const layout = new RoadLayout(run.manifest);
+    const group = new THREE.Group();
+    const road = buildRoad(run.manifest, frame, layout);
+    const props = buildProps(run.manifest, frame, layout, road.bays);
+    props.labels.visible = this.labels;
+    group.add(buildTerrain(frame), road.group, props.group, props.labels);
+    const sampler = new VehicleSampler(run, layout, road.bays);
+    const layer = new VehicleLayer(run, frame, sampler.capacity);
+    group.add(layer.mesh);
+    this.scene.add(group);
+    const F = run.frames;
+    const clock = old?.clock
+      ? Object.assign(
+          new PlaybackClock(F.t0, F.t0 + (F.count - 1) * F.dt, run.manifest.run.start_clock),
+          {
+            speed: old.clock.speed,
+          },
+        )
+      : new PlaybackClock(F.t0, F.t0 + (F.count - 1) * F.dt, run.manifest.run.start_clock);
+    if (!old) clock.speed = this.panel?.state.speed ?? 10;
+    this.world = {
+      run,
+      frame,
+      layout,
+      group,
+      props,
+      sampler,
+      layer,
+      signal: new SignalTimeline(run.manifest.signal),
+      clock,
+    };
+    if (this.rig) this.rig.rebind(frame, layout, run.manifest);
+    else this.rig = new CameraRig(this.camera, this.canvas, frame, layout, run.manifest);
+  }
+
+  /** Rebuild the static scene with a new vertical exaggeration (vehicles follow live). */
+  setExaggeration(x: number): void {
+    this.exaggeration = x;
+    const w = this.world;
+    if (!w) return;
+    const t = w.clock.t;
+    const playing = w.clock.playing;
+    this.buildWorld(w.run);
+    this.world!.clock.seek(t);
+    this.world!.clock.playing = playing;
+  }
+
+  setCameraMode(m: 'orbit' | 'top' | 'follow'): void {
+    if (m === 'top') this.rig.top();
+    else if (m === 'orbit') this.rig.orbit();
+    else if (this.selectedId >= 0) this.rig.follow(this.selectedId);
+    else {
+      this.rig.orbit();
+      this.panel.setCameraMode('orbit');
+      this.showInfo('Nejdřív klikni na vozidlo, pak zvol sledování.');
+    }
+  }
+
+  togglePlay(): void {
+    const c = this.world?.clock;
+    if (!c) return;
+    if (!c.playing && c.t >= c.tMax) c.seek(c.tMin);
+    c.playing = !c.playing;
+    this.panel.setPlaying(c.playing);
+  }
+
+  /** Sample vehicles at the clock time and update all dynamic objects (no allocation). */
+  update(): void {
+    const w = this.world;
+    if (!w) return;
+    const t = w.clock.t;
+    const st = w.sampler.sample(t);
+    w.layer.colorMode = this.colorMode;
+    w.layer.selectedId = this.selectedId;
+    w.layer.update(st);
+    w.props.setSignal(w.signal.isRed(t));
+    let followPos: THREE.Vector3 | null = null;
+    let followDir: THREE.Vector3 | null = null;
+    if (this.rig.mode === 'follow') {
+      const i = w.layer.indexOf(this.rig.followId);
+      if (i >= 0) {
+        followPos = w.layer.instanceFront(i, this.tmpV);
+        followDir = w.frame.tangent(st.s[i], this.tmpD);
+      }
+    }
+    this.rig.update(followPos, followDir);
+    this.hud.update(w.clock, w.signal, this.colorMode, st.count);
+    if (this.selectedId >= 0) this.updateInfo();
+  }
+
+  render(): void {
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private loop(now: number): void {
+    const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    const w = this.world;
+    if (w) {
+      const wasPlaying = w.clock.playing;
+      w.clock.tick(dt);
+      if (wasPlaying !== w.clock.playing) this.panel.setPlaying(w.clock.playing);
+      this.panel.setTime(w.clock.t);
+    }
+    const c0 = performance.now();
+    this.update();
+    this.render();
+    this.frameMs = performance.now() - c0;
+    this.fpsFrames++;
+    if (now - this.fpsT >= 1000) {
+      this.fps = (this.fpsFrames * 1000) / (now - this.fpsT);
+      this.fpsFrames = 0;
+      this.fpsT = now;
+    }
+    requestAnimationFrame((t) => this.loop(t));
+  }
+
+  // ------------------------------------------------------------------ picking / info
+
+  private installInput(): void {
+    let down: [number, number] | null = null;
+    this.canvas.addEventListener('pointerdown', (e) => (down = [e.clientX, e.clientY]));
+    this.canvas.addEventListener('pointerup', (e) => {
+      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+      this.pick(e.clientX, e.clientY);
+    });
+    window.addEventListener('keydown', (e) => {
+      if ((e.target as HTMLElement).tagName === 'INPUT') return;
+      const c = this.world?.clock;
+      if (!c) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        this.togglePlay();
+      } else if (e.code === 'ArrowRight') c.seek(c.t + (e.shiftKey ? 60 : 1));
+      else if (e.code === 'ArrowLeft') c.seek(c.t - (e.shiftKey ? 60 : 1));
+    });
+  }
+
+  private pick(x: number, y: number): void {
+    const w = this.world;
+    if (!w) return;
+    const r = this.canvas.getBoundingClientRect();
+    this.pointer.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    w.layer.mesh.computeBoundingSphere();
+    const hit = this.raycaster.intersectObject(w.layer.mesh, false)[0];
+    if (hit?.instanceId === undefined) {
+      this.selectedId = -1;
+      this.info.hidden = true;
+      return;
+    }
+    this.selectedId = w.layer.instanceId[hit.instanceId];
+    this.updateInfo();
+  }
+
+  private showInfo(html: string): void {
+    this.info.innerHTML = html;
+    this.info.hidden = false;
+  }
+
+  private updateInfo(): void {
+    const w = this.world;
+    if (!w) return;
+    const id = this.selectedId;
+    const st = w.sampler.out;
+    let i = -1;
+    for (let k = 0; k < st.count; k++) if (st.id[k] === id) i = k;
+    const V = w.run.vehicles;
+    const kindName = w.run.manifest.vehicle_types.find((t) => t.code === V.kind[id])?.name ?? '?';
+    const t = w.clock.t;
+    const mmss = (x: number) =>
+      Number.isFinite(x)
+        ? `${Math.floor(x / 60)} min ${String(Math.floor(x % 60)).padStart(2, '0')} s`
+        : '–';
+    const inSystem = t - V.tArrival[id];
+    const trip = V.trip.get(id);
+    const where =
+      i < 0
+        ? '<i>mimo úsek</i>'
+        : st.inBay[i]
+          ? `v zálivu, s = ${st.s[i].toFixed(0)} m`
+          : `s = ${st.s[i].toFixed(0)} m, ${w.layout.lanesAt(st.s[i]) > 1 && Math.abs(st.lateral[i] - w.layout.laneCentre(st.s[i], 1)) < 1 ? 'levý (stoupací) pruh' : 'pravý pruh'}`;
+    this.info.innerHTML = `
+      <button class="close" aria-label="zavřít">×</button>
+      <div><b>Vozidlo ${id}</b> · ${KIND_LABELS[kindName] ?? kindName}${trip ? ` · spoj ${trip}` : ''}</div>
+      <div>rychlost: <b>${i >= 0 ? (st.v[i] * 3.6).toFixed(0) : '–'} km/h</b></div>
+      <div>doba v systému: <b>${inSystem >= 0 ? mmss(inSystem) : '–'}</b> <span class="muted">(od příjezdu ke vstupu)</span></div>
+      <div>${where}</div>
+      <button class="follow">sledovat kamerou</button>`;
+    this.info.hidden = false;
+    this.info.querySelector<HTMLButtonElement>('.close')!.onclick = () => {
+      this.selectedId = -1;
+      this.info.hidden = true;
+      if (this.rig.mode === 'follow') this.rig.orbit();
+    };
+    this.info.querySelector<HTMLButtonElement>('.follow')!.onclick = () => {
+      this.rig.follow(id);
+      this.panel.setCameraMode('follow');
+    };
+  }
+
+  // ------------------------------------------------------------------ capture
+
+  private fileStem(): string {
+    const w = this.world!;
+    return `i43_${w.run.manifest.run.id}_${w.clock.clock().replace(/:/g, '-')}`;
+  }
+
+  async savePng(): Promise<void> {
+    const blob = await snapshot(this.canvas, () => {
+      this.update();
+      this.render();
+    });
+    download(blob, `${this.fileStem()}.png`);
+  }
+
+  async toggleRecording(): Promise<void> {
+    if (this.recorder.recording) {
+      const blob = await this.recorder.stop();
+      this.panel.setRecording(false);
+      download(blob, `${this.fileStem()}.webm`);
+    } else {
+      this.recorder.start(this.canvas, 60);
+      this.panel.setRecording(true);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------- automation API
+
+const app = new App();
+
+/** API for scripts/record.mjs (Playwright): deterministic rendering, capture and checks. */
+const api = {
+  get ready() {
+    return app.ready;
+  },
+  get error() {
+    return app.error;
+  },
+  runs: () => app.runs.map((r) => r.id),
+  loadRun: (id: string) => app.selectRun(id),
+  info: () => {
+    const w = app.world!;
+    return {
+      t0: w.clock.tMin,
+      t1: w.clock.tMax,
+      startClock: w.run.manifest.run.start_clock,
+      frames: w.run.frames.count,
+    };
+  },
+  setClock: (clock: string) => app.world!.clock.seekClock(clock),
+  setTime: (t: number) => app.world!.clock.seek(t),
+  setSpeed: (x: number) => (app.world!.clock.speed = x),
+  play: () => {
+    if (!app.world!.clock.playing) app.togglePlay();
+  },
+  pause: () => {
+    if (app.world!.clock.playing) app.togglePlay();
+  },
+  preset: (p: CameraPreset) => app.rig.preset(p),
+  setColorMode: (m: ColorMode) => (app.colorMode = m),
+  /** Render time t now and return the canvas as a PNG data URL. */
+  renderAt: (t: number): string => {
+    app.world!.clock.playing = false;
+    app.world!.clock.seek(t);
+    for (let i = 0; i < 3; i++) app.update(); // let orbit damping settle
+    app.render();
+    return app.canvas.toDataURL('image/png');
+  },
+  /** Play `seconds` of simulation at `speed` while recording; resolves with base64 WebM. */
+  recordWebm: async (fromT: number, seconds: number, speed: number): Promise<string> => {
+    const c = app.world!.clock;
+    c.seek(fromT);
+    c.speed = speed;
+    app.recorder.start(app.canvas, 30);
+    c.playing = true;
+    await new Promise<void>((resolve) => {
+      const check = () =>
+        c.t >= fromT + seconds || !c.playing ? resolve() : requestAnimationFrame(check);
+      requestAnimationFrame(check);
+    });
+    c.playing = false;
+    return blobToBase64(await app.recorder.stop());
+  },
+  /** Measure rendering fps while playing for `ms` milliseconds. */
+  measureFps: async (
+    ms: number,
+    speed: number,
+  ): Promise<{
+    fps: number;
+    frames: number;
+    maxDrawn: number;
+    cpuMeanMs: number;
+    cpuMaxMs: number;
+  }> => {
+    const c = app.world!.clock;
+    c.speed = speed;
+    c.playing = true;
+    let frames = 0;
+    let maxDrawn = 0;
+    let cpuSum = 0;
+    let cpuMax = 0;
+    const t0 = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        frames++;
+        maxDrawn = Math.max(maxDrawn, app.world!.sampler.out.count);
+        cpuSum += app.frameMs;
+        cpuMax = Math.max(cpuMax, app.frameMs);
+        if (performance.now() - t0 < ms) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    c.playing = false;
+    return {
+      fps: (frames * 1000) / (performance.now() - t0),
+      frames,
+      maxDrawn,
+      cpuMeanMs: cpuSum / frames,
+      cpuMaxMs: cpuMax,
+    };
+  },
+  /** Drawn vehicles at time t, projected back from 3D onto the axis (verification). */
+  drawnAt: (t: number) => {
+    const w = app.world!;
+    w.clock.playing = false;
+    w.clock.seek(t);
+    app.update();
+    const out: { id: number; s: number; lateral: number; inBay: number }[] = [];
+    const v = new THREE.Vector3();
+    for (let i = 0; i < w.layer.mesh.count; i++) {
+      w.layer.instanceFront(i, v);
+      const p = w.frame.project(v.x, v.z);
+      out.push({
+        id: w.layer.instanceId[i],
+        s: p.s,
+        lateral: p.lateral,
+        inBay: w.sampler.out.inBay[i],
+      });
+    }
+    return out;
+  },
+  /** Lamp state of the rendered signal at each time (true = red). */
+  signalAt: (times: number[]) => {
+    const w = app.world!;
+    w.clock.playing = false;
+    return times.map((t) => {
+      w.clock.seek(t);
+      app.update();
+      return w.props.signalShowsRed();
+    });
+  },
+  /** Stationing of drawn infrastructure, recovered from 3D positions. */
+  layoutCheck: () => {
+    const w = app.world!;
+    const L = w.layout;
+    const v = new THREE.Vector3();
+    const head = w.props.signalHead;
+    let signalS = NaN;
+    if (head) {
+      head.getWorldPosition(v);
+      signalS = w.frame.project(v.x, v.z).s;
+    }
+    const lanesAt = (s: number) => L.lanesAt(s);
+    return {
+      p2: L.p2,
+      p3: L.p3,
+      p4: L.p4,
+      lanes: { 1240: lanesAt(1240), 1250: lanesAt(1250), 1800: lanesAt(1800), 1945: lanesAt(1945) },
+      climbFraction: {
+        1247.7: L.climbFraction(1247.7),
+        1781.7: L.climbFraction(1781.7),
+        1860: L.climbFraction(1860),
+        1939.5: L.climbFraction(1939.5),
+      },
+      signalHeadS: signalS,
+      signalS: w.run.manifest.signal?.s_m ?? NaN,
+      fromOsm: w.run.manifest.axis !== null,
+    };
+  },
+  fps: () => app.fps,
+};
+
+declare global {
+  interface Window {
+    __i43: typeof api;
+  }
+}
+window.__i43 = api;
+
+app.init().catch((e: unknown) => {
+  app.error = String(e);
+  app.loading.textContent = `Chyba: ${String(e)}`;
+  console.error(e);
+});

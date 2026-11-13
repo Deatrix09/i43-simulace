@@ -1,0 +1,6 @@
+dist/
+node_modules/
+.npm-cache/
+captures/
+public/runs/
+package-lock.json
