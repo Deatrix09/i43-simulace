@@ -180,6 +180,19 @@ button {
   gap: 6px;
 }
 
+.legend .ped {
+  width: 9px;
+  height: 14px;
+  border-radius: 4px 4px 2px 2px;
+  display: inline-block;
+}
+
+.stats dd small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--marking-dim);
+}
+
 .legend .ramp {
   width: 150px;
   height: 10px;

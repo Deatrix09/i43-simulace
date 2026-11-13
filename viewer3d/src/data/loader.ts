@@ -130,6 +130,8 @@ export function buildVehicles(m: Manifest, buf: ArrayBuffer): VehicleTable {
     tEnter: new Float32Array(maxId + 1).fill(NaN),
     tExit: new Float32Array(maxId + 1).fill(NaN),
     trait: new Uint8Array(maxId + 1),
+    origin: new Int8Array(maxId + 1).fill(-1),
+    exit: new Int8Array(maxId + 1).fill(-1),
     trip: new Map(Object.entries(m.vehicles.bus_trips).map(([k, v]) => [Number(k), v])),
   };
   const kind = column(buf, L.kind);
@@ -137,9 +139,13 @@ export function buildVehicles(m: Manifest, buf: ArrayBuffer): VehicleTable {
   const te = column(buf, L.t_enter);
   const tx = column(buf, L.t_exit);
   const tr = L.trait ? column(buf, L.trait) : null;
+  const og = L.origin ? column(buf, L.origin) : null;
+  const ex = L.exit ? column(buf, L.exit) : null;
   ids.forEach((id, i) => {
     t.kind[id] = kind[i];
     if (tr) t.trait[id] = tr[i];
+    if (og) t.origin[id] = og[i] - 1;
+    if (ex) t.exit[id] = ex[i] - 1;
     t.tArrival[id] = ta[i];
     t.tEnter[id] = te[i];
     t.tExit[id] = tx[i];

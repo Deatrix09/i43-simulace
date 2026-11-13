@@ -4,7 +4,7 @@ import type { Manifest } from '../data/types';
 import type { RoadFrame, RoadLayout } from '../scene/road';
 
 export type CameraMode = 'orbit' | 'top' | 'follow';
-export type CameraPreset = 'overview' | 'merge' | 'signal' | 'lazany' | 'climb';
+export type CameraPreset = 'overview' | 'merge' | 'signal' | 'lazany' | 'climb' | 'parking';
 
 export const PRESET_LABELS: Record<CameraPreset, string> = {
   overview: 'Celý úsek',
@@ -12,6 +12,7 @@ export const PRESET_LABELS: Record<CameraPreset, string> = {
   climb: 'Stoupací pruh',
   merge: 'Spojení pruhů',
   signal: 'Semafor',
+  parking: 'Lipůvka: přechody a parkoviště',
 };
 
 /**
@@ -65,6 +66,12 @@ export class CameraRig {
         back: 90,
         side: -45,
         up: 35,
+      },
+      parking: {
+        s: this.manifest.signal?.s_m ?? L - 250,
+        back: 150,
+        side: 75,
+        up: 95,
       },
     };
     const v = views[p];

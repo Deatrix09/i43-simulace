@@ -9,6 +9,7 @@ import {
   SPEED_RAMP,
   type ColorMode,
 } from '../scene/vehicles';
+import { PED_COLORS, PED_LABELS } from '../scene/pedestrians';
 import { vehicleIcon } from './icons';
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -60,6 +61,8 @@ export class Hud {
           <div><dt>kolona před spojením</dt><dd><span data-f="qMerge">–</span> m</dd></div>
           <div><dt>kolona před semaforem</dt><dd><span data-f="qSignal">–</span> m</dd></div>
           <div data-f="sideBox"><dt>čeká na II/379</dt><dd data-f="side">–</dd></div>
+          <div data-f="pedBox"><dt>lidé na přechodech</dt><dd><span data-f="pedOn">–</span><small> jde, </small><span data-f="pedWait">–</span><small> čeká</small></dd></div>
+          <div data-f="parkBox"><dt>zaparkováno</dt><dd data-f="parked">–</dd></div>
         </dl>
       </section>
       <section class="panel bottom" aria-label="Legenda a časoprostorový diagram">
@@ -96,6 +99,8 @@ export class Hud {
     const r = run.manifest.run;
     this.set('run', `Scénář ${r.label}, seed ${r.seed}, buňka ${r.cell_length_m} m`);
     this.fields.sideBox.hidden = !run.series.columns.side_queue;
+    this.fields.pedBox.hidden = !run.series.columns.pedestrians_on_road;
+    this.fields.parkBox.hidden = !run.series.columns.parked;
   }
 
   private set(key: string, value: string): void {
@@ -189,6 +194,11 @@ export class Hud {
     this.set('qMerge', fmt(seriesAt(run.series, 'queue_spojeni_m', t)));
     this.set('qSignal', fmt(seriesAt(run.series, 'queue_semafor_m', t)));
     if (run.series.columns.side_queue) this.set('side', fmt(seriesAt(run.series, 'side_queue', t)));
+    if (run.series.columns.pedestrians_on_road) {
+      this.set('pedOn', fmt(seriesAt(run.series, 'pedestrians_on_road', t)));
+      this.set('pedWait', fmt(seriesAt(run.series, 'pedestrians_waiting', t)));
+    }
+    if (run.series.columns.parked) this.set('parked', fmt(seriesAt(run.series, 'parked', t)));
     if (mode !== this.lastLegend) {
       this.legend.innerHTML =
         mode === 'kind'
@@ -197,7 +207,11 @@ export class Hud {
                 ([k, c]) =>
                   `<span class="key">${vehicleIcon(k, hex(c), 16)}<span>${KIND_LABELS[k]}</span></span>`,
               )
-              .join('')
+              .join('') +
+            PED_COLORS.map(
+              (c, i) =>
+                `<span class="key"><i class="ped" style="background:${hex(c)}"></i>chodec ${PED_LABELS[i]}</span>`,
+            ).join('')
           : `<span class="key">stojí</span><span class="ramp" style="background:linear-gradient(90deg,${SPEED_RAMP.map(hex).join(',')})"></span><span class="key">${Math.round(SPEED_MAX_MS * 3.6)} km/h a víc</span>`;
       this.lastLegend = mode;
     }

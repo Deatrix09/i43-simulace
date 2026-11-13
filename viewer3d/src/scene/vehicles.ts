@@ -26,7 +26,21 @@ export interface VehicleStates {
   v: Float32Array;
   kind: Uint8Array;
   inBay: Uint8Array;
+  /** Heading relative to the road direction, + = turning left [rad]. */
+  yaw: Float32Array;
 }
+
+/** Non-clickable cars (queued at accesses, parked): position and heading. */
+export interface Decor {
+  count: number;
+  s: Float32Array;
+  lateral: Float32Array;
+  yaw: Float32Array;
+}
+
+const TURN_ANIM_S = 4;
+/** Most decoration cars (queues + parked). */
+export const DECOR_MAX = 160;
 
 export class VehicleSampler {
   readonly out: VehicleStates;
@@ -38,6 +52,8 @@ export class VehicleSampler {
   private readonly bayLateral: Map<number, number>;
   private readonly busKind: number;
   private pass = 0;
+  /** vehicle id → time it turns off (from manifest.turns) */
+  private readonly turnSoon: Map<number, number>;
   /** Performance test only (?stress=N): pad the drawn vehicles with copies up to N. */
   stressTarget = 0;
 
@@ -60,6 +76,7 @@ export class VehicleSampler {
       v: new Float32Array(cap),
       kind: new Uint8Array(cap),
       inBay: new Uint8Array(cap),
+      yaw: new Float32Array(cap),
     };
     this.bays = new BayTimeline(run.manifest.bays);
     this.bayLateral = new Map();
@@ -68,13 +85,22 @@ export class VehicleSampler {
       this.bayLateral.set(b.stop_s_m, bay ? bay.lateral : layout.right(b.front_s_m) + 1.5);
     }
     this.busKind = run.manifest.vehicle_types.find((t) => t.name === 'autobus')?.code ?? 5;
+    this.turnSoon = new Map((run.manifest.turns ?? []).map(([vid, tt]) => [vid, tt]));
   }
 
   get capacity(): number {
     return this.out.id.length;
   }
 
-  private push(id: number, s: number, lat: number, v: number, kind: number, bay: number): void {
+  private push(
+    id: number,
+    s: number,
+    lat: number,
+    v: number,
+    kind: number,
+    bay: number,
+    yaw = 0,
+  ): void {
     const o = this.out;
     if (o.count >= o.id.length) return;
     const i = o.count++;
@@ -84,7 +110,36 @@ export class VehicleSampler {
     o.v[i] = v;
     o.kind[i] = kind;
     o.inBay[i] = bay;
+    o.yaw[i] = yaw;
     this.drawn[id] = this.pass;
+  }
+
+  /** Vehicles that turned into an access: drive off along the access for a few seconds. */
+  private drawTurns(t: number): void {
+    const turns = this.run.manifest.turns ?? [];
+    const acc = this.run.manifest.accesses ?? [];
+    const L = this.layout;
+    for (const [vid, tt, ai] of turns) {
+      if (tt > t) break;
+      if (t >= tt + TURN_ANIM_S || this.drawn[vid] === this.pass) continue;
+      const a = acc[ai];
+      if (!a) continue;
+      const sign = a.side === 'right' ? 1 : -1;
+      const p = (t - tt) / TURN_ANIM_S;
+      const lane0 = L.laneCentre(a.s_m, 0);
+      const edge = sign > 0 ? L.right(a.s_m) : L.left(a.s_m);
+      const lat = lane0 + (edge + sign * 14 - lane0) * p;
+      const kind = Math.max(0, this.run.vehicles.kind[vid]);
+      this.push(
+        vid,
+        a.s_m + 2.5 * (1 - p),
+        lat,
+        5,
+        kind,
+        0,
+        (-sign * Math.PI * Math.min(1, p * 1.6)) / 2,
+      );
+    }
   }
 
   sample(t: number): VehicleStates {
@@ -125,7 +180,9 @@ export class VehicleSampler {
         this.push(id, s, latA + (latB - latA) * alpha, v, F.kind[r], 0);
       } else {
         const toBay = this.bays.entersBetween(id, tA - F.dt, tB + F.dt);
-        const s = toBay ? sA : sA + F.v[r] * alpha * F.dt;
+        const turning = this.turnSoon.get(id);
+        if (turning !== undefined && turning <= tB + F.dt && t >= turning) continue;
+        const s = toBay || turning !== undefined ? sA : sA + F.v[r] * alpha * F.dt;
         this.push(id, s, L.laneCentre(s, F.lane[r]), F.v[r], F.kind[r], 0);
       }
     }
@@ -139,6 +196,7 @@ export class VehicleSampler {
         this.push(id, s, L.laneCentre(s, F.lane[r]), F.v[r], F.kind[r], 0);
       }
     }
+    this.drawTurns(t);
     this.bays.forEachActive(t, (b) => {
       if (b.vehicle_id < 0 || this.drawn[b.vehicle_id] === pass) return;
       const lat = this.bayLateral.get(b.stop_s_m) ?? L.right(b.front_s_m) + 1.5;
@@ -217,7 +275,6 @@ export class VehicleLayer {
   private pos = new Float32Array(0);
   private ids = new Int32Array(0);
   private n = 0;
-  private sideStub: { s: number; lateral0: number } | null = null;
   selectedId = -1;
   hoveredId = -1;
   colorMode: ColorMode = 'kind';
@@ -234,7 +291,7 @@ export class VehicleLayer {
       metalness: 0.08,
     });
     for (const t of run.manifest.vehicle_types) {
-      const extra = t.name === 'auto' ? 12 : 0; // side-road queue
+      const extra = t.name === 'auto' ? DECOR_MAX : 0; // queued / parked cars
       const mesh = new THREE.InstancedMesh(
         vehicleGeometry(t.name, t.length_m),
         mat,
@@ -282,11 +339,6 @@ export class VehicleLayer {
     this.group.add(this.marker);
   }
 
-  /** Where waiting side-road cars queue (stub of II/379 to the right of the junction). */
-  setSideStub(s: number, lateral0: number): void {
-    this.sideStub = { s, lateral0 };
-  }
-
   speedColor(v: number): THREE.Color {
     const i = Math.round(Math.min(1, Math.max(0, v / SPEED_MAX_MS)) * 63);
     return this.speedLut[i];
@@ -300,9 +352,17 @@ export class VehicleLayer {
     this.slot[mi][k] = slotIndex;
   }
 
-  /** Matrix from the direction (forward, possibly tilted) and this.p (no scaling). */
-  private basis(dirX: number, dirY: number, dirZ: number): void {
+  /** Matrix from the direction (forward, possibly tilted, turned by yaw) and this.p. */
+  private basis(dirX: number, dirY: number, dirZ: number, yaw = 0): void {
     this.f.set(dirX, dirY, dirZ).normalize();
+    if (yaw !== 0) {
+      // rotate towards the left vector (f.z, 0, −f.x) by yaw
+      const c = Math.cos(yaw);
+      const sn = Math.sin(yaw);
+      const fx = this.f.x;
+      const fz = this.f.z;
+      this.f.set(fx * c + fz * sn, this.f.y * c, fz * c - fx * sn).normalize();
+    }
     this.l.set(this.f.z, 0, -this.f.x).normalize();
     this.u.crossVectors(this.f, this.l).normalize();
     this.m.set(
@@ -313,7 +373,7 @@ export class VehicleLayer {
     ); // prettier-ignore
   }
 
-  update(st: VehicleStates, kindLength: Float32Array, sideQueue = 0, time = 0): void {
+  update(st: VehicleStates, kindLength: Float32Array, decor: Decor | null = null, time = 0): void {
     this.counts.fill(0);
     if (this.ids.length < st.id.length) {
       this.pos = new Float32Array(st.id.length * 3);
@@ -328,7 +388,7 @@ export class VehicleLayer {
       const s = st.s[i];
       this.frame.position(s, st.lateral[i], this.p, 0.06);
       this.frame.direction(s - kindLength[kind] / 2, this.f);
-      this.basis(this.f.x, this.f.y, this.f.z);
+      this.basis(this.f.x, this.f.y, this.f.z, st.yaw[i]);
       const id = st.id[i];
       this.ids[i] = id;
       this.pos[i * 3] = this.p.x;
@@ -340,17 +400,16 @@ export class VehicleLayer {
       if (id === this.selectedId) selected = i;
       this.place(mi, i, this.c);
     }
-    // side-road queue (II/379): cars facing the main road, nearest first
+    // queued cars at the accesses and parked cars (not clickable)
     const carMesh = this.meshOfKind[0];
-    if (this.sideStub && carMesh !== undefined) {
-      const { s, lateral0 } = this.sideStub;
-      const n = Math.min(sideQueue, 12);
-      for (let k = 0; k < n; k++) {
-        this.frame.position(s + 2.2, lateral0 + 2 + k * 6.5, this.p, 0.06);
+    if (decor && carMesh !== undefined) {
+      const color = this.colorMode === 'kind' ? this.kindColor[0] : this.speedColor(0);
+      for (let k = 0; k < Math.min(decor.count, DECOR_MAX); k++) {
+        const s = decor.s[k];
+        this.frame.position(s, decor.lateral[k], this.p, 0.06);
         this.frame.tangent(s, this.f);
-        // facing the junction: −right of the main road = (tz, 0, −tx)
-        this.basis(this.f.z, 0, -this.f.x);
-        this.place(carMesh, -1, this.colorMode === 'kind' ? this.kindColor[0] : this.speedColor(0));
+        this.basis(this.f.x, 0, this.f.z, decor.yaw[k]);
+        this.place(carMesh, -1, color);
       }
     }
     this.meshes.forEach((mesh, mi) => {

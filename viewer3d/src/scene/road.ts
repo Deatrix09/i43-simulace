@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AxisInfo, Manifest } from '../data/types';
+import type { AccessInfo, AxisInfo, Manifest } from '../data/types';
 
 /**
  * Road geometry.
@@ -272,6 +272,7 @@ class QuadBatch {
 
   /** Quad from s0 to s1 between two lateral offsets. */
   add(s0: number, s1: number, l0: number, l1: number, above: number): void {
+    if (l0 > l1) [l0, l1] = [l1, l0]; // keep the winding (normal up) for either side
     const base = this.pos.length / 3;
     for (const [s, l] of [
       [s0, l0],
@@ -323,9 +324,27 @@ export function baysOf(m: Manifest, layout: RoadLayout): Bay[] {
     });
 }
 
+/** Where an access meets the road (queued cars line up on it). */
+export interface Stub {
+  name: string;
+  s: number;
+  /** Lateral offset of the road edge at the access. */
+  edge: number;
+  /** +1 = to the right of the driving direction, −1 = to the left. */
+  sign: number;
+}
+
+export interface ParkingLot {
+  name: string;
+  slots: { s: number; lat: number }[];
+  sign: number;
+}
+
 export interface RoadMeshes {
   group: THREE.Group;
   bays: Bay[];
+  stubs: Stub[];
+  lots: ParkingLot[];
 }
 
 /** Asphalt, markings, merge zone, bays, crossings and the II/379 stub. */
@@ -417,30 +436,50 @@ export function buildRoad(m: Manifest, frame: RoadFrame, layout: RoadLayout): Ro
     group.add(new THREE.Mesh(g, asphalt));
   }
 
-  // junction stub II/379 (P7) to the right – schematic, not real geometry
-  const p7 = m.points.find((p) => p.kind === 'junction');
-  if (p7) {
-    const stub = new QuadBatch(frame);
-    const v = new THREE.Vector3();
-    const r = layout.right(p7.s_m);
-    const g = new THREE.BufferGeometry();
-    const pts: number[] = [];
-    const corners: [number, number][] = [
-      [p7.s_m - 4, r - 0.01],
-      [p7.s_m + 4, r - 0.01],
-      [p7.s_m - 4, r + 60],
-      [p7.s_m + 4, r + 60],
-    ];
-    for (const [s, l] of corners) {
-      frame.position(s, l, v, 0.05);
-      pts.push(v.x, v.y, v.z);
+  // side accesses (II/379 right, parking lot and local street left) – schematic geometry,
+  // only the stationing is data
+  const accesses: AccessInfo[] = m.accesses?.length
+    ? m.accesses
+    : m.points
+        .filter((p) => p.kind === 'junction')
+        .map((p) => ({
+          name: 'II/379',
+          label: 'II/379',
+          side: 'right',
+          s_m: p.s_m,
+          parking: false,
+        }));
+  const stubs: Stub[] = [];
+  const lots: ParkingLot[] = [];
+  const marks = new QuadBatch(frame);
+  const pave = new QuadBatch(frame);
+  for (const a of accesses) {
+    const sign = a.side === 'right' ? 1 : -1;
+    const edge = (s: number) => (sign > 0 ? layout.right(s) : layout.left(s));
+    const e0 = edge(a.s_m);
+    const len = a.parking ? 16 : 60;
+    // stub perpendicular to the road: rectangle s ± 3.5, lateral edge … edge ± len
+    pave.add(a.s_m - 3.5, a.s_m + 3.5, e0 - sign * 0.01, e0 + sign * len, 0.05);
+    marks.add(a.s_m - 3.6, a.s_m - 3.2, e0 + sign * 0.3, e0 + sign * 3.5, 0.07); // give-way line
+    stubs.push({ name: a.name, s: a.s_m, edge: e0, sign });
+    if (a.parking) {
+      // lot opposite the bus stop: along the road behind the access, behind a verge
+      const s0 = a.s_m - 4;
+      const s1 = a.s_m + 56;
+      const near = e0 + sign * 16;
+      const far = e0 + sign * 42;
+      pave.add(s0, s1, near, far, 0.05);
+      const slots: { s: number; lat: number }[] = [];
+      for (const row of [near + sign * 6, far - sign * 6]) {
+        for (let s = s0 + 3; s + 2.5 <= s1; s += 2.7) {
+          marks.add(s - 1.3, s - 1.2, row - 2.6, row + 2.6, 0.07);
+          slots.push({ s, lat: row });
+        }
+      }
+      lots.push({ name: a.name, slots, sign });
     }
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    g.setIndex([0, 2, 1, 2, 3, 1]);
-    g.computeVertexNormals();
-    group.add(new THREE.Mesh(g, asphalt));
-    stub.add(p7.s_m - 4.5, p7.s_m - 4, r, r + 5, 0.07); // give-way line hint
-    group.add(new THREE.Mesh(stub.geometry(), white));
   }
-  return { group, bays };
+  group.add(new THREE.Mesh(pave.geometry(), asphalt));
+  group.add(new THREE.Mesh(marks.geometry(), white));
+  return { group, bays, stubs, lots };
 }

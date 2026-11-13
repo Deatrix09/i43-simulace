@@ -8,7 +8,7 @@ const TRAIT_TEXT: [number, string][] = [
   [TRAIT.cutIn, 'vřezává se zprava ještě před zipem'],
   [TRAIT.leftHeavy, 'jede levým stoupacím pruhem, zařadí se až na konci'],
   [TRAIT.sideRoad, 'přijel z II/379 od Tišnova'],
-  [TRAIT.courteous, 'pouští auta z II/379'],
+  [TRAIT.courteous, 'pouští auta z vedlejší silnice'],
 ];
 
 function duration(s: number): string {
@@ -54,9 +54,15 @@ export class VehicleCard {
       this.following = c.following;
       const kindName = run.manifest.vehicle_types.find((t) => t.code === V.kind[c.id])?.name ?? '';
       const trip = V.trip.get(c.id);
-      const traits = TRAIT_TEXT.filter(([bit]) => (V.trait[c.id] & bit) !== 0)
-        .map(([, text]) => `<li>${text}</li>`)
-        .join('');
+      const acc = run.manifest.accesses ?? [];
+      const origin = V.origin[c.id] >= 0 ? acc[V.origin[c.id]] : undefined;
+      const exit = V.exit[c.id] >= 0 ? acc[V.exit[c.id]] : undefined;
+      const items = TRAIT_TEXT.filter(
+        ([bit]) => (V.trait[c.id] & bit) !== 0 && !(bit === TRAIT.sideRoad && origin),
+      ).map(([, text]) => text);
+      if (origin) items.unshift(`přijel z: ${origin.label}`);
+      if (exit) items.push(`odbočí ${exit.side === 'left' ? 'vlevo' : 'vpravo'}: ${exit.label}`);
+      const traits = items.map((text) => `<li>${text}</li>`).join('');
       this.el.innerHTML = `
         <div class="plate">
           <header>

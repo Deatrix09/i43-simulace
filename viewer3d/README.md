@@ -27,7 +27,7 @@ npm run lint       # ESLint + Prettier
 npm test           # Vitest: loader, hodiny, semafor, geometrie pruhů, interpolace vozidel
 ```
 
-V gitu je jen malý ukázkový běh `public/runs/sample_S0/` (S0, seed 43, 06:15–08:30, 3,9 MB).
+V gitu je jen malý ukázkový běh `public/runs/sample_S0/` (S0, seed 43, výřez 7:00–7:40, 4,8 MB).
 Ostatní běhy a `index.json` git ignoruje. Bez `index.json` se nabídne jen ukázka.
 
 Parametry URL: `?run=<id>`, `&t=7:30` (čas), `&view=overview|lazany|climb|merge|signal`,
@@ -60,6 +60,14 @@ HUD ukazuje:
 - stav semaforu se zbývající červenou,
 - délku kolony před spojením a před semaforem (`queue_spojeni_m`, `queue_semafor_m` ze simulace),
 - počet aut čekajících na II/379 (`side_queue`),
+- lidi na přechodech (jdou / čekají) a počet zaparkovaných aut.
+
+Chodci jsou postavy: bílé = pěšky, zelené = z autobusu, modré = z parkoviště. U semaforu
+čekají u obrubníku a vyjdou na zelenou chodců, na zebře jakmile jim auta dají přednost.
+Vozidla odbočující na parkoviště nebo do ulice zatáčejí na výběžek. Fronty čekajících
+aut z vedlejších silnic stojí na výběžcích, zaparkovaná auta na parkovišti naproti
+zastávce. Pohled „Lipůvka: přechody a parkoviště“ ukáže celé místo.
+
 - časoprostorový diagram celého běhu s kurzorem.
 
 ## Spouštění simulací z přehrávače (panel „Simulace“, jen `npm run dev`)

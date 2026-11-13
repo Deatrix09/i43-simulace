@@ -8,12 +8,15 @@ import type { RunData, RunIndexEntry } from './data/types';
 import { PlaybackClock } from './playback/clock';
 import { SignalTimeline } from './playback/events';
 import { buildProps, type Props } from './scene/props';
-import { buildRoad, RoadFrame, RoadLayout } from './scene/road';
+import { PedestrianLayer } from './scene/pedestrians';
+import { buildRoad, RoadFrame, RoadLayout, type ParkingLot, type Stub } from './scene/road';
 import { buildTerrain } from './scene/terrain';
 import {
   KIND_COLORS,
+  DECOR_MAX,
   KIND_LABELS,
   VehicleLayer,
+  type Decor,
   VehicleSampler,
   type ColorMode,
 } from './scene/vehicles';
@@ -37,6 +40,10 @@ interface World {
   clock: PlaybackClock;
   /** Length [m] per vehicle kind code. */
   kindLength: Float32Array;
+  peds: PedestrianLayer | null;
+  stubs: Stub[];
+  lots: ParkingLot[];
+  decor: Decor;
 }
 
 function disposeTree(obj: THREE.Object3D): void {
@@ -193,9 +200,18 @@ class App {
     group.add(buildTerrain(frame), road.group, props.group, props.labels);
     const sampler = new VehicleSampler(run, layout, road.bays);
     const layer = new VehicleLayer(run, frame, sampler.capacity);
-    const p7 = run.manifest.points.find((p) => p.kind === 'junction');
-    if (p7 && run.series.columns.side_queue) layer.setSideStub(p7.s_m, layout.right(p7.s_m));
     group.add(layer.group);
+    const peds =
+      run.manifest.pedestrians?.length && run.manifest.crossings
+        ? new PedestrianLayer(run.manifest.pedestrians, run.manifest.crossings, frame, layout)
+        : null;
+    if (peds) group.add(peds.mesh);
+    const decor: Decor = {
+      count: 0,
+      s: new Float32Array(DECOR_MAX),
+      lateral: new Float32Array(DECOR_MAX),
+      yaw: new Float32Array(DECOR_MAX),
+    };
     this.scene.add(group);
     const kindLength = new Float32Array(16);
     for (const t of run.manifest.vehicle_types) kindLength[t.code] = t.length_m;
@@ -220,6 +236,10 @@ class App {
       signal: new SignalTimeline(run.manifest.signal),
       clock,
       kindLength,
+      peds,
+      stubs: road.stubs,
+      lots: road.lots,
+      decor,
     };
     if (this.rig) this.rig.rebind(frame, layout, run.manifest);
     else this.rig = new CameraRig(this.camera, this.canvas, frame, layout, run.manifest);
@@ -265,13 +285,9 @@ class App {
     w.layer.colorMode = this.colorMode;
     w.layer.selectedId = this.selectedId;
     w.layer.hoveredId = this.hoveredId;
-    const sideQueue = seriesAt(w.run.series, 'side_queue', t);
-    w.layer.update(
-      st,
-      w.kindLength,
-      Number.isFinite(sideQueue) ? sideQueue : 0,
-      performance.now() / 1000,
-    );
+    this.fillDecor(w, t);
+    w.layer.update(st, w.kindLength, w.decor, performance.now() / 1000);
+    w.peds?.update(t);
     w.props.setSignal(w.signal.isRed(t));
     let followPos: THREE.Vector3 | null = null;
     let followDir: THREE.Vector3 | null = null;
@@ -286,6 +302,36 @@ class App {
     this.hud.update(w.clock, w.signal, this.colorMode);
     if (this.hoverDirty) this.updateHover();
     if (this.selectedId >= 0) this.updateInfo();
+  }
+
+  /** Cars waiting at the accesses (from the queue series) and parked cars (no allocation). */
+  private fillDecor(w: World, t: number): void {
+    const d = w.decor;
+    d.count = 0;
+    const put = (s: number, lat: number, yaw: number) => {
+      if (d.count >= DECOR_MAX) return;
+      d.s[d.count] = s;
+      d.lateral[d.count] = lat;
+      d.yaw[d.count] = yaw;
+      d.count++;
+    };
+    for (const st of w.stubs) {
+      const key = st.name === 'II/379' ? 'side_queue' : `access_queue_${st.name}`;
+      const n = seriesAt(w.run.series, key, t);
+      for (let k = 0; k < (Number.isFinite(n) ? Math.min(n, 9) : 0); k++) {
+        // facing the main road, in the lane of the stub that leads to it
+        put(st.s + 1.7 * st.sign, st.edge + st.sign * (2.5 + k * 6.5), (st.sign * Math.PI) / 2);
+      }
+    }
+    const parked = seriesAt(w.run.series, 'parked', t);
+    for (const lot of w.lots) {
+      const n = Number.isFinite(parked) ? Math.min(parked, lot.slots.length) : 0;
+      for (let k = 0; k < n; k++) {
+        const slot = lot.slots[k];
+        // nose towards the road, body centred on the stall (car 4.5 m)
+        put(slot.s, slot.lat - lot.sign * 2.25, (lot.sign * Math.PI) / 2);
+      }
+    }
   }
 
   render(): void {

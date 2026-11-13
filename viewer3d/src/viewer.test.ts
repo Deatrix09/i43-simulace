@@ -110,7 +110,7 @@ describe('vehicles', () => {
   it('draws exported positions at frame times and interpolates in between', () => {
     const sampler = new VehicleSampler(run, layout, baysOf(run.manifest, layout));
     const F = run.frames;
-    const k = 4499; // t = 4500 s = 7:30
+    const k = Math.floor(F.count / 2); // middle of the sample window
     const t = F.t0 + k * F.dt;
     const st = sampler.sample(t);
     const exp = new Map<number, number>();

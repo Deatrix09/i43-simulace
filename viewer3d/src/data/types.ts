@@ -95,6 +95,27 @@ export interface AxisInfo {
   downloaded_utc: string;
 }
 
+export interface AccessInfo {
+  name: string;
+  label: string;
+  side: 'left' | 'right';
+  s_m: number;
+  parking: boolean;
+}
+
+export interface CrossingInfo {
+  code: string;
+  kind: 'signal' | 'zebra';
+  s_m: number;
+  width_m: number;
+}
+
+/** [crossing index, t_arrive, t_start, t_end, size, direction (+1 right→left), source] */
+export type PedestrianRow = [number, number, number, number, number, number, number];
+/** [vehicle id, t, access index] */
+export type TurnRow = [number, number, number];
+export const PED_SOURCES = ['walk', 'bus', 'parking'] as const;
+
 export interface Manifest {
   format: 'i43sim-viewer';
   format_version: number;
@@ -111,6 +132,10 @@ export interface Manifest {
   bus_stops: BusStopInfo[];
   signal: SignalInfo | null;
   bays: BayInterval[];
+  accesses?: AccessInfo[];
+  crossings?: CrossingInfo[];
+  pedestrians?: PedestrianRow[];
+  turns?: TurnRow[];
   queue_zones: Record<string, [string, string]>;
   axis: AxisInfo | null;
   metrics: Record<string, unknown> | null;
@@ -150,6 +175,9 @@ export interface VehicleTable {
   tExit: Float32Array;
   /** Driver behaviour flags at entry (TRAIT_*), 0 for runs exported before they existed. */
   trait: Uint8Array;
+  /** Access index the vehicle joined from / turns into (−1 = none). */
+  origin: Int8Array;
+  exit: Int8Array;
   trip: Map<number, string>;
 }
 

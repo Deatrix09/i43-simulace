@@ -200,5 +200,16 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
     labels.add(place(label, p.s_m, 0, p.kind === 'junction' ? 26 : 14));
   }
 
+  // access labels (parking lot, local street, II/379)
+  for (const a of m.accesses ?? []) {
+    const sign = a.side === 'right' ? 1 : -1;
+    const edge = sign > 0 ? layout.right(a.s_m) : layout.left(a.s_m);
+    const label = textSprite(a.parking ? `🅿 ${a.label}` : a.label, {
+      height: 3,
+      background: 'rgba(10,79,163,0.92)',
+      color: '#ffffff',
+    });
+    labels.add(place(label, a.s_m + (a.parking ? 26 : 0), edge + sign * (a.parking ? 29 : 24), 4));
+  }
   return { group, labels, setSignal, signalHead, signalShowsRed: () => signalShowsRed() };
 }

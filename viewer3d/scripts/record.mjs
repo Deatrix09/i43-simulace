@@ -183,11 +183,15 @@ async function main() {
         mismatches: times.filter((t, i) => shown[i] !== expected[i]).length,
       };
       // 3) drawn vehicle positions at a few frame times (compared in Python with the export)
-      const at = [tOf('7:00'), tOf('7:30'), tOf('7:30') + 0.5, tOf('8:00')];
+      // frame times spread over the run (+ one between two frames) inside its time window
+      const mid = Math.round((info.t0 + info.t1) / 2);
+      const at = [Math.round(info.t0) + 60, mid, mid + 0.5, Math.round(info.t1) - 60];
       // plus the middle of every 4th bus-bay interval (a bus must be drawn in the bay)
       manifest.bays
         .filter((_, i) => i % 4 === 0)
-        .forEach((b) => at.push(Math.round((b.t_in_s + b.t_out_s) / 2)));
+        .map((b) => Math.round((b.t_in_s + b.t_out_s) / 2))
+        .filter((t) => t > info.t0 + 1 && t < info.t1 - 1)
+        .forEach((t) => at.push(t));
       report.drawn = {};
       for (const t of at) report.drawn[t] = await page.evaluate((x) => window.__i43.drawnAt(x), t);
       const file = join(args.out, `check_${args.run}.json`);
