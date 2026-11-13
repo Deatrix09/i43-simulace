@@ -57,6 +57,8 @@ class RunMetrics:
         n_arrivals: Vehicles that arrived at the entry during the measured period [-].
         queue_zone_max_m: Max. queue length per bottleneck zone [m].
         queue_zone_mean_m: Time-mean queue length per bottleneck zone [m].
+        queue_zone_reach_s_m: Most upstream rear of a queue caused in each zone [m]
+            (``nan`` = no queue); 0 with ``max_entry_queue_veh > 0`` = beyond the model start.
         n_button_presses: Button presses in the measured period [-].
         n_red_phases: Red phases for cars starting in the measured period [-].
         red_time_share: Share of the measured period with red for cars [-].
@@ -80,6 +82,7 @@ class RunMetrics:
     n_arrivals: int
     queue_zone_max_m: dict[str, float] = field(default_factory=dict)
     queue_zone_mean_m: dict[str, float] = field(default_factory=dict)
+    queue_zone_reach_s_m: dict[str, float] = field(default_factory=dict)
     n_button_presses: int = 0
     n_red_phases: int = 0
     red_time_share: float = 0.0
@@ -173,6 +176,7 @@ class MetricsCollector:
         """
         self.queue_zones_m = dict(queue_zones_m or {})
         self._zone_max = dict.fromkeys(self.queue_zones_m, 0.0)
+        self._zone_reach = dict.fromkeys(self.queue_zones_m, float("nan"))
         self._zone_sum = dict.fromkeys(self.queue_zones_m, 0.0)
         self._zone_ticks = 0
         self._zone_of_vid: dict[int, str] = {}  # cause of the queue each queued vehicle is in
@@ -210,6 +214,7 @@ class MetricsCollector:
         best = (0.0, float("nan"))
         zone_now = dict.fromkeys(self.queue_zones_m, 0.0)
         zone_of_vid: dict[int, str] = {}
+        reach_now: dict[str, float] = {}
         for lane in np.unique(fleet.lane):
             m = fleet.lane == lane
             head, length_c, vid = fleet.head_cell[m], fleet.length_cells[m], fleet.vid[m]
@@ -223,6 +228,9 @@ class MetricsCollector:
                     zone_of_vid[v] = zone
                 if zone in zone_now and length > zone_now[zone]:
                     zone_now[zone] = length
+                if zone in zone_now:
+                    tail = max(head_s - length, 0.0)
+                    reach_now[zone] = min(reach_now.get(zone, tail), tail)
         self._zone_of_vid = zone_of_vid
         self.series_t_s.append(t_s)
         self.series_on_road.append(fleet.size)
@@ -236,6 +244,9 @@ class MetricsCollector:
         self._zone_ticks += 1
         for z, length in zone_now.items():
             self._zone_max[z] = max(self._zone_max[z], length)
+        for z, tail in reach_now.items():
+            old = self._zone_reach[z]
+            self._zone_reach[z] = tail if old != old else min(old, tail)  # nan-aware
             self._zone_sum[z] += length
         if best[0] > self._max_queue[0]:
             self._max_queue = best
@@ -311,6 +322,7 @@ class MetricsCollector:
             n_vehicles=n,
             n_arrivals=self._arrivals,
             queue_zone_max_m=dict(self._zone_max),
+            queue_zone_reach_s_m=dict(self._zone_reach),
             queue_zone_mean_m={
                 z: (s / self._zone_ticks if self._zone_ticks else nan)
                 for z, s in self._zone_sum.items()
