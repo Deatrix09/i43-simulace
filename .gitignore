@@ -30,10 +30,15 @@ outputs/*
 *.npz
 *.mp4
 
-# --- 3D viewer (step 2) ---
+# --- 3D viewer ---
 node_modules/
 viewer3d/dist/
-viewer3d/public/data/
+viewer3d/.npm-cache/
+viewer3d/captures/
+viewer3d/test-results/
+# exported runs are large and reproducible; only the small sample is versioned
+viewer3d/public/runs/*
+!viewer3d/public/runs/sample_S0/
 
 # --- secrets ---
 .env

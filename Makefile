@@ -37,7 +37,7 @@ plot:
 	uv run i43 plot
 
 export:
-	uv run i43 export
+	uv run i43 export --scenario $(SCENARIO)
 
 # Regenerate data/usek.json and data/vstupy.json from data/raw/*.json
 data:

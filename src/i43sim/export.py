@@ -8,6 +8,7 @@ Directory of one run::
     outputs/<variant_label>/run_<seed>/
         meta.json              ExportMeta (this module), UTF-8
         trajectories.parquet   one row per vehicle per recorded tick (TRAJECTORY_COLUMNS)
+        vehicles.parquet       one row per vehicle: arrival, first/last tick, bus trip
         events.parquet         signal / bus events (EVENT_COLUMNS)
         occupancy.npz          dense space-time arrays for 2D plots (OCCUPANCY_ARRAYS)
         timeseries.parquet     per-tick totals: vehicles on road, entry queue, longest queue
@@ -15,7 +16,9 @@ Directory of one run::
 
 Positions: ``s_m`` is the stationing of the vehicle *front* [m] = downstream edge of its
 head cell, ``(head_cell + 1) · cell_length_m``. The viewer interpolates linearly between
-ticks and maps ``s_m`` to 3D through the road polyline in ``meta.json``.
+ticks and maps ``s_m`` to 3D through the road polyline in ``meta.json``. The browser
+cannot read Parquet: ``i43sim.export_viewer`` converts a run directory into the compact
+binary format of ``viewer3d/`` (``i43 export``).
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ from pydantic import BaseModel, ConfigDict
 from i43sim.vehicles.fleet import Fleet
 
 FORMAT_NAME: Final = "i43sim-run"
-FORMAT_VERSION: Final = 1
+FORMAT_VERSION: Final = 2  # 2: vehicles.parquet, point kinds
 
 #: Columns of ``trajectories.parquet`` → Arrow/NumPy dtype.
 TRAJECTORY_COLUMNS: Final[dict[str, str]] = {
@@ -57,6 +60,16 @@ EVENT_COLUMNS: Final[dict[str, str]] = {
     "ref": "string",  # e.g. bus trip id
 }
 
+#: Columns of ``vehicles.parquet``.
+VEHICLE_COLUMNS: Final[dict[str, str]] = {
+    "vehicle_id": "int32",
+    "kind": "uint8",  # VehicleKind code
+    "t_arrival_s": "float32",  # arrival at the model start (entry queue) [s]
+    "t_enter_s": "float32",  # first recorded tick on the road [s]
+    "t_exit_s": "float32",  # last recorded tick on the road [s]; nan = still on the road
+    "trip": "string",  # bus trip id (GTFS), "" for other vehicles
+}
+
 #: Arrays in ``occupancy.npz`` (shape: ticks × lanes × cells).
 OCCUPANCY_ARRAYS: Final[dict[str, str]] = {
     "kind": "int8",  # VehicleKind code + 1 in occupied cells, 0 = empty
@@ -77,6 +90,7 @@ class PolylinePoint(_Meta):
     lat: float
     lon: float
     z_m: float
+    kind: str = ""  # usek.json point kind (model_start, bus_stop, signalized_crossing, …)
 
 
 class SegmentMeta(_Meta):
@@ -133,6 +147,7 @@ FILES: Final[dict[str, str]] = {
     "occupancy": "occupancy.npz",
     "timeseries": "timeseries.parquet",
     "metrics": "metrics.json",
+    "vehicles": "vehicles.parquet",
 }
 
 
@@ -154,6 +169,8 @@ class TrajectoryRecorder:
         self._speed: list[NDArray[np.int8]] = []
         self._kind: list[NDArray[np.int8]] = []
         self._t: list[float] = []
+        # vehicle id → [kind, t_arrival, first t, last t]
+        self._veh: dict[int, list[float]] = {}
 
     def record(self, step: int, t_s: float, state: Fleet) -> None:
         """Store the state of tick ``step`` at time ``t_s`` [s]."""
@@ -185,6 +202,15 @@ class TrajectoryRecorder:
         self._speed.append(speed)
         self._kind.append(kind)
         self._t.append(t_s)
+        veh = self._veh
+        for vid, knd, t_arr in zip(
+            f.vid.tolist(), f.kind.tolist(), f.t_arrival_s.tolist(), strict=True
+        ):
+            row = veh.get(vid)
+            if row is None:
+                veh[vid] = [knd, t_arr, t_s, t_s]
+            else:
+                row[3] = t_s
 
     @property
     def n_records(self) -> int:
@@ -197,6 +223,28 @@ class TrajectoryRecorder:
             return pd.DataFrame({c: pd.Series(dtype=t) for c, t in TRAJECTORY_COLUMNS.items()})
         data = {c: np.concatenate([r[c] for r in self._rows]) for c in TRAJECTORY_COLUMNS}
         return pd.DataFrame(data)
+
+    def vehicles(self, bus_trips: dict[str, int] | None = None) -> pd.DataFrame:
+        """One row per recorded vehicle (:data:`VEHICLE_COLUMNS`).
+
+        Args:
+            bus_trips: Bus trip id → vehicle id (``SimulationEngine.bus_vid``).
+        """
+        trip_of = {vid: trip for trip, vid in (bus_trips or {}).items()}
+        last_t = self._t[-1] if self._t else float("nan")
+        ids = sorted(self._veh)
+        rows = [self._veh[v] for v in ids]
+        df = pd.DataFrame(
+            {
+                "vehicle_id": ids,
+                "kind": [int(r[0]) for r in rows],
+                "t_arrival_s": [r[1] for r in rows],
+                "t_enter_s": [r[2] for r in rows],
+                "t_exit_s": [float("nan") if r[3] == last_t else r[3] for r in rows],
+                "trip": [trip_of.get(v, "") for v in ids],
+            }
+        )
+        return df.astype(VEHICLE_COLUMNS)
 
     def occupancy(self) -> dict[str, NDArray[Any]]:
         """Dense arrays for ``occupancy.npz``."""
@@ -231,6 +279,7 @@ def write_run(
     occupancy: dict[str, NDArray[Any]],
     timeseries: dict[str, NDArray[np.float64]],
     metrics: dict[str, float],
+    vehicles: pd.DataFrame | None = None,
 ) -> None:
     """Write all files of one run (Parquet via pyarrow, NPZ compressed, JSON)."""
     directory.mkdir(parents=True, exist_ok=True)
@@ -239,6 +288,8 @@ def write_run(
     events.to_parquet(directory / FILES["events"], index=False)
     np.savez_compressed(directory / FILES["occupancy"], **occupancy)  # type: ignore[arg-type]
     pd.DataFrame(timeseries).to_parquet(directory / FILES["timeseries"], index=False)
+    if vehicles is not None:
+        vehicles.to_parquet(directory / FILES["vehicles"], index=False)
     (directory / FILES["metrics"]).write_text(
         json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=True) + "\n",
         encoding="utf-8",
@@ -253,6 +304,16 @@ def read_meta(directory: Path) -> ExportMeta:
 def read_trajectories(directory: Path) -> pd.DataFrame:
     """Read ``trajectories.parquet`` as a pandas DataFrame."""
     return pd.read_parquet(directory / FILES["trajectories"])
+
+
+def read_vehicles(directory: Path) -> pd.DataFrame:
+    """Read ``vehicles.parquet`` (format version ≥ 2)."""
+    return pd.read_parquet(directory / FILES["vehicles"])
+
+
+def read_timeseries(directory: Path) -> pd.DataFrame:
+    """Read ``timeseries.parquet`` (per-tick totals and queue lengths)."""
+    return pd.read_parquet(directory / FILES["timeseries"])
 
 
 def read_events(directory: Path) -> pd.DataFrame:

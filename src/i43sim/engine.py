@@ -552,6 +552,7 @@ class SimulationEngine:
                 self.recorder.occupancy(),
                 self.metrics.timeseries(),
                 metrics.to_dict(),
+                vehicles=self.recorder.vehicles(self.bus_vid),
             )
             out_dir = str(directory)
         return RunResult(
@@ -594,7 +595,7 @@ class SimulationEngine:
             n_lanes=N_LANES,
             road_length_m=self.road.length_m,
             polyline=[
-                PolylinePoint(code=p.code, s_m=p.s_m, lat=p.lat, lon=p.lon, z_m=p.z_m)
+                PolylinePoint(code=p.code, s_m=p.s_m, lat=p.lat, lon=p.lon, z_m=p.z_m, kind=p.kind)
                 for p in sorted(rd.points, key=lambda p: p.s_m)
                 if p.in_model
             ],

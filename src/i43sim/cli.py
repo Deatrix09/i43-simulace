@@ -7,7 +7,7 @@ layers are implemented and exit with code 2.
     uv run i43 run --scenario S0
     uv run i43 batch --scenario S0 --runs 30
     uv run i43 plot
-    uv run i43 export
+    uv run i43 export --scenario S0 --seed 1
     uv run i43 validate
 """
 
@@ -22,6 +22,7 @@ import typer
 
 from i43sim.config import (
     OUTPUT_DIR,
+    PROJECT_ROOT,
     SimulationConfig,
     Variant,
     deep_merge,
@@ -78,6 +79,31 @@ def _prepare(scenario: str) -> tuple[RoadData, InputsData, list[Variant]]:
 
 
 SPACETIME_MARKERS = ("P1", "P2", "P3", "P4", "P5", "P6")
+VIEWER_RUNS_DIR = PROJECT_ROOT / "viewer3d" / "public" / "runs"
+
+
+def _with_overrides(
+    variants: list[Variant], cell_length: float | None, demand_scale: float | None
+) -> list[Variant]:
+    """Apply ``--cell-length`` / ``--demand-scale`` to all variants (label gets a suffix)."""
+    overrides: dict[str, dict[str, float]] = {}
+    suffix = ""
+    if cell_length is not None:
+        overrides["grid"] = {"cell_length_m": cell_length}
+        suffix += f"@{cell_length:g}m"
+    if demand_scale is not None:
+        overrides["demand"] = {"scale": demand_scale}
+        suffix += f"@x{demand_scale:g}"
+    if not overrides:
+        return variants
+    return [
+        Variant(
+            scenario_id=v.scenario_id,
+            label=v.label + suffix,
+            config=SimulationConfig.model_validate(deep_merge(v.config.model_dump(), overrides)),
+        )
+        for v in variants
+    ]
 
 
 @app.command()
@@ -106,25 +132,7 @@ def run(
     from i43sim.viz.spacetime import plot_spacetime_from_run
 
     road, inputs, variants = _prepare(scenario)
-    overrides: dict[str, dict[str, float]] = {}
-    suffix = ""
-    if cell_length is not None:
-        overrides["grid"] = {"cell_length_m": cell_length}
-        suffix += f"@{cell_length:g}m"
-    if demand_scale is not None:
-        overrides["demand"] = {"scale": demand_scale}
-        suffix += f"@x{demand_scale:g}"
-    if overrides:
-        variants = [
-            Variant(
-                scenario_id=v.scenario_id,
-                label=v.label + suffix,
-                config=SimulationConfig.model_validate(
-                    deep_merge(v.config.model_dump(), overrides)
-                ),
-            )
-            for v in variants
-        ]
+    variants = _with_overrides(variants, cell_length, demand_scale)
     warned = False
     for v in variants:
         cfg = v.config
@@ -224,14 +232,102 @@ def plot(
 @app.command()
 def export(
     run_dir: Annotated[
-        Path, typer.Option("--run-dir", help="Adresář běhu v outputs/.")
-    ] = OUTPUT_DIR,
-    target: Annotated[Path, typer.Option("--target", help="Cíl pro 3D přehrávač.")] = Path(
-        "viewer3d/public/data"
-    ),
+        Path | None,
+        typer.Option("--run-dir", help="Převést hotový běh (outputs/<varianta>/run_<seed>)."),
+    ] = None,
+    scenario: Annotated[
+        str | None, typer.Option("--scenario", "-s", help="Spustit scénář a převést ho.")
+    ] = None,
+    seed: SeedOpt = None,
+    variant: Annotated[
+        str | None,
+        typer.Option("--variant", help="Varianta scénáře (část popisku), např. zip nebo 1300."),
+    ] = None,
+    cell_length: Annotated[
+        float | None, typer.Option("--cell-length", help="Délka buňky [m]: 7.5 nebo 2.5.")
+    ] = None,
+    demand_scale: Annotated[
+        float | None, typer.Option("--demand-scale", min=0.01, help="Násobek poptávky.")
+    ] = None,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", help="Cíl (výchozí viewer3d/public/runs/<varianta>_seed<seed>/)."),
+    ] = None,
+    clock_from: Annotated[
+        str | None, typer.Option("--from", help="Začátek výřezu HH:MM (např. 06:45).")
+    ] = None,
+    clock_to: Annotated[str | None, typer.Option("--to", help="Konec výřezu HH:MM.")] = None,
+    chunk_frames: Annotated[
+        int, typer.Option("--chunk-frames", min=1, help="Kroků na jeden binární soubor.")
+    ] = 600,
 ) -> None:
-    """Export trajektorií pro 3D přehrávač (viewer3d/)."""
-    _not_implemented("export")
+    """Export běhu pro 3D přehrávač (viewer3d/): manifest.json + binární chunky."""
+    from i43sim.export import read_meta, safe_label
+    from i43sim.export_viewer import export_for_viewer
+
+    if (run_dir is None) == (scenario is None):
+        typer.secho("Zadej právě jedno z --run-dir a --scenario.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+    if scenario is not None:
+        run_dir = _run_for_export(scenario, seed, variant, cell_length, demand_scale)
+    assert run_dir is not None
+    if not (run_dir / "meta.json").exists():
+        typer.secho(f"{run_dir} není adresář běhu (chybí meta.json)", fg=typer.colors.RED)
+        raise typer.Exit(code=1)
+    meta = read_meta(run_dir)
+    if out is None:
+        out = VIEWER_RUNS_DIR / f"{safe_label(meta.label)}_seed{meta.seed}"
+    try:
+        res = export_for_viewer(
+            run_dir, out, clock_from=clock_from, clock_to=clock_to, chunk_frames=chunk_frames
+        )
+    except ValueError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(
+        f"Přehrávač: {res.directory}  ({res.n_frames} kroků, {res.n_rows} řádků, "
+        f"{res.n_vehicles} vozidel, {res.bytes_total / 1e6:.2f} MB)\n"
+        f"Seznam běhů: {res.directory.parent / 'index.json'}"
+    )
+
+
+def _run_for_export(
+    scenario: str,
+    seed: int | None,
+    variant: str | None,
+    cell_length: float | None,
+    demand_scale: float | None,
+) -> Path:
+    """Run one variant of ``scenario`` with full trajectory recording; return its run dir."""
+    from i43sim.engine import N_LANES, SimulationEngine
+    from i43sim.export import TrajectoryRecorder
+    from i43sim.road.loader import build_road
+
+    road, inputs, variants = _prepare(scenario)
+    variants = _with_overrides(variants, cell_length, demand_scale)
+    if variant is not None:
+        exact = [v for v in variants if v.label == variant]
+        variants = exact or [v for v in variants if variant in v.label]
+    if len(variants) != 1:
+        labels = ", ".join(v.label for v in _prepare(scenario)[2])
+        typer.secho(
+            f"Vyber jednu variantu přes --variant (k dispozici: {labels})",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    v = variants[0]
+    cfg = v.config
+    run_seed = cfg.experiment.base_seed if seed is None else seed
+    n_cells = build_road(road, cfg.grid.cell_length_m).n_cells
+    recorder = TrajectoryRecorder(n_cells, N_LANES, cfg.grid.cell_length_m, cfg.grid.time_step_s)
+    engine = SimulationEngine(
+        cfg, road, inputs, run_seed, label=v.label, recorder=recorder, scenario_id=v.scenario_id
+    )
+    result = engine.run(OUTPUT_DIR)
+    assert result.output_dir is not None
+    typer.echo(f"Běh {v.label} seed {run_seed}: {result.output_dir}")
+    return Path(result.output_dir)
 
 
 @app.command()
