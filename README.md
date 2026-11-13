@@ -47,6 +47,8 @@ uv run i43 ring              # krok 2: okruh → outputs/ring/ (fundamentální 
 uv run i43 run -s S0         # jeden běh scénáře → outputs/S0/run_<seed>/ (+ spacetime.png)
 uv run i43 run -s S6 --cell-length 2.5   # jemná mřížka 2,5 m
 uv run i43 export -s S0 --seed 1   # běh pro 3D přehrávač → viewer3d/public/runs/S0_seed1/
+uv run i43 compare -s S0 -s S9 -n 10   # semafor × podchod: párové porovnání, 95% IS
+uv run i43 batch -s S0 -n 30   # 30 replikací scénáře, CSV v outputs/batch/
 cd viewer3d && npm install && npm run dev   # 3D přehrávač (Node.js LTS)
 uv run python -m pytest      # testy
 uv run ruff check            # lint

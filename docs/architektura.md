@@ -253,6 +253,7 @@ na staničení 1247,7, 1781,7, 1939,5 a 2489,9 m. Body z `usek.json` jsou na ose
 | S6 Rychlostní limit | sweep `speed_limits.climb_limit_kmh` ∈ {70, 90} | 2 |
 | S7 Rostoucí intenzita | `demand.profile: constant`, 600–1800 voz/h po 100 (krok = volba rozlišení) | 13 |
 | S8 Četnost stisků (rozšíření, otázka 2) | sweep `signal.pedestrian_rate_per_h` ∈ {15, 30, 60, 120} | 4 |
+| S9 Podchod místo semaforu (otázky 1, 2) | `signal.enabled: false`, `pedestrians.underpass_point: P6` | 1 |
 
 ## 7. Roadmapa (kroky 2–10 ze zadání)
 
@@ -264,7 +265,7 @@ na staničení 1247,7, 1781,7, 1939,5 a 2489,9 m. Body z `usek.json` jsou na ose
 | 5 Kamiony ✅ | délka 2–3 buňky (7,5 m), rychlost ve stoupání | `vehicles.types`, `ca.grade` | hotovo, viz oddíl 11 |
 | 6 Semafor a autobusy ✅ | chodci, tlačítko, prodleva, červená, odstup zelených; spoje GTFS, zastávky v pruhu | `events.signal`, `events.buses`, `metrics` | hotovo, viz oddíl 12 |
 | 7 Kalibrace a validace | p a rychlosti kamionů podle naměřených dob průjezdu | `notebooks/`, `experiments` | kolona vzniká ve špičce, ne mimo ni, a na správném místě |
-| 8 Experimenty | S0–S7, 30 běhů, 95% IS | `experiments`, `cli batch` | reprodukovatelnost: stejný seed dá stejný výsledek |
+| 8 Experimenty ✅ | S0–S9, 30 běhů, 95% IS; párové porovnání (`i43 compare`) | `experiments`, `cli batch`, `cli compare` | reprodukovatelnost: stejný seed dá stejný výsledek |
 | 9 Vizualizace | časoprostorový diagram, animace shora, grafy scénářů; 3D přehrávač ✅ | `viz.*`, `export`, `export_viewer`, `viewer3d/` | 3D přehrávač hotový (oddíl 5.2, `viewer3d/README.md`); grafy scénářů zbývají |
 | 10 Zpráva | zpráva a prezentace | `docs/` | – |
 
@@ -692,3 +693,54 @@ S časovým násobkem poptávky (1,8 ve špičce) už výchozí simulace ukazuje
 kolona od semaforu přes stoupání do Lažan a fronta před vstupem do modelu. Délka kolony je
 citlivá na předpoklady o poptávce a chodcích. Kalibrace podle vlastních počtů (oddíl 12) je
 proto dál nejdůležitější další krok.
+
+## 15. Semafor × podchod (S9) – o kolik semafor zhoršuje kolony
+
+**Scénář S9 „Podchod místo semaforu“** vypíná semafor na výzvu v P6
+(`signal.enabled: false`). Chodci jdou v P6 podchodem (`pedestrians.underpass_point: P6`):
+pěší, cestující z autobusů i řidiči z parkoviště. Podchod neblokuje vozovku, chodci nečekají
+a jejich cesta je delší o schodiště nebo rampy (`underpass_extra_m` = 40 m, předpoklad).
+Zebra v Lipůvce, parkoviště, vedlejší silnice, autobusy a poptávka zůstávají jako v S0.
+
+**Metoda.** `uv run i43 compare -s S0 -s S9 -n 10` spustí oba scénáře se stejnými 10 seedy
+(`experiments.run_seeds`, SeedSequence z `base_seed` 43). Stejné seedy dávají stejné příjezdy
+aut, chodců a autobusů, liší se jen semafor a podchod (společná náhodná čísla). Pro každou
+metriku se spočte 95% interval spolehlivosti **párového rozdílu** S9 − S0 (Student t,
+`experiments.compare_paired`). Úplná tabulka je v `outputs/compare/S0_S9.csv`.
+
+**Výchozí simulace 6–10 h** (špička ~1 200 voz/h, mix vozidel ze sčítání), 10 párů:
+
+| metrika | S0 semafor | S9 podchod | rozdíl S9 − S0 [95% IS] |
+|---|---|---|---|
+| průměrná doba průjezdu (vč. čekání před Lažany) | 647 s | **233 s** | −414 s [−470; −357] |
+| z toho na silnici | 461 s | 230 s | −231 s [−241; −221] |
+| propustnost koridoru | 847 voz/h | 848 voz/h | +1 [−0; +3] |
+| nejdelší kolona | 1 822 m | 482 m | −1 340 m [−1 515; −1 164] |
+| nejvíc aut před vstupem (kolona za Lažany) | 230 | 14 | −216 [−254; −178] |
+| průměrná kolona vzniklá v Lipůvce před P6 | 12,9 m | 4,0 m | −9,0 m [−10,9; −7,0] |
+| průměrná kolona u spojení pruhů | 12,2 m | 2,9 m | −9,3 m [−11,3; −7,3] |
+| zastavení na vozidlo | 38,6 | 10,7 | −27,8 [−28,9; −26,8] |
+| průjezd autobusu | 398 s | 291 s | −107 s [−116; −97] |
+| čekání chodců v P6 | 14,5 s | 0 s | −14,5 s |
+
+**Závěry**
+
+* Za daných předpokladů je **semafor hlavní příčinou ranních kolon**. Bez něj klesne doba
+  průjezdu na třetinu (~10,8 → ~3,9 min), kolona se zkrátí z ~1,8 km na ~0,5 km a fronta za
+  začátkem Lažan prakticky zmizí. Autobusy jedou o ~1,8 min rychleji.
+* **Propustnost se nemění** (847 × 848 voz/h). Za 4 h projedou obě varianty stejnou
+  poptávku, ale se semaforem ji úsek odbavuje s velkým zpožděním: ve špičce je poptávka
+  (~1 200 voz/h) nad kapacitou se semaforem a fronta se rozpouští až po 8:15.
+* Bez semaforu zůstávají menší kolony. Vznikají ze zebry v Lipůvce, z odbočování vlevo na
+  parkoviště a do ulice, ze spojení pruhů a z přítoku z II/379. Metrika „kolona vzniklá
+  v Lipůvce před P6“ v S9 sahá až do Lažan jen krátce (nejdelší kolona 482 m).
+* **Citlivost.** Výsledek stojí na předpokladech o četnosti chodců (30 / 120 skupin za h
+  ve špičce), době červené 17 s (naměřeno, DP Londin 2022) a poptávce ve špičce. Podchod
+  pomáhá tím víc, čím víc lidí přechází. S8 (`signal.pedestrian_peak_rate_per_h`) a parametry
+  v panelu přehrávače dovolují ověřit, jak se rozdíl mění. Porovnání jde zopakovat i se
+  změnami pro oba scénáře, např.
+  `uv run i43 compare -s S0 -s S9 -n 10 --set signal.pedestrian_peak_rate_per_h=60`.
+
+**Přehrávač.** `uv run i43 export -s S9` a `-s S0` vytvoří běhy `S9_seed43` a `S0_seed43`,
+mezi kterými jde přepínat v panelu „Běh“. V S9 jsou v P6 místo přechodu dva vchody do
+podchodu a chodci mizí pod silnicí. S9 jde spustit i přímo z panelu „Simulace“.
