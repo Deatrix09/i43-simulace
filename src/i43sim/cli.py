@@ -260,6 +260,16 @@ def export(
     chunk_frames: Annotated[
         int, typer.Option("--chunk-frames", min=1, help="Kroků na jeden binární soubor.")
     ] = 600,
+    sets: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--set",
+            help="Změna parametru klíč=hodnota (opakovatelné), např. signal.red_duration_s=20.",
+        ),
+    ] = None,
+    name: Annotated[
+        str | None, typer.Option("--name", help="Id běhu v index.json (výchozí: název --out).")
+    ] = None,
 ) -> None:
     """Export běhu pro 3D přehrávač (viewer3d/): manifest.json + binární chunky."""
     from i43sim.export import read_meta, safe_label
@@ -268,18 +278,26 @@ def export(
     if (run_dir is None) == (scenario is None):
         typer.secho("Zadej právě jedno z --run-dir a --scenario.", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
+    if sets and scenario is None:
+        typer.secho("--set jde jen se --scenario.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
     if scenario is not None:
-        run_dir = _run_for_export(scenario, seed, variant, cell_length, demand_scale)
+        run_dir = _run_for_export(scenario, seed, variant, cell_length, demand_scale, sets or [])
     assert run_dir is not None
     if not (run_dir / "meta.json").exists():
         typer.secho(f"{run_dir} není adresář běhu (chybí meta.json)", fg=typer.colors.RED)
         raise typer.Exit(code=1)
     meta = read_meta(run_dir)
     if out is None:
-        out = VIEWER_RUNS_DIR / f"{safe_label(meta.label)}_seed{meta.seed}"
+        out = VIEWER_RUNS_DIR / (name or f"{safe_label(meta.label)}_seed{meta.seed}")
     try:
         res = export_for_viewer(
-            run_dir, out, clock_from=clock_from, clock_to=clock_to, chunk_frames=chunk_frames
+            run_dir,
+            out,
+            clock_from=clock_from,
+            clock_to=clock_to,
+            chunk_frames=chunk_frames,
+            run_id=name,
         )
     except ValueError as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
@@ -297,8 +315,12 @@ def _run_for_export(
     variant: str | None,
     cell_length: float | None,
     demand_scale: float | None,
+    sets: list[str],
 ) -> Path:
     """Run one variant of ``scenario`` with full trajectory recording; return its run dir."""
+    from pydantic import ValidationError
+
+    from i43sim.catalog import apply_sets
     from i43sim.engine import N_LANES, SimulationEngine
     from i43sim.export import TrajectoryRecorder
     from i43sim.road.loader import build_road
@@ -316,7 +338,12 @@ def _run_for_export(
             err=True,
         )
         raise typer.Exit(code=1)
-    v = variants[0]
+    try:
+        v = apply_sets(variants, sets)[0]
+        v.config.check_against(road)
+    except (ValueError, ValidationError) as exc:
+        typer.secho(f"Neplatná změna parametru: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
     cfg = v.config
     run_seed = cfg.experiment.base_seed if seed is None else seed
     n_cells = build_road(road, cfg.grid.cell_length_m).n_cells
@@ -328,6 +355,28 @@ def _run_for_export(
     assert result.output_dir is not None
     typer.echo(f"Běh {v.label} seed {run_seed}: {result.output_dir}")
     return Path(result.output_dir)
+
+
+@app.command()
+def scenarios(
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Strojově čitelný výstup (pro 3D přehrávač).")
+    ] = False,
+) -> None:
+    """Scénáře S0–S8, jejich varianty a parametry, které lze měnit přes export --set."""
+    import json
+
+    from i43sim.catalog import scenario_catalog
+
+    cat = scenario_catalog()
+    if as_json:
+        typer.echo(json.dumps(cat, ensure_ascii=False))
+        return
+    for sc in cat["scenarios"]:
+        typer.echo(f"{sc['id']}  {sc['name']}  ({len(sc['variants'])} variant)")
+        for v in sc["variants"]:
+            typer.echo(f"    {v['label']}")
+    typer.echo("\nParametry pro --set: " + ", ".join(p["key"] for p in cat["params"]))
 
 
 @app.command()

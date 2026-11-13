@@ -137,6 +137,17 @@ def _bay_intervals(
     return sorted(out, key=lambda b: b["t_in_s"])
 
 
+def _finite(obj: Any) -> Any:
+    """Replace NaN / ±inf (not valid JSON) by ``None``, recursively."""
+    if isinstance(obj, float):
+        return obj if np.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _finite(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_finite(v) for v in obj]
+    return obj
+
+
 def _relative(path: Path) -> str:
     """Path relative to the project root when possible (no machine paths in the sample)."""
     try:
@@ -341,7 +352,7 @@ def export_for_viewer(
         "bays": bays,
         "queue_zones": cfg.get("metrics", {}).get("queue_zones", {}),
         "axis": _axis(),
-        "metrics": json.loads(metrics_file.read_text(encoding="utf-8"))
+        "metrics": _finite(json.loads(metrics_file.read_text(encoding="utf-8")))
         if metrics_file.exists()
         else None,
     }
