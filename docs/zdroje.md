@@ -24,6 +24,12 @@ Původní podklady jsou uložené v `data/raw/`:
 ## Literatura
 
 * K. Nagel, M. Schreckenberg: *A cellular automaton model for freeway traffic*, J. Phys. I France 2 (1992), původní model
+* M. Rickert, K. Nagel, M. Schreckenberg, A. Latour: *Two lane traffic simulations using cellular automata*, Physica A 231 (1996) 534–550, arXiv:cond-mat/9512119 – pravidla přejíždění T1–T4, l = l_o = v + 1, l_o,back = v_max, p_change 1 / 0,5, asymetrická varianta „drž se vpravo“
+* K. Nagel, D. E. Wolf, P. Wagner, P. Simon: *Two-lane traffic rules for cellular automata: A systematic approach*, Phys. Rev. E 58 (1998), arXiv:cond-mat/9712196 – bezpečnostní a podnětové kritérium, evropská asymetrická pravidla, pomalá vozidla (10 % kamionů)
+* A. Schadschneider, M. Schreckenberg: *Cellular automaton models and traffic flow*, J. Phys. A 26 (1993) L679 – přesné řešení NaSch pro v_max = 1 (test okruhu)
+* InTrans / Iowa State University: *Modeling Merging Behavior at Lane Drops*, Final Report, 2015, intrans.iastate.edu – early merge modelovaný jako zákaz vjezdu do končícího pruhu ¼ míle (402 m) před koncem (s. 29); ~11 % vozidel se ve skutečnosti zařazuje až u konce pruhu
+* P. T. McCoy, G. Pesti: Dynamic late merge / early merge studie (shrnuto v InTrans 2015) – pozdní zařazení zvyšuje kapacitu ~20 % a zkracuje kolony, předčasné snižuje počet vynucených zařazení
+* Zákon č. 361/2000 Sb., § 12 odst. 5 – zařazování při ukončení jízdního pruhu (střídavě, „zip“)
 * F. Londin: *Dopravní průzkumy a návrh opatření – Lipůvka*, DP VUT FAST 2022, hdl.handle.net/11012/203649
 * Patočka: DP VUT 2014 (křižovatka I/43 × II/379), hdl.handle.net/11012/30146
 * VUT: *Dopravní řešení I/43 Lipůvka*, bakalářská práce, 2018 (uvedeno v zadání)

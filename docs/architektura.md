@@ -17,7 +17,7 @@ vypracování*). Šipka znamená „závisí na“.
 | Konfigurace | `config`, `config/*.yaml` | výchozí parametry, scénáře S0–S7, sweepy | hotovo |
 | Silnice | `road.segment`, `road.loader` | úseky → mapy po buňkách (limit, pruhy, sklon) | hotovo |
 | Vozidla | `vehicles.types`, `vehicles.fleet` | typy vozidel, stav vozidel jako pole NumPy | hotovo |
-| Automat | `ca.nasch`, `ca.lanes`, `ca.grade` | pravidla NaSch, přejíždění a spojení pruhů, vliv sklonu | pravidla a okruh hotovo (`step_open`, `lanes`, `grade` stub) |
+| Automat | `ca.nasch`, `ca.lanes`, `ca.grade` | pravidla NaSch, přejíždění a spojení pruhů, vliv sklonu | `nasch` a `lanes` hotovo, `grade` stub |
 | Ověření automatu | `ring` | krok 2: okruh, fundamentální a časoprostorový diagram | hotovo |
 | Události | `events.arrivals`, `events.buses`, `events.signal` | procesy SimPy | příjezdy hotovo; autobusy, semafor stub |
 | Motor | `engine` | propojení SimPy ↔ automat, jeden běh | vrstva 3 hotovo (1 pruh) |
@@ -187,7 +187,7 @@ Pravidla pro 3D přehrávač:
 |---|---|---|---|
 | 2 Základní automat ✅ | 1 pruh, jedna v_max, uzavřený okruh | `ca.nasch` (`step_ring`), `ring`, `viz.fundamental`, `viz.spacetime` | hotovo, viz oddíl 8 |
 | 3 Otevřená silnice ✅ | Poissonovy příjezdy, výstup, limity po úsecích | `road.*`, `events.arrivals`, `vehicles.*`, `engine`, `metrics`, `export`, `ca.nasch.step_open` | hotovo, viz oddíl 9 |
-| 4 Dva pruhy a spojení | přejíždění, konec levého pruhu, zip × předčasné | `ca.lanes` | žádné kolize; za P4 nikdo v levém pruhu; symetrie pravidel |
+| 4 Dva pruhy a spojení ✅ | přejíždění, konec levého pruhu, zip × předčasné | `ca.lanes`, `engine` | hotovo, viz oddíl 10 |
 | 5 Kamiony | délka 2–3 buňky (7,5 m), rychlost ve stoupání | `vehicles.types`, `ca.grade` | volná jízda soupravy ≈ profil `heavy_vehicles_on_grade` |
 | 6 Semafor | chodci, tlačítko, prodleva, červená, odstup zelených | `events.signal` | při červené nikdo nepřejede buňku P6; dodržený min. odstup |
 | 7 Kalibrace a validace | p a rychlosti kamionů podle naměřených dob průjezdu | `notebooks/`, `experiments` | kolona vzniká ve špičce, ne mimo ni, a na správném místě |
@@ -270,3 +270,41 @@ shodně pro všechny hodiny a typy vozidel). Pole „vozidel/15 min“ (39,5) je
 `scripts/convert_raw.py` proto ukládá `total_vph = 4 × hodnota` (7:30 → 631,6 voz/h) a schéma
 kontroluje, že čtvrthodiny dávají hodinové součty. Hodinové intenzity ani závěr podkladů
 (7–8 h ≈ 620 voz/h) se tím nemění.
+
+## 10. Výsledky kroku 4: dva pruhy a spojení
+
+**Parametry z literatury** (`config/default.yaml` → `lanes`, `merge`; zdroje v `docs/zdroje.md`):
+
+| parametr | hodnota | zdroj |
+|---|---|---|
+| pravidla přejíždění | T1 gap < l, T2 gap_o > l_o, T3 gap_o,back > l_o,back, T4 rand < p_change | Rickert et al. 1996 |
+| varianta | asymetrická: návrat vpravo, kdykoli je bezpečný (bez T1) | Rickert 1996; jízda vpravo dle zákona 361/2000 |
+| l = l_o | v + 1 buňka | Rickert 1996 |
+| l_o,back | v_max nejrychlejšího typu v buňce | Rickert 1996 (l_o,back = v_max) |
+| p_change | 0,5 | Rickert 1996 testují 1 a 0,5; 0,5 tlumí „ping-pong“ ~5×, tok téměř beze změny |
+| kamiony | nepřejíždějí doleva | zadání („kamiony se drží vpravo“) |
+| zóna zipu | posledních 157,8 m před koncem pruhu | vyznačené spojení P3–P4 v `usek.json` |
+| předčasné zařazení | zákaz vjezdu + povinné zařazení posledních 402 m | InTrans 2015, s. 29 (¼ míle) |
+| povinné zařazení | bez T1/T4; cílové buňky volné a gap_o,back ≥ v následníka | volba modelu – následník v NaSch v tomtéž kroku přibrzdí, kolize nehrozí |
+
+Změna pruhu je samostatný dílčí krok před NaSch ve dvou průchodech (vlevo → vpravo včetně
+povinných zařazení, pak vpravo → vlevo), aby se protisměrné přesuny nemohly srazit. Konec
+levého pruhu je pro levý pruh blokovaná buňka.
+
+**Výsledky** (seed 43, 06:30–08:30, buňka 7,5 m; `i43 run -s S3 [--demand-scale 1.57]`):
+
+| běh | propustnost | doba průjezdu | změny pruhu / voz | povinná zařazení | max. kolona |
+|---|---|---|---|---|---|
+| S0 = zip, poptávka × 1 | 586 voz/h | 188 s | 0,40 | 140 | 38 m |
+| S3 early, × 1 | 586 voz/h | 188 s | 0,25 | 102 | 45 m |
+| S3 zip, × 1,57 (I50) | 943 voz/h | 194 s | 0,64 | 358 | 52 m |
+| S3 early, × 1,57 | 944 voz/h | 194 s | 0,45 | 282 | 60 m |
+
+**Zjištění:** ani při vysoké poptávce (×1,57 = návrhová 50. hodina TP 189) spojení pruhů
+kolonu nevytvoří. Jednopruhová kapacita z fundamentálního diagramu je ~1 500 voz/h v obci
+(54 km/h) a ~1 780 voz/h za spojením (81 km/h); poptávka je pod oběma a průjezd Lažany před
+stoupáním je užší hrdlo než samotné spojení. Spojení se stane úzkým hrdlem, až když za ním
+pojedou pomalé kamiony do kopce (vrstva 5: rychlost souprav 37–45 km/h → kapacita pruhu
+klesne) nebo když ho zpětně zahltí kolona od semaforu (vrstva 6). Rickert et al. upozorňují,
+že asymetrický model mění pruhy asi 10× častěji než skuteční řidiči – p_change se proto
+kalibruje v kroku 7.
