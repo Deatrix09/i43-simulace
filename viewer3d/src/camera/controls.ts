@@ -113,9 +113,9 @@ export class CameraRig {
         const dir = followDir ?? this.tmp2.set(0, 0, 1);
         this.controls.target.copy(followPos);
         this.camera.position.set(
-          followPos.x - dir.x * 28 + dir.z * 10,
-          followPos.y + 11,
-          followPos.z - dir.z * 28 - dir.x * 10,
+          followPos.x - dir.x * 40 + dir.z * 10,
+          followPos.y + 16,
+          followPos.z - dir.z * 40 - dir.x * 10,
         );
         this.hasLast = true;
       } else {

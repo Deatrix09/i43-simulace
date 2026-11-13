@@ -132,6 +132,7 @@ async function main() {
     } else if (args.mode === 'ui-sim') {
       // end-to-end: change „červená [s]“ in the Simulace panel, run S0, check the loaded run
       const red = Number(args.red ?? 25);
+      await page.locator('.lil-gui .lil-title', { hasText: 'Parametry' }).first().click();
       const row = page.locator('.lil-gui .lil-controller', { hasText: 'červená [s]' }).first();
       await row.waitFor({ timeout: 60000 });
       const input = row.locator('input').first();

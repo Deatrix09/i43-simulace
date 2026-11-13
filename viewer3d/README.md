@@ -36,24 +36,30 @@ vozidla kopiemi do 500.
 
 ## Ovládání
 
-| co              | jak                                                                                                                                        |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| přehrát / pauza | tlačítko v panelu nebo mezerník                                                                                                            |
-| rychlost        | posuvník 1×–60×                                                                                                                            |
-| čas             | posuvník, šipky ←/→ (±1 s, se Shiftem ±60 s), klik do časoprostorového diagramu                                                            |
-| skok na čas     | pole „skok na čas“ (např. `7:30`) + „skočit“                                                                                               |
-| běh             | výběr v panelu „Běh“ (seznam z `public/runs/index.json`)                                                                                   |
-| kamera          | orbit (myš: otáčení, posun, zoom), shora, sledovat vybrané vozidlo; pevné pohledy Celý úsek, Lažany, Stoupací pruh, Spojení pruhů, Semafor |
-| vozidlo         | klik → id, typ, rychlost, doba v systému (od příjezdu ke vstupu), poloha; „sledovat kamerou“                                               |
-| barvy           | podle typu (kategorie, pevné pořadí) nebo podle rychlosti (jednobarevná škála 0–90 km/h)                                                   |
-| převýšení       | zvětšení výšek ×1–×5 (výchozí ×1, měřítko 1 jednotka = 1 m)                                                                                |
-| export          | snímek PNG, nahrávání WebM (MediaRecorder z canvasu)                                                                                       |
+| co              | jak                                                                                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| přehrát / pauza | tlačítko v panelu nebo mezerník                                                                                                                              |
+| rychlost        | posuvník 1×–60×                                                                                                                                              |
+| čas             | posuvník, šipky ←/→ (±1 s, se Shiftem ±60 s), klik do časoprostorového diagramu                                                                              |
+| skok na čas     | pole „skok na čas“ (např. `7:30`) + „skočit“                                                                                                                 |
+| běh             | výběr v panelu „Běh“ (seznam z `public/runs/index.json`)                                                                                                     |
+| kamera          | orbit (myš: otáčení, posun, zoom), shora, sledovat vybrané vozidlo; pevné pohledy Celý úsek, Lažany, Stoupací pruh, Spojení pruhů, Semafor                   |
+| vozidlo         | najetí myší → typ a rychlost u kurzoru; klik → karta nahoře uprostřed (typ, rychlost, doba v systému, poloha, chování řidiče), „Sledovat kamerou“; Esc zavře |
+| barvy           | podle typu (každý typ má i vlastní tvar: auto, dodávka, lehké nákladní, sólo, kamion s návěsem, autobus) nebo podle rychlosti (jednobarevná škála 0–90 km/h) |
+| převýšení       | zvětšení výšek ×1–×5 (výchozí ×1, měřítko 1 jednotka = 1 m)                                                                                                  |
+| export          | snímek PNG, nahrávání WebM (MediaRecorder z canvasu)                                                                                                         |
+
+Vzhled vychází ze silnice: grafitové panely, bílé písmo jako vodorovné značení a písmo
+Overpass, které je přibalené, takže přehrávač běží offline. Karta vybraného vozidla je
+modrá jako informativní dopravní značka. Jantarová barva patří zóně zipu a kurzoru času,
+červená a zelená jen semaforu. Auta čekající na II/379 stojí na výběžku silnice u P7.
 
 HUD ukazuje:
 
 - čas a počet vozidel ve vozovce a ve frontě před vstupem,
 - stav semaforu se zbývající červenou,
 - délku kolony před spojením a před semaforem (`queue_spojeni_m`, `queue_semafor_m` ze simulace),
+- počet aut čekajících na II/379 (`side_queue`),
 - časoprostorový diagram celého běhu s kurzorem.
 
 ## Spouštění simulací z přehrávače (panel „Simulace“, jen `npm run dev`)

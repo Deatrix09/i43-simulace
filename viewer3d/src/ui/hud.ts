@@ -9,6 +9,7 @@ import {
   SPEED_RAMP,
   type ColorMode,
 } from '../scene/vehicles';
+import { vehicleIcon } from './icons';
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
@@ -28,57 +29,79 @@ function rampRgb(): Uint8ClampedArray {
   return out;
 }
 
+const fmt = (x: number) => (Number.isFinite(x) ? `${Math.round(x)}` : '–');
+
 /**
- * Head-up display: clock, vehicle counts, signal state, queue lengths, colour legend and a
- * mini space–time diagram (built once per run; a cursor shows the current time, click = seek).
+ * Head-up display: status panel (clock, signal, counts, queues) top left; legend with
+ * vehicle silhouettes and the space–time diagram bottom left (click = seek).
  */
 export class Hud {
-  private readonly root: HTMLElement;
-  private readonly text: HTMLElement;
+  private readonly status: HTMLElement;
   private readonly legend: HTMLElement;
   private readonly st: HTMLCanvasElement;
+  private readonly fields: Record<string, HTMLElement> = {};
   private image: HTMLCanvasElement | null = null;
   private run: RunData | null = null;
-  private lastText = '';
   private lastLegend: ColorMode | null = null;
+  private lastValues: Record<string, string> = {};
   onSeek: (t: number) => void = () => {};
 
-  constructor(root: HTMLElement) {
-    this.root = root;
+  constructor(private readonly root: HTMLElement) {
     root.innerHTML = `
-      <div class="hud-card">
-        <div class="hud-text"></div>
-        <div class="hud-legend"></div>
-      </div>
-      <div class="hud-card hud-st">
-        <div class="hud-st-title">Časoprostorový diagram (rychlost, oba pruhy) — klik = skok v čase</div>
-        <canvas width="1040" height="300"></canvas>
-      </div>`;
-    this.text = root.querySelector('.hud-text')!;
-    this.legend = root.querySelector('.hud-legend')!;
+      <section class="panel status" aria-label="Stav simulace">
+        <div class="clock-row">
+          <div class="clock" data-f="clock">–</div>
+          <div class="signal" data-f="signal"><span class="lamp"></span><span data-f="signalText">–</span></div>
+        </div>
+        <div class="run" data-f="run"></div>
+        <dl class="stats">
+          <div><dt>ve vozovce</dt><dd data-f="onRoad">–</dd></div>
+          <div><dt>čeká před Lažany</dt><dd data-f="entry">–</dd></div>
+          <div><dt>kolona před spojením</dt><dd><span data-f="qMerge">–</span> m</dd></div>
+          <div><dt>kolona před semaforem</dt><dd><span data-f="qSignal">–</span> m</dd></div>
+          <div data-f="sideBox"><dt>čeká na II/379</dt><dd data-f="side">–</dd></div>
+        </dl>
+      </section>
+      <section class="panel bottom" aria-label="Legenda a časoprostorový diagram">
+        <div class="legend" data-f="legend"></div>
+        <canvas width="1040" height="260" aria-label="Časoprostorový diagram, klik přeskočí na čas"></canvas>
+        <p class="caption">Časoprostorový diagram celého běhu, barva = rychlost. Kliknutím přeskočíš na daný čas.</p>
+      </section>`;
+    root.querySelectorAll<HTMLElement>('[data-f]').forEach((el) => {
+      this.fields[el.dataset.f!] = el;
+    });
+    this.status = root.querySelector('.status')!;
+    this.legend = this.fields.legend;
     this.st = root.querySelector('canvas')!;
     this.st.addEventListener('click', (e) => {
       if (!this.run) return;
       const r = this.st.getBoundingClientRect();
-      const fx = (e.clientX - r.left) / r.width;
       const { x0, x1 } = this.plotBox();
-      const f = ((fx * this.st.width - x0) / (x1 - x0)) * (this.run.frames.count - 1);
-      this.onSeek(
-        this.run.frames.t0 +
-          Math.min(this.run.frames.count - 1, Math.max(0, f)) * this.run.frames.dt,
-      );
+      const fx = ((e.clientX - r.left) / r.width) * this.st.width;
+      const F = this.run.frames;
+      const k = ((fx - x0) / (x1 - x0)) * (F.count - 1);
+      this.onSeek(F.t0 + Math.min(F.count - 1, Math.max(0, k)) * F.dt);
     });
   }
 
   private plotBox() {
-    return { x0: 70, x1: this.st.width - 10, y0: 10, y1: this.st.height - 34 };
+    return { x0: 64, x1: this.st.width - 8, y0: 8, y1: this.st.height - 34 };
   }
 
   setRun(run: RunData, clock: PlaybackClock): void {
     this.run = run;
-    this.lastText = '';
     this.lastLegend = null;
+    this.lastValues = {};
     this.image = this.buildImage(run, clock);
+    const r = run.manifest.run;
+    this.set('run', `Scénář ${r.label}, seed ${r.seed}, buňka ${r.cell_length_m} m`);
+    this.fields.sideBox.hidden = !run.series.columns.side_queue;
+  }
+
+  private set(key: string, value: string): void {
+    if (this.lastValues[key] === value) return;
+    this.lastValues[key] = value;
+    this.fields[key].textContent = value;
   }
 
   private buildImage(run: RunData, clock: PlaybackClock): HTMLCanvasElement {
@@ -88,7 +111,7 @@ export class Hud {
     c.width = W;
     c.height = H;
     const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#fcfcfb';
+    ctx.fillStyle = '#23262a';
     ctx.fillRect(0, 0, W, H);
     const { x0, x1, y0, y1 } = this.plotBox();
     const pw = x1 - x0;
@@ -97,7 +120,6 @@ export class Hud {
     const ramp = rampRgb();
     const F = run.frames;
     const L = run.manifest.run.road_length_m;
-    // one recorded tick per pixel column: trajectories stay readable as dotted lines
     for (let x = 0; x < pw; x++) {
       const k = Math.round((x / Math.max(1, pw - 1)) * (F.count - 1));
       for (let r = F.offsets[k]; r < F.offsets[k + 1]; r++) {
@@ -111,78 +133,72 @@ export class Hud {
       }
     }
     ctx.putImageData(img, x0, y0);
-    // axes and key stations
-    ctx.strokeStyle = '#c3c2b7';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x0 - 0.5, y0 - 0.5, pw + 1, ph + 1);
-    ctx.font = '20px system-ui, sans-serif';
-    ctx.fillStyle = '#52514e';
+    ctx.font = '500 20px "Overpass Variable", system-ui, sans-serif';
     ctx.textBaseline = 'middle';
-    const marks = run.manifest.points.filter((p) =>
-      ['lane_start', 'lane_end', 'signalized_crossing'].includes(p.kind),
-    );
-    for (const p of marks) {
+    const marks: [string, string][] = [
+      ['lane_start', 'P2'],
+      ['lane_end', 'P4'],
+      ['signalized_crossing', 'P6'],
+    ];
+    for (const [kind, label] of marks) {
+      const p = run.manifest.points.find((q) => q.kind === kind);
+      if (!p) continue;
       const y = y0 + ph - 1 - (p.s_m / L) * (ph - 1);
-      ctx.strokeStyle = 'rgba(82,81,78,0.35)';
-      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(243,242,238,0.28)';
+      ctx.setLineDash([5, 5]);
       ctx.beginPath();
       ctx.moveTo(x0, y);
       ctx.lineTo(x1, y);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillText(p.code, 8, y);
+      ctx.fillStyle = '#c9ccd1';
+      ctx.fillText(label, 10, y);
     }
     ctx.textBaseline = 'top';
     const t0 = F.t0;
     const t1 = F.t0 + (F.count - 1) * F.dt;
-    const span = t1 - t0;
+    const span = Math.max(1, t1 - t0);
     const stepS = span > 5400 ? 1800 : span > 1800 ? 900 : span > 600 ? 300 : 60;
     const first = Math.ceil((clock.startClockS + t0) / stepS) * stepS - clock.startClockS;
     for (let t = first; t <= t1; t += stepS) {
       const x = x0 + ((t - t0) / span) * pw;
-      ctx.fillText(clock.clockOf(t, false), Math.min(x1 - 46, Math.max(x0, x - 22)), y1 + 8);
+      ctx.fillText(clock.clockOf(t, false), Math.min(x1 - 50, Math.max(x0, x - 22)), y1 + 9);
     }
     return c;
   }
 
-  update(clock: PlaybackClock, signal: SignalTimeline, mode: ColorMode, drawn: number): void {
+  update(clock: PlaybackClock, signal: SignalTimeline, mode: ColorMode): void {
     const run = this.run;
     if (!run) return;
     const t = clock.t;
-    const onRoad = seriesAt(run.series, 'on_road', t);
-    const entry = seriesAt(run.series, 'entry_queue', t);
-    const qMerge = seriesAt(run.series, 'queue_spojeni_m', t);
-    const qSignal = seriesAt(run.series, 'queue_semafor_m', t);
+    this.set('clock', clock.clock());
+    this.status.classList.toggle('warmup', t < run.manifest.run.warmup_s);
     const hasSignal = run.manifest.signal !== null;
     const red = hasSignal && signal.isRed(t);
-    const remaining = signal.redRemaining(t);
-    const fmt = (x: number) => (Number.isFinite(x) ? `${Math.round(x)}` : '–');
-    const warm = t < run.manifest.run.warmup_s ? ' <span class="muted">(zahřívání)</span>' : '';
-    const html = `
-      <div class="hud-run">${run.manifest.run.label} · seed ${run.manifest.run.seed} · buňka ${run.manifest.run.cell_length_m} m</div>
-      <div class="hud-clock">${clock.clock()}${warm}</div>
-      <div>Ve vozovce: <b>${fmt(onRoad)}</b> voz <span class="muted">(vykresleno ${drawn})</span> · fronta před vstupem: <b>${fmt(entry)}</b></div>
-      <div>${
-        hasSignal
-          ? `Semafor: <span class="dot ${red ? 'red' : 'green'}"></span><b>${red ? `červená (${Math.ceil(remaining)} s)` : 'zelená'}</b>`
-          : 'Semafor: vypnutý'
-      }</div>
-      <div>Kolona před spojením: <b>${fmt(qMerge)} m</b> · před semaforem: <b>${fmt(qSignal)} m</b></div>
-      <div class="muted">${clock.playing ? '▶' : '❚❚'} ${clock.speed}×</div>`;
-    if (html !== this.lastText) {
-      this.text.innerHTML = html;
-      this.lastText = html;
-    }
+    this.fields.signal.dataset.state = hasSignal ? (red ? 'red' : 'green') : 'off';
+    this.set(
+      'signalText',
+      !hasSignal
+        ? 'semafor vypnutý'
+        : red
+          ? `červená, ještě ${Math.ceil(signal.redRemaining(t))} s`
+          : 'zelená',
+    );
+    this.set('onRoad', fmt(seriesAt(run.series, 'on_road', t)));
+    this.set('entry', fmt(seriesAt(run.series, 'entry_queue', t)));
+    this.set('qMerge', fmt(seriesAt(run.series, 'queue_spojeni_m', t)));
+    this.set('qSignal', fmt(seriesAt(run.series, 'queue_semafor_m', t)));
+    if (run.series.columns.side_queue) this.set('side', fmt(seriesAt(run.series, 'side_queue', t)));
     if (mode !== this.lastLegend) {
       this.legend.innerHTML =
         mode === 'kind'
           ? Object.entries(KIND_COLORS)
               .map(
                 ([k, c]) =>
-                  `<span class="key"><i style="background:${hex(c)}"></i>${KIND_LABELS[k]}</span>`,
+                  `<span class="key">${vehicleIcon(k, hex(c), 16)}<span>${KIND_LABELS[k]}</span></span>`,
               )
               .join('')
-          : `<span class="key">0</span><span class="ramp" style="background:linear-gradient(90deg,${SPEED_RAMP.map(hex).join(',')})"></span><span class="key">${Math.round(SPEED_MAX_MS * 3.6)} km/h</span>`;
+          : `<span class="key">stojí</span><span class="ramp" style="background:linear-gradient(90deg,${SPEED_RAMP.map(hex).join(',')})"></span><span class="key">${Math.round(SPEED_MAX_MS * 3.6)} km/h a víc</span>`;
       this.lastLegend = mode;
     }
     this.drawSpaceTime(t);
@@ -197,8 +213,8 @@ export class Hud {
     const F = run.frames;
     const f = (t - F.t0) / Math.max(1e-9, (F.count - 1) * F.dt);
     const x = x0 + Math.min(1, Math.max(0, f)) * (x1 - x0);
-    ctx.strokeStyle = '#e34948';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#f2b705';
+    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(x, y0);
     ctx.lineTo(x, y1);

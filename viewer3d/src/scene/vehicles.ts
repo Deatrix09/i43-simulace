@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { RunData } from '../data/types';
 import { BayTimeline } from '../playback/events';
 import type { Bay, RoadFrame, RoadLayout } from './road';
+import { vehicleGeometry } from './vehicleShapes';
 
 /**
  * Vehicles: VehicleSampler computes the state of every vehicle at any time t (pure, no
@@ -172,18 +173,8 @@ export const KIND_LABELS: Record<string, string> = {
   dodavka: 'dodávka',
   lehke_nakladni: 'lehké nákladní',
   nakladni_solo: 'nákladní sólo',
-  souprava: 'souprava',
+  souprava: 'kamion s návěsem',
   autobus: 'autobus',
-};
-
-/** Visual width / height [m] per type (not in the data; lengths are from the data). */
-const KIND_SHAPE: Record<string, [number, number]> = {
-  auto: [1.8, 1.5],
-  dodavka: [2.0, 2.3],
-  lehke_nakladni: [2.3, 2.9],
-  nakladni_solo: [2.5, 3.4],
-  souprava: [2.55, 3.8],
-  autobus: [2.55, 3.1],
 };
 
 /** Sequential single-hue ramp (blue 700 → 250): dark = standing, light = fast. */
@@ -192,20 +183,43 @@ export const SPEED_MAX_MS = 25;
 
 export type ColorMode = 'kind' | 'speed';
 
+/** A drawn vehicle hit by a ray (picking / hover). */
+export interface VehicleHit {
+  id: number;
+  /** Index into the sampler output of this frame. */
+  index: number;
+}
+
+/**
+ * One InstancedMesh per vehicle type (distinct silhouettes). Instances are rebuilt every
+ * frame from the sampler output without allocating; a marker floats above the selected
+ * vehicle and the hovered one is lightened. Waiting cars on the side road are drawn as
+ * extra (non-clickable) car instances on the II/379 stub.
+ */
 export class VehicleLayer {
-  readonly mesh: THREE.InstancedMesh;
-  /** Vehicle id drawn by each instance (for picking). */
-  readonly instanceId: Int32Array;
-  private readonly dims: Float32Array; // per kind code: width, height, length
-  private readonly kindColor: THREE.Color[];
+  readonly group = new THREE.Group();
+  private readonly meshes: THREE.InstancedMesh[] = [];
+  /** Per mesh: sampler index of each instance (−1 = decoration, not clickable). */
+  private readonly slot: Int32Array[] = [];
+  private readonly counts: number[] = [];
+  private readonly meshOfKind: number[] = [];
+  private readonly kindColor: THREE.Color[] = [];
   private readonly speedLut: THREE.Color[];
+  private readonly marker: THREE.Mesh;
   private readonly m = new THREE.Matrix4();
   private readonly p = new THREE.Vector3();
   private readonly f = new THREE.Vector3();
   private readonly l = new THREE.Vector3();
   private readonly u = new THREE.Vector3();
+  private readonly c = new THREE.Color();
   private readonly white = new THREE.Color(0xffffff);
+  /** World front position of each sampler index from the last update (x, y, z). */
+  private pos = new Float32Array(0);
+  private ids = new Int32Array(0);
+  private n = 0;
+  private sideStub: { s: number; lateral0: number } | null = null;
   selectedId = -1;
+  hoveredId = -1;
   colorMode: ColorMode = 'kind';
 
   constructor(
@@ -213,83 +227,185 @@ export class VehicleLayer {
     private readonly frame: RoadFrame,
     capacity: number,
   ) {
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    geo.translate(0, 0.5, -0.5); // origin = front-bottom-centre, body extends backwards (−z)
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.05 });
-    this.mesh = new THREE.InstancedMesh(geo, mat, capacity);
-    this.mesh.name = 'vehicles';
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.frustumCulled = false;
-    this.mesh.count = 0;
-    this.instanceId = new Int32Array(capacity).fill(-1);
-    const types = run.manifest.vehicle_types;
-    const maxCode = Math.max(...types.map((t) => t.code));
-    this.dims = new Float32Array((maxCode + 1) * 3);
-    this.kindColor = [];
-    for (const t of types) {
-      const [w, h] = KIND_SHAPE[t.name] ?? [2, 2];
-      this.dims.set([w, h, t.length_m], t.code * 3);
+    this.group.name = 'vehicles';
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.6,
+      metalness: 0.08,
+    });
+    for (const t of run.manifest.vehicle_types) {
+      const extra = t.name === 'auto' ? 12 : 0; // side-road queue
+      const mesh = new THREE.InstancedMesh(
+        vehicleGeometry(t.name, t.length_m),
+        mat,
+        capacity + extra,
+      );
+      mesh.name = `vehicles:${t.name}`;
+      mesh.userData.kind = t.code;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      mesh.setColorAt(0, this.white);
+      this.meshOfKind[t.code] = this.meshes.length;
+      this.meshes.push(mesh);
+      this.slot.push(new Int32Array(capacity + extra).fill(-1));
+      this.counts.push(0);
       this.kindColor[t.code] = new THREE.Color(KIND_COLORS[t.name] ?? 0x888888);
+      this.group.add(mesh);
     }
     const lut: THREE.Color[] = [];
-    const n = 64;
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1)) * (SPEED_RAMP.length - 1);
+    for (let i = 0; i < 64; i++) {
+      const x = (i / 63) * (SPEED_RAMP.length - 1);
       const j = Math.min(SPEED_RAMP.length - 2, Math.floor(x));
       lut.push(new THREE.Color(SPEED_RAMP[j]).lerp(new THREE.Color(SPEED_RAMP[j + 1]), x - j));
     }
     this.speedLut = lut;
-    this.mesh.setColorAt(0, this.white); // allocate instanceColor
+    // selection marker: downward pyramid in information-sign blue with a white rim
+    const cone = new THREE.ConeGeometry(1.1, 2.2, 4);
+    cone.rotateX(Math.PI);
+    this.marker = new THREE.Mesh(
+      cone,
+      new THREE.MeshStandardMaterial({
+        color: 0x0a4fa3,
+        emissive: 0x0a4fa3,
+        emissiveIntensity: 0.6,
+      }),
+    );
+    const rimGeo = new THREE.ConeGeometry(1.3, 2.5, 4);
+    rimGeo.rotateX(Math.PI);
+    const rim = new THREE.Mesh(
+      rimGeo,
+      new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide }),
+    );
+    this.marker.add(rim);
+    this.marker.visible = false;
+    this.group.add(this.marker);
+  }
+
+  /** Where waiting side-road cars queue (stub of II/379 to the right of the junction). */
+  setSideStub(s: number, lateral0: number): void {
+    this.sideStub = { s, lateral0 };
   }
 
   speedColor(v: number): THREE.Color {
-    const i = Math.round(Math.min(1, Math.max(0, v / SPEED_MAX_MS)) * (this.speedLut.length - 1));
+    const i = Math.round(Math.min(1, Math.max(0, v / SPEED_MAX_MS)) * 63);
     return this.speedLut[i];
   }
 
-  update(st: VehicleStates): void {
-    const n = Math.min(st.count, this.instanceId.length);
-    for (let i = 0; i < n; i++) {
+  private place(mi: number, slotIndex: number, color: THREE.Color): void {
+    const k = this.counts[mi]++;
+    const mesh = this.meshes[mi];
+    mesh.setMatrixAt(k, this.m);
+    mesh.setColorAt(k, color);
+    this.slot[mi][k] = slotIndex;
+  }
+
+  /** Matrix from the direction (forward, possibly tilted) and this.p (no scaling). */
+  private basis(dirX: number, dirY: number, dirZ: number): void {
+    this.f.set(dirX, dirY, dirZ).normalize();
+    this.l.set(this.f.z, 0, -this.f.x).normalize();
+    this.u.crossVectors(this.f, this.l).normalize();
+    this.m.set(
+      this.l.x, this.u.x, this.f.x, this.p.x,
+      this.l.y, this.u.y, this.f.y, this.p.y,
+      this.l.z, this.u.z, this.f.z, this.p.z,
+      0, 0, 0, 1,
+    ); // prettier-ignore
+  }
+
+  update(st: VehicleStates, kindLength: Float32Array, sideQueue = 0, time = 0): void {
+    this.counts.fill(0);
+    if (this.ids.length < st.id.length) {
+      this.pos = new Float32Array(st.id.length * 3);
+      this.ids = new Int32Array(st.id.length);
+    }
+    this.n = st.count;
+    let selected = -1;
+    for (let i = 0; i < st.count; i++) {
       const kind = st.kind[i];
-      const w = this.dims[kind * 3];
-      const h = this.dims[kind * 3 + 1];
-      const len = this.dims[kind * 3 + 2];
+      const mi = this.meshOfKind[kind];
+      if (mi === undefined) continue;
       const s = st.s[i];
       this.frame.position(s, st.lateral[i], this.p, 0.06);
-      this.frame.direction(s - len / 2, this.f);
-      this.l.set(this.f.z, 0, -this.f.x).normalize(); // left of the driving direction
-      this.u.crossVectors(this.f, this.l).normalize();
-      // columns: local x → left·w, y → up·h, z → forward·len (left, up, forward is right-handed)
-      this.m.set(
-        this.l.x * w, this.u.x * h, this.f.x * len, this.p.x,
-        this.l.y * w, this.u.y * h, this.f.y * len, this.p.y,
-        this.l.z * w, this.u.z * h, this.f.z * len, this.p.z,
-        0, 0, 0, 1,
-      ); // prettier-ignore
-      this.mesh.setMatrixAt(i, this.m);
+      this.frame.direction(s - kindLength[kind] / 2, this.f);
+      this.basis(this.f.x, this.f.y, this.f.z);
       const id = st.id[i];
-      this.instanceId[i] = id;
-      const c =
-        id === this.selectedId
-          ? this.white
-          : this.colorMode === 'kind'
-            ? this.kindColor[kind]
-            : this.speedColor(st.v[i]);
-      this.mesh.setColorAt(i, c);
+      this.ids[i] = id;
+      this.pos[i * 3] = this.p.x;
+      this.pos[i * 3 + 1] = this.p.y;
+      this.pos[i * 3 + 2] = this.p.z;
+      const base = this.colorMode === 'kind' ? this.kindColor[kind] : this.speedColor(st.v[i]);
+      this.c.copy(base);
+      if (id === this.hoveredId || id === this.selectedId) this.c.lerp(this.white, 0.45);
+      if (id === this.selectedId) selected = i;
+      this.place(mi, i, this.c);
     }
-    this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    // side-road queue (II/379): cars facing the main road, nearest first
+    const carMesh = this.meshOfKind[0];
+    if (this.sideStub && carMesh !== undefined) {
+      const { s, lateral0 } = this.sideStub;
+      const n = Math.min(sideQueue, 12);
+      for (let k = 0; k < n; k++) {
+        this.frame.position(s + 2.2, lateral0 + 2 + k * 6.5, this.p, 0.06);
+        this.frame.tangent(s, this.f);
+        // facing the junction: −right of the main road = (tz, 0, −tx)
+        this.basis(this.f.z, 0, -this.f.x);
+        this.place(carMesh, -1, this.colorMode === 'kind' ? this.kindColor[0] : this.speedColor(0));
+      }
+    }
+    this.meshes.forEach((mesh, mi) => {
+      mesh.count = this.counts[mi];
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    });
+    this.marker.visible = selected >= 0;
+    if (selected >= 0) {
+      const h = kindLength[st.kind[selected]] > 9 ? 6.2 : 4.6;
+      this.marker.position.set(
+        this.pos[selected * 3],
+        this.pos[selected * 3 + 1] + h + Math.sin(time * 3) * 0.25,
+        this.pos[selected * 3 + 2],
+      );
+      this.marker.rotation.y = time * 1.5;
+    }
   }
 
-  /** World position of the front of instance `i` (as last drawn). */
-  instanceFront(i: number, out: THREE.Vector3): THREE.Vector3 {
-    this.mesh.getMatrixAt(i, this.m);
-    return out.setFromMatrixPosition(this.m);
+  /** Front position of vehicle `id` from the last update, or null if it is not drawn. */
+  frontOf(id: number, out: THREE.Vector3): THREE.Vector3 | null {
+    const i = this.indexOf(id);
+    return i < 0 ? null : out.set(this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2]);
   }
 
+  /** Sampler index of `id` in the last update (−1 if not drawn). */
   indexOf(id: number): number {
-    for (let i = 0; i < this.mesh.count; i++) if (this.instanceId[i] === id) return i;
+    for (let i = 0; i < this.n; i++) if (this.ids[i] === id) return i;
     return -1;
+  }
+
+  /** Nearest clickable vehicle under the ray. */
+  pick(ray: THREE.Raycaster): VehicleHit | null {
+    let best: VehicleHit | null = null;
+    let bestD = Infinity;
+    this.meshes.forEach((mesh, mi) => {
+      if (mesh.count === 0) return;
+      mesh.computeBoundingSphere();
+      for (const hit of ray.intersectObject(mesh, false)) {
+        if (hit.instanceId === undefined || hit.distance >= bestD) continue;
+        const index = this.slot[mi][hit.instanceId];
+        if (index < 0) continue;
+        bestD = hit.distance;
+        best = { id: this.ids[index], index };
+      }
+    });
+    return best;
+  }
+
+  /** All drawn vehicles with their world front position (verification against the export). */
+  drawn(): { id: number; x: number; z: number; index: number }[] {
+    const out = [];
+    for (let i = 0; i < this.n; i++) {
+      out.push({ id: this.ids[i], x: this.pos[i * 3], z: this.pos[i * 3 + 2], index: i });
+    }
+    return out;
   }
 }

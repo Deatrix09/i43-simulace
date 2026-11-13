@@ -1,16 +1,25 @@
+import '@fontsource-variable/overpass';
 import * as THREE from 'three';
 import './style.css';
 import { CameraRig, type CameraPreset } from './camera/controls';
 import { blobToBase64, download, snapshot, WebmRecorder } from './capture/record';
-import { httpFetcher, loadIndex, loadRun } from './data/loader';
+import { httpFetcher, loadIndex, loadRun, seriesAt } from './data/loader';
 import type { RunData, RunIndexEntry } from './data/types';
 import { PlaybackClock } from './playback/clock';
 import { SignalTimeline } from './playback/events';
 import { buildProps, type Props } from './scene/props';
 import { buildRoad, RoadFrame, RoadLayout } from './scene/road';
 import { buildTerrain } from './scene/terrain';
-import { KIND_LABELS, VehicleLayer, VehicleSampler, type ColorMode } from './scene/vehicles';
+import {
+  KIND_COLORS,
+  KIND_LABELS,
+  VehicleLayer,
+  VehicleSampler,
+  type ColorMode,
+} from './scene/vehicles';
 import { Hud } from './ui/hud';
+import { vehicleIcon } from './ui/icons';
+import { VehicleCard } from './ui/vehicleCard';
 import { Panel } from './ui/panel';
 import { fetchCatalog, SimPanel } from './ui/simPanel';
 
@@ -26,6 +35,8 @@ interface World {
   layer: VehicleLayer;
   signal: SignalTimeline;
   clock: PlaybackClock;
+  /** Length [m] per vehicle kind code. */
+  kindLength: Float32Array;
 }
 
 function disposeTree(obj: THREE.Object3D): void {
@@ -48,7 +59,9 @@ class App {
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.5, 30000);
   readonly fetcher = httpFetcher(RUNS_BASE);
   readonly hud = new Hud(document.getElementById('hud')!);
-  readonly info = document.getElementById('info')!;
+  readonly card = new VehicleCard(document.getElementById('card')!);
+  readonly tip = document.getElementById('tip')!;
+  readonly toastEl = document.getElementById('toast')!;
   readonly loading = document.getElementById('loading')!;
   readonly recorder = new WebmRecorder();
   rig!: CameraRig;
@@ -59,6 +72,10 @@ class App {
   labels = true;
   exaggeration = 1;
   selectedId = -1;
+  hoveredId = -1;
+  private hoverAt: [number, number] | null = null;
+  private hoverDirty = false;
+  private toastTimer = 0;
   private last = performance.now();
   private fpsFrames = 0;
   private fpsT = performance.now();
@@ -176,8 +193,12 @@ class App {
     group.add(buildTerrain(frame), road.group, props.group, props.labels);
     const sampler = new VehicleSampler(run, layout, road.bays);
     const layer = new VehicleLayer(run, frame, sampler.capacity);
-    group.add(layer.mesh);
+    const p7 = run.manifest.points.find((p) => p.kind === 'junction');
+    if (p7 && run.series.columns.side_queue) layer.setSideStub(p7.s_m, layout.right(p7.s_m));
+    group.add(layer.group);
     this.scene.add(group);
+    const kindLength = new Float32Array(16);
+    for (const t of run.manifest.vehicle_types) kindLength[t.code] = t.length_m;
     const F = run.frames;
     const clock = old?.clock
       ? Object.assign(
@@ -198,6 +219,7 @@ class App {
       layer,
       signal: new SignalTimeline(run.manifest.signal),
       clock,
+      kindLength,
     };
     if (this.rig) this.rig.rebind(frame, layout, run.manifest);
     else this.rig = new CameraRig(this.camera, this.canvas, frame, layout, run.manifest);
@@ -222,7 +244,7 @@ class App {
     else {
       this.rig.orbit();
       this.panel.setCameraMode('orbit');
-      this.showInfo('Nejdřív klikni na vozidlo, pak zvol sledování.');
+      this.toast('Vyber vozidlo kliknutím, pak ho můžeš sledovat kamerou.');
     }
   }
 
@@ -242,19 +264,27 @@ class App {
     const st = w.sampler.sample(t);
     w.layer.colorMode = this.colorMode;
     w.layer.selectedId = this.selectedId;
-    w.layer.update(st);
+    w.layer.hoveredId = this.hoveredId;
+    const sideQueue = seriesAt(w.run.series, 'side_queue', t);
+    w.layer.update(
+      st,
+      w.kindLength,
+      Number.isFinite(sideQueue) ? sideQueue : 0,
+      performance.now() / 1000,
+    );
     w.props.setSignal(w.signal.isRed(t));
     let followPos: THREE.Vector3 | null = null;
     let followDir: THREE.Vector3 | null = null;
     if (this.rig.mode === 'follow') {
       const i = w.layer.indexOf(this.rig.followId);
       if (i >= 0) {
-        followPos = w.layer.instanceFront(i, this.tmpV);
+        followPos = w.layer.frontOf(this.rig.followId, this.tmpV);
         followDir = w.frame.tangent(st.s[i], this.tmpD);
       }
     }
     this.rig.update(followPos, followDir);
-    this.hud.update(w.clock, w.signal, this.colorMode, st.count);
+    this.hud.update(w.clock, w.signal, this.colorMode);
+    if (this.hoverDirty) this.updateHover();
     if (this.selectedId >= 0) this.updateInfo();
   }
 
@@ -294,6 +324,18 @@ class App {
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
       this.pick(e.clientX, e.clientY);
     });
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (e.buttons) return; // dragging the camera
+      this.hoverAt = [e.clientX, e.clientY];
+      this.hoverDirty = true;
+    });
+    this.canvas.addEventListener('pointerleave', () => {
+      this.hoverAt = null;
+      this.hoverDirty = true;
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && this.selectedId >= 0) this.deselect();
+    });
     window.addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement).tagName === 'INPUT') return;
       const c = this.world?.clock;
@@ -306,26 +348,59 @@ class App {
     });
   }
 
-  private pick(x: number, y: number): void {
+  private hitAt(x: number, y: number) {
     const w = this.world;
-    if (!w) return;
+    if (!w) return null;
     const r = this.canvas.getBoundingClientRect();
     this.pointer.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    w.layer.mesh.computeBoundingSphere();
-    const hit = this.raycaster.intersectObject(w.layer.mesh, false)[0];
-    if (hit?.instanceId === undefined) {
-      this.selectedId = -1;
-      this.info.hidden = true;
+    return w.layer.pick(this.raycaster);
+  }
+
+  private pick(x: number, y: number): void {
+    const hit = this.hitAt(x, y);
+    if (!hit) {
+      this.deselect();
       return;
     }
-    this.selectedId = w.layer.instanceId[hit.instanceId];
+    this.selectedId = hit.id;
     this.updateInfo();
   }
 
-  private showInfo(html: string): void {
-    this.info.innerHTML = html;
-    this.info.hidden = false;
+  private deselect(): void {
+    this.selectedId = -1;
+    this.card.hide();
+    if (this.rig.mode === 'follow') {
+      this.rig.orbit();
+      this.panel.setCameraMode('orbit');
+    }
+  }
+
+  /** Hover: lighten the vehicle under the pointer and show its type next to the cursor. */
+  private updateHover(): void {
+    this.hoverDirty = false;
+    const w = this.world;
+    const hit = w && this.hoverAt ? this.hitAt(this.hoverAt[0], this.hoverAt[1]) : null;
+    this.hoveredId = hit ? hit.id : -1;
+    this.canvas.style.cursor = hit ? 'pointer' : '';
+    if (!hit || !w || !this.hoverAt) {
+      this.tip.hidden = true;
+      return;
+    }
+    const name =
+      w.run.manifest.vehicle_types.find((t) => t.code === w.sampler.out.kind[hit.index])?.name ??
+      '';
+    const color = `#${(KIND_COLORS[name] ?? 0x888888).toString(16).padStart(6, '0')}`;
+    this.tip.innerHTML = `${vehicleIcon(name, color, 14)}<span>${KIND_LABELS[name] ?? name}, ${Math.round(w.sampler.out.v[hit.index] * 3.6)} km/h</span>`;
+    this.tip.style.transform = `translate(${this.hoverAt[0] + 14}px, ${this.hoverAt[1] + 16}px)`;
+    this.tip.hidden = false;
+  }
+
+  private toast(text: string): void {
+    this.toastEl.textContent = text;
+    this.toastEl.hidden = false;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => (this.toastEl.hidden = true), 3000);
   }
 
   private updateInfo(): void {
@@ -335,38 +410,35 @@ class App {
     const st = w.sampler.out;
     let i = -1;
     for (let k = 0; k < st.count; k++) if (st.id[k] === id) i = k;
-    const V = w.run.vehicles;
-    const kindName = w.run.manifest.vehicle_types.find((t) => t.code === V.kind[id])?.name ?? '?';
-    const t = w.clock.t;
-    const mmss = (x: number) =>
-      Number.isFinite(x)
-        ? `${Math.floor(x / 60)} min ${String(Math.floor(x % 60)).padStart(2, '0')} s`
-        : '–';
-    const inSystem = t - V.tArrival[id];
-    const trip = V.trip.get(id);
+    const s = i >= 0 ? st.s[i] : NaN;
+    const lane =
+      i >= 0 && w.layout.lanesAt(s) > 1 && Math.abs(st.lateral[i] - w.layout.laneCentre(s, 1)) < 1
+        ? 'levý stoupací pruh'
+        : 'pravý pruh';
     const where =
       i < 0
-        ? '<i>mimo úsek</i>'
+        ? 'mimo úsek'
         : st.inBay[i]
-          ? `v zálivu, s = ${st.s[i].toFixed(0)} m`
-          : `s = ${st.s[i].toFixed(0)} m, ${w.layout.lanesAt(st.s[i]) > 1 && Math.abs(st.lateral[i] - w.layout.laneCentre(st.s[i], 1)) < 1 ? 'levý (stoupací) pruh' : 'pravý pruh'}`;
-    this.info.innerHTML = `
-      <button class="close" aria-label="zavřít">×</button>
-      <div><b>Vozidlo ${id}</b> · ${KIND_LABELS[kindName] ?? kindName}${trip ? ` · spoj ${trip}` : ''}</div>
-      <div>rychlost: <b>${i >= 0 ? (st.v[i] * 3.6).toFixed(0) : '–'} km/h</b></div>
-      <div>doba v systému: <b>${inSystem >= 0 ? mmss(inSystem) : '–'}</b> <span class="muted">(od příjezdu ke vstupu)</span></div>
-      <div>${where}</div>
-      <button class="follow">sledovat kamerou</button>`;
-    this.info.hidden = false;
-    this.info.querySelector<HTMLButtonElement>('.close')!.onclick = () => {
-      this.selectedId = -1;
-      this.info.hidden = true;
-      if (this.rig.mode === 'follow') this.rig.orbit();
+          ? `v zálivu zastávky, ${Math.round(s)} m od Lažan`
+          : `${Math.round(s)} m od začátku Lažan, ${lane}`;
+    this.card.onClose = () => this.deselect();
+    this.card.onFollow = (follow) => {
+      if (follow) {
+        this.rig.follow(id);
+        this.panel.setCameraMode('follow');
+      } else {
+        this.rig.orbit();
+        this.panel.setCameraMode('orbit');
+      }
     };
-    this.info.querySelector<HTMLButtonElement>('.follow')!.onclick = () => {
-      this.rig.follow(id);
-      this.panel.setCameraMode('follow');
-    };
+    this.card.update(w.run, {
+      id,
+      t: w.clock.t,
+      speedMs: i >= 0 ? st.v[i] : null,
+      s: i >= 0 ? s : null,
+      where,
+      following: this.rig.mode === 'follow' && this.rig.followId === id,
+    });
   }
 
   // ------------------------------------------------------------------ capture
@@ -498,19 +570,10 @@ const api = {
     w.clock.playing = false;
     w.clock.seek(t);
     app.update();
-    const out: { id: number; s: number; lateral: number; inBay: number }[] = [];
-    const v = new THREE.Vector3();
-    for (let i = 0; i < w.layer.mesh.count; i++) {
-      w.layer.instanceFront(i, v);
-      const p = w.frame.project(v.x, v.z);
-      out.push({
-        id: w.layer.instanceId[i],
-        s: p.s,
-        lateral: p.lateral,
-        inBay: w.sampler.out.inBay[i],
-      });
-    }
-    return out;
+    return w.layer.drawn().map((d) => {
+      const p = w.frame.project(d.x, d.z);
+      return { id: d.id, s: p.s, lateral: p.lateral, inBay: w.sampler.out.inBay[d.index] };
+    });
   },
   /** Lamp state of the rendered signal at each time (true = red). */
   signalAt: (times: number[]) => {
@@ -551,6 +614,23 @@ const api = {
     };
   },
   fps: () => app.fps,
+  /** Select a vehicle (shows its card); `follow` also attaches the camera. */
+  select: (id: number, follow = false) => {
+    app.selectedId = id;
+    if (follow) app.rig.follow(id);
+    app.update();
+    return app.world!.layer.indexOf(id) >= 0;
+  },
+  /** Ids of drawn vehicles of a type (data name), nearest to stationing `s` first. */
+  vehiclesOfKind: (name: string, s = 0) => {
+    const w = app.world!;
+    const code = w.run.manifest.vehicle_types.find((t) => t.name === name)?.code ?? -1;
+    const st = w.sampler.out;
+    const out: { id: number; s: number }[] = [];
+    for (let i = 0; i < st.count; i++)
+      if (st.kind[i] === code) out.push({ id: st.id[i], s: st.s[i] });
+    return out.sort((a, b) => Math.abs(a.s - s) - Math.abs(b.s - s));
+  },
   /** Manifest of the run shown now (checks after a simulation from the panel). */
   manifest: () => app.world!.run.manifest,
 };

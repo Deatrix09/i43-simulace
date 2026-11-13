@@ -1,0 +1,90 @@
+import { TRAIT, type RunData } from '../data/types';
+import { KIND_COLORS, KIND_LABELS } from '../scene/vehicles';
+import { vehicleIcon } from './icons';
+
+const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+
+const TRAIT_TEXT: [number, string][] = [
+  [TRAIT.cutIn, 'vřezává se zprava ještě před zipem'],
+  [TRAIT.leftHeavy, 'jede levým stoupacím pruhem, zařadí se až na konci'],
+  [TRAIT.sideRoad, 'přijel z II/379 od Tišnova'],
+  [TRAIT.courteous, 'pouští auta z II/379'],
+];
+
+function duration(s: number): string {
+  if (!Number.isFinite(s) || s < 0) return '–';
+  const m = Math.floor(s / 60);
+  const r = Math.floor(s % 60);
+  return m ? `${m} min ${r} s` : `${r} s`;
+}
+
+export interface CardState {
+  id: number;
+  t: number;
+  /** null = vehicle is not on the road at this time */
+  speedMs: number | null;
+  s: number | null;
+  where: string;
+  following: boolean;
+}
+
+/**
+ * Selected-vehicle card at the top centre, styled as a blue information road sign.
+ * Rebuilt only when the vehicle changes; numbers are patched in place every frame.
+ */
+export class VehicleCard {
+  private id = -1;
+  private following = false;
+  onFollow: (follow: boolean) => void = () => {};
+  onClose: () => void = () => {};
+
+  constructor(private readonly el: HTMLElement) {
+    el.hidden = true;
+  }
+
+  hide(): void {
+    this.el.hidden = true;
+    this.id = -1;
+  }
+
+  update(run: RunData, c: CardState): void {
+    const V = run.vehicles;
+    if (c.id !== this.id || c.following !== this.following) {
+      this.id = c.id;
+      this.following = c.following;
+      const kindName = run.manifest.vehicle_types.find((t) => t.code === V.kind[c.id])?.name ?? '';
+      const trip = V.trip.get(c.id);
+      const traits = TRAIT_TEXT.filter(([bit]) => (V.trait[c.id] & bit) !== 0)
+        .map(([, text]) => `<li>${text}</li>`)
+        .join('');
+      this.el.innerHTML = `
+        <div class="plate">
+          <header>
+            <span class="icon" style="--kind:${hex(KIND_COLORS[kindName] ?? 0x888888)}">${vehicleIcon(kindName, '#ffffff', 26)}</span>
+            <div>
+              <h2>${KIND_LABELS[kindName] ?? kindName}</h2>
+              <p class="sub">vozidlo ${c.id}${trip ? `, spoj ${trip}` : ''}</p>
+            </div>
+            <button class="close" type="button" aria-label="Zavřít kartu vozidla">×</button>
+          </header>
+          <div class="speed"><span data-c="speed">–</span><small>km/h</small></div>
+          <dl>
+            <div><dt>v systému</dt><dd data-c="sys">–</dd></div>
+            <div><dt>poloha</dt><dd data-c="where">–</dd></div>
+          </dl>
+          ${traits ? `<ul class="traits">${traits}</ul>` : ''}
+          <button class="follow" type="button">${c.following ? 'Přestat sledovat' : 'Sledovat kamerou'}</button>
+        </div>`;
+      this.el.querySelector<HTMLButtonElement>('.close')!.onclick = () => this.onClose();
+      this.el.querySelector<HTMLButtonElement>('.follow')!.onclick = () =>
+        this.onFollow(!this.following);
+      this.el.hidden = false;
+    }
+    const q = (k: string) => this.el.querySelector<HTMLElement>(`[data-c="${k}"]`)!;
+    const speed = c.speedMs === null ? '–' : `${Math.round(c.speedMs * 3.6)}`;
+    if (q('speed').textContent !== speed) q('speed').textContent = speed;
+    const sys = duration(c.t - V.tArrival[c.id]);
+    if (q('sys').textContent !== sys) q('sys').textContent = sys;
+    if (q('where').textContent !== c.where) q('where').textContent = c.where;
+  }
+}

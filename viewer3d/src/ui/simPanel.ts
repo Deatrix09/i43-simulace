@@ -31,6 +31,7 @@ export class SimPanel {
   private readonly params: Record<string, SimValue> = {};
   private statusCtrl: Controller | null = null;
   private running = false;
+  private paramsOpen = false;
 
   constructor(
     private readonly gui: GUI,
@@ -109,6 +110,8 @@ export class SimPanel {
     }
     f.add(this.state, 'seed', 0, 100000, 1).name('seed');
     const pf = f.addFolder('Parametry (výchozí = hodnoty varianty)');
+    if (!this.paramsOpen) pf.close();
+    pf.onOpenClose((x) => (this.paramsOpen = !x._closed));
     for (const p of cat.params) this.addParam(pf, p);
     const actions = {
       run: () => void this.run(),

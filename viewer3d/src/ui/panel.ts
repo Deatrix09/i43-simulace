@@ -45,7 +45,7 @@ export class Panel {
     private readonly actions: PanelActions,
   ) {
     const a = actions;
-    this.gui = new GUI({ title: 'I/43 přehrávač' });
+    this.gui = new GUI({ title: 'I/43 přehrávač', width: 340 });
     this.state = {
       run: current,
       speed: 10,

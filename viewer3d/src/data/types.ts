@@ -148,8 +148,18 @@ export interface VehicleTable {
   tArrival: Float32Array;
   tEnter: Float32Array;
   tExit: Float32Array;
+  /** Driver behaviour flags at entry (TRAIT_*), 0 for runs exported before they existed. */
+  trait: Uint8Array;
   trip: Map<number, string>;
 }
+
+/** Behaviour flags (src/i43sim/vehicles/fleet.py, TRAIT_*). */
+export const TRAIT = {
+  cutIn: 1,
+  leftHeavy: 2,
+  sideRoad: 4,
+  courteous: 8,
+} as const;
 
 export interface Series {
   t0: number;
