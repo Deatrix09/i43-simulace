@@ -1,12 +1,64 @@
 # i43-simulace
 
 Mikrosimulace ranní dopravy na silnici **I/43 Lažany → Lipůvka** (směr Brno) pro předmět
-*Modelování a simulace*. Celulární automat Nagel–Schreckenberg (NumPy) řízený diskrétní
-simulací událostí (SimPy).
+*Modelování a simulace*. Jádrem je celulární automat Nagel–Schreckenberg (NumPy), který řídí
+diskrétní simulace událostí (SimPy).
 
 **Výzkumná otázka:** vzniká kolona hlavně u spojení pruhů (konec stoupacího pruhu před
-Lipůvkou), nebo u semaforu pro chodce na výzvu v Lipůvce? Dále vliv kamionů, autobusů,
-zipového zařazování, rychlostního limitu a intenzity dopravy.
+Lipůvkou), nebo u semaforu pro chodce na výzvu v Lipůvce? Dále se zkoumá vliv kamionů,
+autobusů, zipového zařazování, rychlostního limitu a intenzity dopravy.
 
-> Stav: **fáze 1 – kostra projektu.** Simulace zatím není implementovaná, moduly obsahují
-> jen rozhraní a `NotImplementedError`.
+> **Stav: fáze 1, kostra projektu.** Data, schémata, konfigurace a scénáře jsou hotové a
+> otestované. Moduly simulace zatím obsahují jen rozhraní a `NotImplementedError`.
+
+## Úsek
+
+| Kód | Úsek | s [m] | pruhy | limit |
+|---|---|---|---|---|
+| U1 | Průjezd Lažany | 0,0–1 223,1 | 1 | 50 |
+| U2 | Za Lažany před stoupacím pruhem | 1 223,1–1 247,7 | 1 | 90* |
+| U3 | Stoupání se stoupacím pruhem | 1 247,7–1 781,7 | 2 | 90* |
+| U4 | Spojení pruhů | 1 781,7–1 939,5 | 2→1 | 90* |
+| U5 | Za spojením do Lipůvky | 1 939,5–1 978,2 | 1 | 90* |
+| U6 | Lipůvka po přechod se semaforem | 1 978,2–2 489,9 | 1 | 50 |
+| U7 | Za přechodem po vyústění II/379 | 2 489,9–2 737,5 | 1 | 50 |
+
+\* neověřeno (implicitní v OSM, možná 70 km/h). Celkem 2 737,5 m = 365 buněk po 7,5 m.
+
+## Rychlý start
+
+```bash
+uv sync                      # prostředí (Python 3.12, viz .python-version)
+uv run i43 --help            # příkazy run, batch, plot, export, validate
+uv run i43 validate          # kontrola data/*.json a scénářů S0–S7
+uv run python -m pytest      # testy
+uv run ruff check            # lint
+uv run mypy                  # typy (strict, src/)
+uv run pre-commit install    # git hooky
+```
+
+`make lint | test | check | run SCENARIO=S0 | batch RUNS=30 | data` (Makefile je jen obal
+nad `uv run`). `make data` znovu vygeneruje `data/*.json` z `data/raw/`.
+
+## Struktura
+
+```
+data/raw/          původní podklady (PDF, JSON)
+data/usek.json     úseky, body, stoupání, mapy buněk (generováno)
+data/vstupy.json   intenzity, mix vozidel, typy, autobusy (generováno)
+config/            default.yaml + scenarios/S0–S7.yaml
+src/i43sim/        balíček (units, schemas, config, road, vehicles, ca, events,
+                   engine, metrics, experiments, export, viz, cli)
+scripts/           convert_raw.py
+tests/             smoke testy
+docs/              architektura.md, zdroje.md
+notebooks/         kalibrace, průzkum
+outputs/           výsledky běhů (není v gitu)
+viewer3d/          3D přehrávač (krok 2)
+```
+
+Podrobnosti najdete v [docs/architektura.md](docs/architektura.md).
+
+## Licence
+
+MIT, © 2026 Lukáš Kleveta.
