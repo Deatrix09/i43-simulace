@@ -1,0 +1,75 @@
+# Výchozí konfigurace modelu (scénář S0 = tato konfigurace bez změn).
+# Zdroje: zadání = data/raw/zadani.pdf, podklady = data/raw/podklady_I43.pdf,
+#         vstupy = data/vstupy.json. Data úseku (limity, pruhy, sklony) jsou v data/usek.json.
+# Hodnota null + "TODO doplnit" = parametr v podkladech chybí, zdroj: doplnit.
+
+grid:
+  cell_length_m: 7.5          # zadání (jemná varianta 2.5)
+  time_step_s: 1.0            # zadání
+
+window:
+  start_clock: "06:15"        # začátek zahřívání; měří se 06:30–08:30
+                              # (vlastní pozorování: nejhorší provoz ~6:30–8:30, podklady §6)
+  warmup_s: 900               # zadání: zahřívací doba 15 min
+  duration_s: 7200            # zadání: 2 h ranní špičky
+
+vehicles:
+  p_slowdown:                 # zadání: 0,2 auta / 0,3 kamiony; vstupy.vehicle_types.p_slowdown
+    auto: 0.2
+    dodavka: 0.2
+    lehke_nakladni: 0.25
+    nakladni_solo: 0.3
+    souprava: 0.3
+    autobus: 0.2
+  heavy_types: [nakladni_solo, souprava]  # podklady §4: SN+TN + soupravy = 9,8 % (S5)
+  loaded_semitrailer_share: 0.5           # podklady §7: čistý předpoklad – NEOVĚŘENO
+  loaded_semitrailer_climb_kmh: [37, 45]  # podklady §7: návrh (výpočet + AASHTO)
+  other_heavy_climb_kmh: [50, 60]         # podklady §7: návrh
+
+lanes:
+  two_lanes_enabled: true
+  second_lane_start_point: P2     # usek.json: začátek stoupacího pruhu
+  second_lane_end_point: P4       # usek.json: konec stoupacího pruhu (spojení 2→1)
+  trucks_keep_right: true         # zadání: kamiony se drží vpravo
+  gap_ahead_cells: null           # TODO doplnit: volné buňky vpředu v cílovém pruhu (zdroj: doplnit)
+  gap_behind_cells: null          # TODO doplnit: volné buňky vzadu v cílovém pruhu (zdroj: doplnit)
+  p_change: null                  # TODO doplnit: pravděpodobnost přejetí, je-li možné (zdroj: doplnit)
+
+merge:
+  strategy: zip                   # TODO doplnit: skutečné chování ověřit pozorováním (S3 porovná obě)
+  early_merge_distance_m: null    # TODO doplnit: zadání říká jen „stovky metrů předem“ (zdroj: doplnit)
+
+signal:
+  enabled: true
+  point: P6                       # usek.json: přechod se semaforem na výzvu, s = 2489,9 m
+  red_duration_s: 10              # zadání: „cca 10 s“ červená pro auta – NEOVĚŘENO, doměřit
+  request_delay_s: null           # TODO doplnit: prodleva po stisku tlačítka (měření na místě)
+  min_green_gap_s: null           # TODO doplnit: min. odstup zelených pro auta (měření; S4 60/90/120)
+  pedestrian_rate_per_h: null     # TODO doplnit: četnost stisků/chodců ráno (měření na místě)
+
+buses:
+  enabled: true
+  dwell_time_s: [15, 40]          # vstupy.buses.dwell_time_s: návrh – doměřit
+  stop_in_lane: true              # podklady §5: zastávky bez zálivu (odhad z ortofota)
+
+demand:
+  profile: quarter_hourly         # vstupy.demand.quarter_hourly (odhad TP 189 × CSD 2025)
+  scale: 1.0                      # vstupy.demand.scenario_factors.s0_base
+  constant_vph: null              # jen pro profile: constant (S7)
+  heavy_share: null               # null = podíl z profilu; S5 přepisuje
+  mix: profile                    # podíly typů z čtvrthodinového profilu
+
+speed_limits:
+  climb_segments: [U2, U3, U4, U5]  # úseky mimo obec s neověřeným limitem 90 km/h
+  climb_limit_kmh: null             # null = limit z usek.json; S6 přepisuje
+
+experiment:
+  runs: 30                        # zadání: 30 běhů na scénář
+  confidence_level: 0.95          # zadání: 95% interval spolehlivosti
+  base_seed: 43                   # libovolný kořen pro numpy SeedSequence (reprodukovatelnost)
+
+output:
+  dir: outputs
+  record_trajectories: true
+  trajectory_format: parquet
+  record_every_s: 1.0

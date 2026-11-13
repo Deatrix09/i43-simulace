@@ -1,0 +1,8 @@
+# S4 – minimální odstup zelených pro auta (zadání: otázka 2).
+id: S4
+name: Odstup zelených
+description: Minimální odstup mezi dvěma červenými pro auta na přechodu se semaforem.
+research_questions: [2]
+sweep:
+  parameter: signal.min_green_gap_s
+  values: [60, 90, 120]   # zadání: 60 / 90 / 120 s

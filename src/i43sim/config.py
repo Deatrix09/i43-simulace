@@ -1,0 +1,361 @@
+"""Configuration: loading YAML model/scenario configs and data files, pydantic schemas.
+
+Responsibility:
+    * schemas of ``config/default.yaml`` (:class:`SimulationConfig`) and
+      ``config/scenarios/S*.yaml`` (:class:`ScenarioConfig`),
+    * deep-merging scenario overrides into the default config and expanding parameter
+      sweeps into concrete run variants,
+    * locating and loading ``data/usek.json`` and ``data/vstupy.json``.
+
+Parameters that the sources do not give are ``None`` in YAML with a ``TODO doplnit``
+comment; the simulation layers that need them must fail loudly until they are filled in.
+"""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+from typing import Any, Literal, Self
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from i43sim.schemas import (
+    RANDOM_VEHICLE_TYPES,
+    InputsData,
+    RoadData,
+    load_inputs_file,
+    load_road_data_file,
+)
+
+#: Repository root (src/i43sim/config.py → parents[2]).
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = PROJECT_ROOT / "data"
+CONFIG_DIR = PROJECT_ROOT / "config"
+SCENARIO_DIR = CONFIG_DIR / "scenarios"
+OUTPUT_DIR = PROJECT_ROOT / "outputs"
+
+ROAD_DATA_FILE = DATA_DIR / "usek.json"
+INPUTS_FILE = DATA_DIR / "vstupy.json"
+DEFAULT_CONFIG_FILE = CONFIG_DIR / "default.yaml"
+
+#: Cell lengths for which the data files contain cell maps [m].
+SUPPORTED_CELL_LENGTHS_M: tuple[float, ...] = (7.5, 2.5)
+
+
+class _Cfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# ------------------------------------------------------------------------- sub-sections
+
+
+class GridConfig(_Cfg):
+    """Discretisation of space and time."""
+
+    cell_length_m: float = Field(description="cell length [m]: 7.5 (default) or 2.5 (fine)")
+    time_step_s: float = Field(gt=0, description="CA time step [s]")
+
+    @model_validator(mode="after")
+    def _supported_cell_length(self) -> Self:
+        # usek.json / vstupy.json carry cell maps and vehicle cell counts only for these two
+        if self.cell_length_m not in SUPPORTED_CELL_LENGTHS_M:
+            raise ValueError(f"cell_length_m must be one of {SUPPORTED_CELL_LENGTHS_M}")
+        return self
+
+
+class WindowConfig(_Cfg):
+    """Simulated time window (clock times of the morning peak)."""
+
+    start_clock: str = Field(pattern=r"^\d{2}:\d{2}$", description="warm-up start, HH:MM")
+    warmup_s: float = Field(ge=0, description="warm-up excluded from statistics [s]")
+    duration_s: float = Field(gt=0, description="measured period after warm-up [s]")
+
+
+class VehicleConfig(_Cfg):
+    """Driver/vehicle behaviour parameters of the CA."""
+
+    p_slowdown: dict[str, float] = Field(
+        description="NaSch random slowdown probability per vehicle type [-]"
+    )
+    heavy_types: list[str] = Field(description="types counted as 'kamion' (S5 share)")
+    loaded_semitrailer_share: float = Field(ge=0, le=1)
+    loaded_semitrailer_climb_kmh: tuple[float, float]
+    other_heavy_climb_kmh: tuple[float, float]
+
+    @model_validator(mode="after")
+    def _known_types(self) -> Self:
+        known = {*RANDOM_VEHICLE_TYPES, "autobus"}
+        unknown = (set(self.p_slowdown) | set(self.heavy_types)) - known
+        if unknown:
+            raise ValueError(f"unknown vehicle types {sorted(unknown)}")
+        if any(not 0.0 <= p <= 1.0 for p in self.p_slowdown.values()):
+            raise ValueError("p_slowdown must be in [0, 1]")
+        return self
+
+
+class LaneConfig(_Cfg):
+    """Two-lane section and lane-changing rules."""
+
+    two_lanes_enabled: bool
+    second_lane_start_point: str = Field(description="point code where lane 2 starts")
+    second_lane_end_point: str = Field(description="point code where lane 2 ends (merge)")
+    trucks_keep_right: bool
+    gap_ahead_cells: int | None = Field(default=None, ge=0)
+    gap_behind_cells: int | None = Field(default=None, ge=0)
+    p_change: float | None = Field(default=None, ge=0, le=1)
+
+
+class MergeConfig(_Cfg):
+    """Behaviour at the end of the climbing lane (zip vs. early merge)."""
+
+    strategy: Literal["zip", "early"]
+    early_merge_distance_m: float | None = Field(default=None, gt=0)
+
+
+class SignalConfig(_Cfg):
+    """Pedestrian push-button signal in Lipůvka."""
+
+    enabled: bool
+    point: str = Field(description="point code of the signalised crossing")
+    red_duration_s: float | None = Field(default=None, gt=0)
+    request_delay_s: float | None = Field(default=None, ge=0)
+    min_green_gap_s: float | None = Field(default=None, ge=0)
+    pedestrian_rate_per_h: float | None = Field(default=None, ge=0)
+
+
+class BusConfig(_Cfg):
+    """Timetable-driven buses."""
+
+    enabled: bool
+    dwell_time_s: tuple[float, float] | None = None
+    stop_in_lane: bool = True
+
+
+class DemandConfig(_Cfg):
+    """Traffic demand at the entry."""
+
+    profile: Literal["quarter_hourly", "constant"]
+    scale: float = Field(gt=0, description="multiplier of the demand profile [-]")
+    constant_vph: float | None = Field(default=None, gt=0)
+    heavy_share: float | None = Field(default=None, ge=0, le=1)
+    mix: Literal["profile", "morning_7_8", "daily"]
+
+    @model_validator(mode="after")
+    def _constant_needs_value(self) -> Self:
+        if self.profile == "constant" and self.constant_vph is None:
+            raise ValueError("demand.profile='constant' requires demand.constant_vph")
+        return self
+
+
+class SpeedLimitConfig(_Cfg):
+    """Optional overrides of posted speed limits."""
+
+    climb_segments: list[str]
+    climb_limit_kmh: float | None = Field(default=None, gt=0)
+
+
+class ExperimentConfig(_Cfg):
+    """Replications and statistics."""
+
+    runs: int = Field(gt=0)
+    confidence_level: float = Field(gt=0, lt=1)
+    base_seed: int = Field(ge=0)
+
+
+class OutputConfig(_Cfg):
+    """What to store from a run."""
+
+    dir: str
+    record_trajectories: bool
+    trajectory_format: Literal["parquet", "npz"]
+    record_every_s: float = Field(gt=0)
+
+
+class SimulationConfig(_Cfg):
+    """Root schema of ``config/default.yaml`` (and of every merged scenario variant)."""
+
+    grid: GridConfig
+    window: WindowConfig
+    vehicles: VehicleConfig
+    lanes: LaneConfig
+    merge: MergeConfig
+    signal: SignalConfig
+    buses: BusConfig
+    demand: DemandConfig
+    speed_limits: SpeedLimitConfig
+    experiment: ExperimentConfig
+    output: OutputConfig
+
+    def check_against(self, road: RoadData) -> None:
+        """Validate cross-references to ``usek.json`` (point and segment codes)."""
+        for code in (
+            self.lanes.second_lane_start_point,
+            self.lanes.second_lane_end_point,
+            self.signal.point,
+        ):
+            road.point(code)
+        for seg in self.speed_limits.climb_segments:
+            road.segment(seg)
+
+
+# ----------------------------------------------------------------------------- scenarios
+
+
+class SweepRange(_Cfg):
+    """Arithmetic range of sweep values (inclusive ``stop``)."""
+
+    start: float
+    stop: float
+    step: float | None = Field(default=None, gt=0)
+
+    def values(self) -> list[float]:
+        """Expand the range; fails while ``step`` is still a TODO."""
+        if self.step is None:
+            raise ValueError("sweep range step is not set (TODO doplnit)")
+        n = round((self.stop - self.start) / self.step)
+        return [self.start + i * self.step for i in range(n + 1)]
+
+
+class Sweep(_Cfg):
+    """One-parameter sweep: dotted path into :class:`SimulationConfig` and its values."""
+
+    parameter: str = Field(pattern=r"^[a-z_]+(\.[a-z_0-9]+)+$")
+    values: list[Any] | None = None
+    range: SweepRange | None = None
+
+    @model_validator(mode="after")
+    def _one_source(self) -> Self:
+        if (self.values is None) == (self.range is None):
+            raise ValueError("sweep needs exactly one of 'values' or 'range'")
+        return self
+
+    def expand(self) -> list[Any]:
+        """Return the list of values to run."""
+        if self.values is not None:
+            return list(self.values)
+        assert self.range is not None
+        return list(self.range.values())
+
+
+class ScenarioConfig(_Cfg):
+    """Root schema of ``config/scenarios/S*.yaml``."""
+
+    id: str = Field(pattern=r"^S\d+$")
+    name: str
+    description: str
+    research_questions: list[int]
+    overrides: dict[str, Any] = Field(default_factory=dict)
+    sweep: Sweep | None = None
+
+
+class Variant(BaseModel):
+    """A concrete, fully merged configuration for one scenario variant."""
+
+    model_config = ConfigDict(frozen=True)
+
+    scenario_id: str
+    label: str
+    config: SimulationConfig
+
+
+# ------------------------------------------------------------------------------ loading
+
+
+def _read_yaml(path: Path) -> dict[str, Any]:
+    with path.open(encoding="utf-8") as f:
+        data = yaml.safe_load(f)
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: top-level YAML must be a mapping")
+    return data
+
+
+def deep_merge(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of ``base`` with ``overrides`` merged in recursively."""
+    out = copy.deepcopy(base)
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = deep_merge(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def set_dotted(data: dict[str, Any], dotted: str, value: Any) -> dict[str, Any]:
+    """Return a copy of ``data`` with ``a.b.c`` set to ``value`` (path must exist)."""
+    out = copy.deepcopy(data)
+    node = out
+    *parents, leaf = dotted.split(".")
+    for key in parents:
+        if not isinstance(node.get(key), dict):
+            raise KeyError(f"unknown config path {dotted!r}")
+        node = node[key]
+    if leaf not in node:
+        raise KeyError(f"unknown config path {dotted!r}")
+    node[leaf] = value
+    return out
+
+
+def load_default_config_dict(path: Path = DEFAULT_CONFIG_FILE) -> dict[str, Any]:
+    """Load ``default.yaml`` as a plain dict (for merging)."""
+    return _read_yaml(path)
+
+
+def load_default_config(path: Path = DEFAULT_CONFIG_FILE) -> SimulationConfig:
+    """Load and validate ``default.yaml``."""
+    return SimulationConfig.model_validate(load_default_config_dict(path))
+
+
+def scenario_path(scenario: str) -> Path:
+    """Resolve a scenario id (``"S0"``) or a path to its YAML file."""
+    candidate = Path(scenario)
+    if candidate.suffix in {".yaml", ".yml"}:
+        return candidate
+    return SCENARIO_DIR / f"{scenario}.yaml"
+
+
+def load_scenario(scenario: str) -> ScenarioConfig:
+    """Load and validate a scenario definition by id or path."""
+    return ScenarioConfig.model_validate(_read_yaml(scenario_path(scenario)))
+
+
+def list_scenarios() -> list[str]:
+    """Ids of all scenarios in ``config/scenarios`` (sorted)."""
+    return sorted(p.stem for p in SCENARIO_DIR.glob("S*.yaml"))
+
+
+def scenario_variants(
+    scenario: ScenarioConfig, base: dict[str, Any] | None = None
+) -> list[Variant]:
+    """Merge scenario overrides into the default config and expand its sweep."""
+    base = load_default_config_dict() if base is None else base
+    merged = deep_merge(base, scenario.overrides)
+    if scenario.sweep is None:
+        return [
+            Variant(
+                scenario_id=scenario.id,
+                label=scenario.id,
+                config=SimulationConfig.model_validate(merged),
+            )
+        ]
+    variants = []
+    for value in scenario.sweep.expand():
+        cfg = set_dotted(merged, scenario.sweep.parameter, value)
+        variants.append(
+            Variant(
+                scenario_id=scenario.id,
+                label=f"{scenario.id}[{scenario.sweep.parameter}={value}]",
+                config=SimulationConfig.model_validate(cfg),
+            )
+        )
+    return variants
+
+
+def load_road_data(path: Path = ROAD_DATA_FILE) -> RoadData:
+    """Load and validate ``data/usek.json``."""
+    return load_road_data_file(path)
+
+
+def load_inputs(path: Path = INPUTS_FILE) -> InputsData:
+    """Load and validate ``data/vstupy.json``."""
+    return load_inputs_file(path)

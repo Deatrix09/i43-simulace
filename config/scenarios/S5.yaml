@@ -1,0 +1,8 @@
+# S5 – podíl kamionů (zadání: otázka 4).
+id: S5
+name: Podíl kamionů
+description: Podíl nákladních vozidel (vehicles.heavy_types) na celkové intenzitě.
+research_questions: [4]
+sweep:
+  parameter: demand.heavy_share
+  values: [0.05, 0.15, 0.25]   # zadání: 5 / 15 / 25 %

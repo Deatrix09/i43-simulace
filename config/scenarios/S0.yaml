@@ -1,0 +1,6 @@
+# S0 – výchozí stav: kalibrovaný model, srovnávací základ (zadání, Experimenty).
+id: S0
+name: Výchozí stav
+description: Kalibrovaný model beze změn, srovnávací základ pro ostatní scénáře.
+research_questions: []
+overrides: {}

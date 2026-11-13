@@ -1,0 +1,15 @@
+# S7 – rostoucí intenzita (zadání: otázka 5).
+id: S7
+name: Rostoucí intenzita
+description: Konstantní intenzita na vstupu od 600 do 1 800 voz/h; hledá se přechod do kolony.
+research_questions: [5]
+overrides:
+  demand:
+    profile: constant
+    constant_vph: 600
+sweep:
+  parameter: demand.constant_vph
+  range:
+    start: 600    # zadání / vstupy.demand.scenario_factors.s7_range_vph
+    stop: 1800
+    step: null    # TODO doplnit: krok intenzity (zdroj: doplnit)

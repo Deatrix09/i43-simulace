@@ -1,0 +1,8 @@
+# S6 – rychlostní limit ve stoupání (zadání: otázka 4).
+id: S6
+name: Rychlostní limit
+description: Jiný rychlostní limit v úsecích mimo obec (U2–U5, stoupání se stoupacím pruhem).
+research_questions: [4]
+sweep:
+  parameter: speed_limits.climb_limit_kmh
+  values: [70, 90]   # zadání: „ověřit (70 nebo 90 km/h)“; podklady: 90 implicitní, možná 70

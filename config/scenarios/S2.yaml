@@ -1,0 +1,8 @@
+# S2 – bez spojení pruhů: dva pruhy až k přechodu (zadání: otázka 1).
+id: S2
+name: Bez spojení pruhů
+description: Stoupací pruh pokračuje až k přechodu se semaforem (bod P6), spojení u P4 odpadá.
+research_questions: [1]
+overrides:
+  lanes:
+    second_lane_end_point: P6

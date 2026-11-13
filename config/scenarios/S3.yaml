@@ -1,0 +1,9 @@
+# S3 – zip vs. předčasné zařazení (zadání: otázka 3).
+id: S3
+name: Zip vs. předčasné zařazení
+description: Chování řidičů u spojení pruhů – zipové zařazování na konci pruhu, nebo předčasné.
+research_questions: [3]
+sweep:
+  parameter: merge.strategy
+  values: [zip, early]
+# Pozn.: varianta early potřebuje merge.early_merge_distance_m (TODO doplnit, default.yaml).

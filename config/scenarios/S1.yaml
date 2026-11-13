@@ -1,0 +1,8 @@
+# S1 – bez semaforu: přechod pro chodce vypnutý (zadání: otázky 1, 2).
+id: S1
+name: Bez semaforu
+description: Semafor pro chodce v Lipůvce je vypnutý; zůstává jen spojení pruhů.
+research_questions: [1, 2]
+overrides:
+  signal:
+    enabled: false
