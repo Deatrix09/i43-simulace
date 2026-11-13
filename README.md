@@ -8,10 +8,10 @@ diskrétní simulace událostí (SimPy).
 Lipůvkou), nebo u semaforu pro chodce na výzvu v Lipůvce? Dále se zkoumá vliv kamionů,
 autobusů, zipového zařazování, rychlostního limitu a intenzity dopravy.
 
-> **Stav: krok 2 hotový.** Data, schémata, konfigurace a scénáře jsou hotové a otestované.
-> Základní automat NaSch na okruhu je ověřený (fundamentální diagram, kolony „z ničeho“),
-> viz `uv run i43 ring`. Další vrstvy (otevřená silnice, pruhy, kamiony, semafor) zatím
-> obsahují jen rozhraní a `NotImplementedError`.
+> **Stav: krok 3 hotový.** Data, konfigurace a scénáře jsou hotové a otestované. Automat
+> NaSch je ověřený na okruhu (`i43 ring`) a běží na otevřené silnici s příjezdy po
+> čtvrthodinách, limity po úsecích a exportem (`i43 run`). Druhý pruh a spojení, sklon,
+> semafor a autobusy (vrstvy 4–6) se zatím nemodelují – běh je vypíše.
 
 ## Úsek
 
@@ -34,6 +34,8 @@ uv sync                      # prostředí (Python 3.13, viz .python-version)
 uv run i43 --help            # příkazy run, batch, plot, export, ring, validate
 uv run i43 validate          # kontrola data/*.json a scénářů S0–S7
 uv run i43 ring              # krok 2: okruh → outputs/ring/ (fundamentální a časoprostorový diagram)
+uv run i43 run -s S0         # jeden běh scénáře → outputs/S0/run_<seed>/ (+ spacetime.png)
+uv run i43 run -s S6 --cell-length 2.5   # jemná mřížka 2,5 m
 uv run python -m pytest      # testy
 uv run ruff check            # lint
 uv run mypy                  # typy (strict, src/)

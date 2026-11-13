@@ -15,16 +15,16 @@ vypracování*). Šipka znamená „závisí na“.
 | Jednotky | `units` | jediné místo s převody m ↔ buňky, km/h ↔ buňky/krok, čas | hotovo |
 | Data | `schemas`, `data/*.json`, `scripts/convert_raw.py` | validace naměřených a odhadnutých vstupů, provenience (`overeno`) | hotovo |
 | Konfigurace | `config`, `config/*.yaml` | výchozí parametry, scénáře S0–S7, sweepy | hotovo |
-| Silnice | `road.segment`, `road.loader` | úseky → mapy po buňkách (limit, pruhy, sklon) | stub |
-| Vozidla | `vehicles.types`, `vehicles.fleet` | typy vozidel, stav vozidel jako pole NumPy | stub |
+| Silnice | `road.segment`, `road.loader` | úseky → mapy po buňkách (limit, pruhy, sklon) | hotovo |
+| Vozidla | `vehicles.types`, `vehicles.fleet` | typy vozidel, stav vozidel jako pole NumPy | hotovo |
 | Automat | `ca.nasch`, `ca.lanes`, `ca.grade` | pravidla NaSch, přejíždění a spojení pruhů, vliv sklonu | pravidla a okruh hotovo (`step_open`, `lanes`, `grade` stub) |
 | Ověření automatu | `ring` | krok 2: okruh, fundamentální a časoprostorový diagram | hotovo |
-| Události | `events.arrivals`, `events.buses`, `events.signal` | procesy SimPy | stub |
-| Motor | `engine` | propojení SimPy ↔ automat, jeden běh | stub |
-| Měření | `metrics` | doba průjezdu, kolona, propustnost, zastavení | stub |
+| Události | `events.arrivals`, `events.buses`, `events.signal` | procesy SimPy | příjezdy hotovo; autobusy, semafor stub |
+| Motor | `engine` | propojení SimPy ↔ automat, jeden běh | vrstva 3 hotovo (1 pruh) |
+| Měření | `metrics` | doba průjezdu, kolona, propustnost, zastavení | hotovo |
 | Experimenty | `experiments` | 30 replikací, 95% IS, souhrny | stub |
-| Výstupy | `export`, `viz.*` | soubory běhu, grafy, MP4; vstup pro 3D přehrávač | `viz.fundamental`, `viz.spacetime`, `viz.style` hotovo; zbytek rozhraní |
-| Rozhraní | `cli` | `i43 run / batch / plot / export / ring / validate` | `ring` a `validate` hotovo, zbytek stub |
+| Výstupy | `export`, `viz.*` | soubory běhu, grafy, MP4; vstup pro 3D přehrávač | export a časoprostorový/fundamentální diagram hotovo; animace stub |
+| Rozhraní | `cli` | `i43 run / batch / plot / export / ring / validate` | `run`, `plot` (spacetime), `ring`, `validate` hotovo; `batch`, `export` stub |
 
 ## 2. Datový tok
 
@@ -136,6 +136,7 @@ outputs/<label varianty>/run_<seed>/
 ├── trajectories.parquet  dlouhá tabulka, 1 řádek = 1 vozidlo × 1 zaznamenaný tick
 ├── events.parquet        stisky tlačítka, začátek a konec červené, stání autobusů
 ├── occupancy.npz         husté pole tick × pruh × buňka pro časoprostorový diagram
+├── timeseries.parquet    po ticích: vozidel na silnici, fronta před vstupem, nejdelší kolona a její čelo
 └── metrics.json          RunMetrics
 ```
 
@@ -185,7 +186,7 @@ Pravidla pro 3D přehrávač:
 | Krok | Obsah | Moduly | Kontrola (test) |
 |---|---|---|---|
 | 2 Základní automat ✅ | 1 pruh, jedna v_max, uzavřený okruh | `ca.nasch` (`step_ring`), `ring`, `viz.fundamental`, `viz.spacetime` | hotovo, viz oddíl 8 |
-| 3 Otevřená silnice | Poissonovy příjezdy, výstup, limity po úsecích | `road.*`, `events.arrivals`, `vehicles.fleet`, `engine`, `ca.nasch.step_open` | mapa buněk = referenční `cell_maps` z `usek.json`; průměrný počet příjezdů za 15 min odpovídá profilu (χ²) |
+| 3 Otevřená silnice ✅ | Poissonovy příjezdy, výstup, limity po úsecích | `road.*`, `events.arrivals`, `vehicles.*`, `engine`, `metrics`, `export`, `ca.nasch.step_open` | hotovo, viz oddíl 9 |
 | 4 Dva pruhy a spojení | přejíždění, konec levého pruhu, zip × předčasné | `ca.lanes` | žádné kolize; za P4 nikdo v levém pruhu; symetrie pravidel |
 | 5 Kamiony | délka 2–3 buňky (7,5 m), rychlost ve stoupání | `vehicles.types`, `ca.grade` | volná jízda soupravy ≈ profil `heavy_vehicles_on_grade` |
 | 6 Semafor | chodci, tlačítko, prodleva, červená, odstup zelených | `events.signal` | při červené nikdo nepřejede buňku P6; dodržený min. odstup |
@@ -225,3 +226,47 @@ Ověřeno testy (`tests/test_nasch.py`, `tests/test_ring_experiment.py`):
 Srovnání s kapacitou jednoho pruhu: hodnotu z literatury či TP pro I/43 je třeba **doplnit
 se zdrojem** (TODO doplnit). Kapacita okruhu závisí na p, které se kalibruje v kroku 7
 podle naměřených dob průjezdu, takže dnešní čísla jsou ověřením automatu, ne kalibrací.
+
+## 9. Výsledky kroku 3: otevřená silnice
+
+Spuštění: `uv run i43 run --scenario S0` (jemná mřížka: `--cell-length 2.5`). Výstupy
+v `outputs/<varianta>/run_<seed>/` včetně `spacetime.png` (dlouhé běhy se agregují do
+časových oken a ukazují průměrnou rychlost v buňce). Překreslení: `uv run i43 plot --run-dir …`.
+
+Co vrstva 3 modeluje: jeden pruh v celé délce, limit po buňkách z úseků U1–U7 (buňka patří
+úseku, který obsahuje její střed – shodně s referenčními mapami v `usek.json`, ověřeno
+testem pro 7,5 i 2,5 m), délky vozidel v buňkách a zákonné 80 km/h pro nákladní a autobusy
+z `vstupy.json`, Poissonovy příjezdy s intenzitou a mixem typů po čtvrthodinách (thinning),
+frontu před vstupem (čekání se počítá do doby průjezdu) a výjezd za P8. Druhý pruh, sklon,
+semafor a autobusy se zatím **nemodelují** – běh je vypíše a zapíše do `meta.json`
+(`features_not_modelled`). Proto scénáře S1–S4 dávají ve vrstvě 3 totéž co S0.
+
+Definice kolony pro metriky (`config/default.yaml` → `metrics`): vozidla jedoucí nejvýš
+10 km/h s mezerami nejvýš 15 m. Je to volba modelu, ne měření – upřesnit při kalibraci.
+
+| běh (seed 43, 06:30–08:30) | propustnost | průměrná doba průjezdu | zastavení / voz |
+|---|---|---|---|
+| S0, buňka 7,5 m | 586 voz/h | 188 s | 1,21 |
+| S0, buňka 2,5 m | 586 voz/h | 171 s | 0,01 |
+| S6 70 km/h, buňka 7,5 m | 586 voz/h | 188 s | 1,21 |
+| S6 70 km/h, buňka 2,5 m | 586 voz/h | 177 s | 0,01 |
+
+Zjištění:
+
+* **Bez úzkého hrdla kolona nevzniká** – propustnost se rovná poptávce (~590 voz/h),
+  doba průjezdu odpovídá volné jízdě. Kolony čekáme až od vrstvy 4 (spojení pruhů) a 6 (semafor).
+* **Buňka 7,5 m nerozliší 70 a 90 km/h** – obě se zaokrouhlí na 3 buňky/s (81 km/h). Scénář S6
+  proto musí běžet na buňce 2,5 m (70 → 8 buněk/s = 72 km/h, 90 → 10 = 90 km/h).
+* **Počet zastavení silně závisí na mřížce**: při 7,5 m znamená každé náhodné přibrzdění
+  −27 km/h a vozidla v hustším proudu často zastaví (1,21 zastavení na vozidlo i bez kolony);
+  při 2,5 m je přibrzdění −9 km/h. Pro metriky „zastavení“ a scénář S6 doporučuji jemnou mřížku.
+
+### Oprava jednotek ve vstupních datech
+
+Ve `vstupni_data.json` (a tabulce na str. 8 podkladů) jsou čtvrthodinové hodnoty
+`ctvrthodiny_voz_h` / „ekv. voz/h“ ve skutečnosti **počty vozidel za 15 minut**: součet čtyř
+čtvrthodin dává přesně hodinovou intenzitu (7–8 h: 148,6 + 154,7 + 157,9 + 158,3 = 619,5 voz/h,
+shodně pro všechny hodiny a typy vozidel). Pole „vozidel/15 min“ (39,5) je jejich čtvrtina.
+`scripts/convert_raw.py` proto ukládá `total_vph = 4 × hodnota` (7:30 → 631,6 voz/h) a schéma
+kontroluje, že čtvrthodiny dávají hodinové součty. Hodinové intenzity ani závěr podkladů
+(7–8 h ≈ 620 voz/h) se tím nemění.
