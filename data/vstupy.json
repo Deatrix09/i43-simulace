@@ -1,0 +1,2209 @@
+{
+  "schema_version": 1,
+  "description": "Vstupní data pro SimPy model I/43 Lažany -> Lipůvka, směr Brno. Hodnoty označené 'zmereno' pocházejí z ŘSD/GTFS/OSM/DMR5G; 'odhad' = dopočet s uvedeným předpokladem; 'navrh' = navržená hodnota parametru modelu.",
+  "length_m": 2737.5,
+  "traffic_composition_csd": {
+    "data": {
+      "6-0370_2025": {
+        "SV": 16007,
+        "kategorie": [
+          {
+            "kod": "osobni",
+            "nazev": "Osobní automobily (O)",
+            "voz_24h": 12704,
+            "podil_pct": 79.37
+          },
+          {
+            "kod": "dodavky",
+            "nazev": "Dodávky (DOD)",
+            "voz_24h": 1244,
+            "podil_pct": 7.77
+          },
+          {
+            "kod": "lehka_nakladni",
+            "nazev": "Lehká nákladní (LN)",
+            "voz_24h": 274,
+            "podil_pct": 1.71
+          },
+          {
+            "kod": "tezka_nakladni",
+            "nazev": "Střední + těžká nákladní bez návěsu (SN+SNP+TN+TNP)",
+            "voz_24h": 561,
+            "podil_pct": 3.5
+          },
+          {
+            "kod": "navesove_soupravy",
+            "nazev": "Návěsové soupravy (NSN)",
+            "voz_24h": 1015,
+            "podil_pct": 6.34
+          },
+          {
+            "kod": "autobusy",
+            "nazev": "Autobusy (A)",
+            "voz_24h": 85,
+            "podil_pct": 0.53
+          },
+          {
+            "kod": "motocykly",
+            "nazev": "Motocykly (M)",
+            "voz_24h": 122,
+            "podil_pct": 0.76
+          },
+          {
+            "kod": "zvlastni",
+            "nazev": "Zvláštní – traktory, stroje (Z)",
+            "voz_24h": 2,
+            "podil_pct": 0.01
+          }
+        ],
+        "detail": {
+          "SN": 297,
+          "SNP": 88,
+          "TN": 98,
+          "TNP": 78
+        },
+        "TV_ŘSD": 1937,
+        "beta_letni_PD": 1.01,
+        "alfa_letni_nedele": 1.18,
+        "cyklisti": 6
+      },
+      "6-0358_2025": {
+        "SV": 24265,
+        "kategorie": [
+          {
+            "kod": "osobni",
+            "nazev": "Osobní automobily (O)",
+            "voz_24h": 20455,
+            "podil_pct": 84.3
+          },
+          {
+            "kod": "dodavky",
+            "nazev": "Dodávky (DOD)",
+            "voz_24h": 1449,
+            "podil_pct": 5.97
+          },
+          {
+            "kod": "lehka_nakladni",
+            "nazev": "Lehká nákladní (LN)",
+            "voz_24h": 272,
+            "podil_pct": 1.12
+          },
+          {
+            "kod": "tezka_nakladni",
+            "nazev": "Střední + těžká nákladní bez návěsu (SN+SNP+TN+TNP)",
+            "voz_24h": 800,
+            "podil_pct": 3.3
+          },
+          {
+            "kod": "navesove_soupravy",
+            "nazev": "Návěsové soupravy (NSN)",
+            "voz_24h": 904,
+            "podil_pct": 3.73
+          },
+          {
+            "kod": "autobusy",
+            "nazev": "Autobusy (A)",
+            "voz_24h": 146,
+            "podil_pct": 0.6
+          },
+          {
+            "kod": "motocykly",
+            "nazev": "Motocykly (M)",
+            "voz_24h": 237,
+            "podil_pct": 0.98
+          },
+          {
+            "kod": "zvlastni",
+            "nazev": "Zvláštní – traktory, stroje (Z)",
+            "voz_24h": 2,
+            "podil_pct": 0.01
+          }
+        ],
+        "detail": {
+          "SN": 327,
+          "SNP": 116,
+          "TN": 250,
+          "TNP": 107
+        },
+        "TV_ŘSD": 2124,
+        "beta_letni_PD": 1.15,
+        "alfa_letni_nedele": 1.03,
+        "cyklisti": 20
+      },
+      "6-0370_2020": {
+        "SV": 15042,
+        "kategorie": [
+          {
+            "kod": "osobni_vc_dodavek?",
+            "nazev": "O – osobní (zřejmě vč. dodávek)",
+            "voz_24h": 11934,
+            "podil_pct": 79.34
+          },
+          {
+            "kod": "TV",
+            "nazev": "TV – těžká vozidla celkem",
+            "voz_24h": 3039,
+            "podil_pct": 20.2
+          },
+          {
+            "kod": "M",
+            "nazev": "M – motocykly",
+            "voz_24h": 69,
+            "podil_pct": 0.46
+          }
+        ]
+      },
+      "6-0358_2020": {
+        "SV": 22793,
+        "kategorie": [
+          {
+            "kod": "osobni_vc_dodavek?",
+            "nazev": "O – osobní (zřejmě vč. dodávek)",
+            "voz_24h": 19094,
+            "podil_pct": 83.77
+          },
+          {
+            "kod": "TV",
+            "nazev": "TV – těžká vozidla celkem",
+            "voz_24h": 3558,
+            "podil_pct": 15.61
+          },
+          {
+            "kod": "M",
+            "nazev": "M – motocykly",
+            "voz_24h": 141,
+            "podil_pct": 0.62
+          }
+        ]
+      }
+    },
+    "provenance": {
+      "stav": "zmereno",
+      "overeno": true,
+      "zdroj": "zmereno (ŘSD CSD 2025 a 2020, RPDI oba směry)"
+    }
+  },
+  "demand": {
+    "method": "q(skupina, hodina) = RPDI_skupina(CSD 2025, úsek 6-0370) × k_BPD × p_hod(TP 189, příl. 2.1/2.3/2.5, období podzimní, skupina E) × podíl směru na Brno; k_BPD = průměr Po–Čt z TP 189 příl. 4.6 (I-E, podzimní) = 1.056 (předpoklad TPDI ≈ RPDI); podíl směru: osobní 0,60 (zadání), nákladní 0,50 (odhad). Čtvrthodiny: lineární interpolace hodinových hodnot v polovinách hodin, přeškálováno tak, aby hodinové součty seděly.",
+    "k_bpd": 1.056,
+    "direction_share_to_brno": {
+      "osobni": 0.6,
+      "nakladni": 0.5,
+      "soupravy": 0.5,
+      "motocykly": 0.6
+    },
+    "hourly": [
+      {
+        "start": "04:00",
+        "end": "05:00",
+        "by_type_vph": {
+          "auto": 69.1,
+          "dodavka": 6.7,
+          "lehke_nakladni": 2.6,
+          "nakladni_solo": 3.8,
+          "souprava": 16.5
+        },
+        "total_vph": 98.8
+      },
+      {
+        "start": "05:00",
+        "end": "06:00",
+        "by_type_vph": {
+          "auto": 252.0,
+          "dodavka": 24.4,
+          "lehke_nakladni": 4.9,
+          "nakladni_solo": 7.1,
+          "souprava": 23.8
+        },
+        "total_vph": 312.3
+      },
+      {
+        "start": "06:00",
+        "end": "07:00",
+        "by_type_vph": {
+          "auto": 432.4,
+          "dodavka": 41.9,
+          "lehke_nakladni": 7.8,
+          "nakladni_solo": 11.4,
+          "souprava": 30.9
+        },
+        "total_vph": 524.5
+      },
+      {
+        "start": "07:00",
+        "end": "08:00",
+        "by_type_vph": {
+          "auto": 510.5,
+          "dodavka": 49.5,
+          "lehke_nakladni": 10.1,
+          "nakladni_solo": 14.6,
+          "souprava": 34.9
+        },
+        "total_vph": 619.5
+      },
+      {
+        "start": "08:00",
+        "end": "09:00",
+        "by_type_vph": {
+          "auto": 512.1,
+          "dodavka": 49.7,
+          "lehke_nakladni": 10.9,
+          "nakladni_solo": 15.7,
+          "souprava": 37.8
+        },
+        "total_vph": 626.2
+      },
+      {
+        "start": "09:00",
+        "end": "10:00",
+        "by_type_vph": {
+          "auto": 491.0,
+          "dodavka": 47.6,
+          "lehke_nakladni": 10.8,
+          "nakladni_solo": 15.7,
+          "souprava": 39.7
+        },
+        "total_vph": 604.8
+      }
+    ],
+    "quarter_hourly": [
+      {
+        "start": "05:00",
+        "by_type_vph": {
+          "auto": 45.9,
+          "dodavka": 4.5,
+          "lehke_nakladni": 1.0,
+          "nakladni_solo": 1.5,
+          "souprava": 5.3
+        },
+        "total_vph": 58.1,
+        "vehicles_per_15min": 14.5
+      },
+      {
+        "start": "05:15",
+        "by_type_vph": {
+          "auto": 57.3,
+          "dodavka": 5.6,
+          "lehke_nakladni": 1.1,
+          "nakladni_solo": 1.7,
+          "souprava": 5.7
+        },
+        "total_vph": 71.4,
+        "vehicles_per_15min": 17.9
+      },
+      {
+        "start": "05:30",
+        "by_type_vph": {
+          "auto": 68.7,
+          "dodavka": 6.7,
+          "lehke_nakladni": 1.3,
+          "nakladni_solo": 1.9,
+          "souprava": 6.2
+        },
+        "total_vph": 84.8,
+        "vehicles_per_15min": 21.2
+      },
+      {
+        "start": "05:45",
+        "by_type_vph": {
+          "auto": 80.0,
+          "dodavka": 7.8,
+          "lehke_nakladni": 1.5,
+          "nakladni_solo": 2.1,
+          "souprava": 6.6
+        },
+        "total_vph": 98.0,
+        "vehicles_per_15min": 24.5
+      },
+      {
+        "start": "06:00",
+        "by_type_vph": {
+          "auto": 94.0,
+          "dodavka": 9.1,
+          "lehke_nakladni": 1.7,
+          "nakladni_solo": 2.5,
+          "souprava": 7.1
+        },
+        "total_vph": 114.4,
+        "vehicles_per_15min": 28.6
+      },
+      {
+        "start": "06:15",
+        "by_type_vph": {
+          "auto": 105.6,
+          "dodavka": 10.2,
+          "lehke_nakladni": 1.9,
+          "nakladni_solo": 2.7,
+          "souprava": 7.6
+        },
+        "total_vph": 128.1,
+        "vehicles_per_15min": 32.0
+      },
+      {
+        "start": "06:30",
+        "by_type_vph": {
+          "auto": 113.9,
+          "dodavka": 11.0,
+          "lehke_nakladni": 2.1,
+          "nakladni_solo": 3.0,
+          "souprava": 7.9
+        },
+        "total_vph": 137.9,
+        "vehicles_per_15min": 34.5
+      },
+      {
+        "start": "06:45",
+        "by_type_vph": {
+          "auto": 118.9,
+          "dodavka": 11.5,
+          "lehke_nakladni": 2.2,
+          "nakladni_solo": 3.2,
+          "souprava": 8.2
+        },
+        "total_vph": 144.0,
+        "vehicles_per_15min": 36.0
+      },
+      {
+        "start": "07:00",
+        "by_type_vph": {
+          "auto": 122.6,
+          "dodavka": 11.9,
+          "lehke_nakladni": 2.3,
+          "nakladni_solo": 3.4,
+          "souprava": 8.4
+        },
+        "total_vph": 148.6,
+        "vehicles_per_15min": 37.1
+      },
+      {
+        "start": "07:15",
+        "by_type_vph": {
+          "auto": 127.6,
+          "dodavka": 12.4,
+          "lehke_nakladni": 2.5,
+          "nakladni_solo": 3.6,
+          "souprava": 8.6
+        },
+        "total_vph": 154.7,
+        "vehicles_per_15min": 38.7
+      },
+      {
+        "start": "07:30",
+        "by_type_vph": {
+          "auto": 130.1,
+          "dodavka": 12.6,
+          "lehke_nakladni": 2.6,
+          "nakladni_solo": 3.7,
+          "souprava": 8.8
+        },
+        "total_vph": 157.9,
+        "vehicles_per_15min": 39.5
+      },
+      {
+        "start": "07:45",
+        "by_type_vph": {
+          "auto": 130.2,
+          "dodavka": 12.6,
+          "lehke_nakladni": 2.6,
+          "nakladni_solo": 3.8,
+          "souprava": 9.0
+        },
+        "total_vph": 158.3,
+        "vehicles_per_15min": 39.6
+      },
+      {
+        "start": "08:00",
+        "by_type_vph": {
+          "auto": 128.6,
+          "dodavka": 12.5,
+          "lehke_nakladni": 2.7,
+          "nakladni_solo": 3.9,
+          "souprava": 9.2
+        },
+        "total_vph": 156.8,
+        "vehicles_per_15min": 39.2
+      },
+      {
+        "start": "08:15",
+        "by_type_vph": {
+          "auto": 128.7,
+          "dodavka": 12.5,
+          "lehke_nakladni": 2.7,
+          "nakladni_solo": 3.9,
+          "souprava": 9.4
+        },
+        "total_vph": 157.2,
+        "vehicles_per_15min": 39.3
+      },
+      {
+        "start": "08:30",
+        "by_type_vph": {
+          "auto": 128.1,
+          "dodavka": 12.4,
+          "lehke_nakladni": 2.7,
+          "nakladni_solo": 4.0,
+          "souprava": 9.5
+        },
+        "total_vph": 156.8,
+        "vehicles_per_15min": 39.2
+      },
+      {
+        "start": "08:45",
+        "by_type_vph": {
+          "auto": 126.7,
+          "dodavka": 12.3,
+          "lehke_nakladni": 2.7,
+          "nakladni_solo": 4.0,
+          "souprava": 9.7
+        },
+        "total_vph": 155.4,
+        "vehicles_per_15min": 38.9
+      }
+    ],
+    "checks_vph": {
+      "tp189_i50_both_directions": 1617,
+      "tp189_i50_to_brno_60pct": 970,
+      "dp_londin_2022_to_brno_around_0730": 660,
+      "assignment_original_estimate": 1200
+    },
+    "scenario_factors": {
+      "s0_base": 1.0,
+      "high_demand_i50": 1.57,
+      "s7_range_vph": [600, 1800]
+    },
+    "note": "Pozor: sčítání měří průjezd (tok), ne poptávku; v koloně je skutečná poptávka ve špičce vyšší. Po/Út podle pozorování horší – citlivostně násobit 1,05–1,15.",
+    "provenance": {
+      "stav": "odhad",
+      "overeno": false,
+      "zdroj": "CSD 2025 × TP 189 (podzimní profil, skupina E) × podíl směru",
+      "neoverene_polozky": [
+        "direction_share_to_brno",
+        "quarter_hourly"
+      ],
+      "poznamka": "podíl směru 0,60/0,50 je předpoklad; čtvrthodiny jsou interpolace (pozorovaný vrchol 6:45–7:45 je dřív než profil TP 189); sčítání = průjezd, ne poptávka"
+    }
+  },
+  "vehicle_mix": {
+    "daily_pct": {
+      "auto": 80.56,
+      "dodavka": 7.81,
+      "lehke_nakladni": 1.72,
+      "nakladni_solo": 2.49,
+      "souprava": 7.42
+    },
+    "daily_includes": {
+      "auto": "O + M (CSD)",
+      "dodavka": "DOD",
+      "lehke_nakladni": "LN",
+      "nakladni_solo": "SN + TN + Z",
+      "souprava": "SNP + TNP + NSN"
+    },
+    "morning_7_8_pct": {
+      "auto": 82.4,
+      "dodavka": 7.99,
+      "lehke_nakladni": 1.62,
+      "nakladni_solo": 2.35,
+      "souprava": 5.63
+    },
+    "buses": "deterministicky, viz autobusy",
+    "provenance_daily": {
+      "stav": "zmereno",
+      "overeno": true,
+      "zdroj": "ŘSD CSD 2025, úsek 6-0370, bez autobusů"
+    },
+    "provenance_morning": {
+      "stav": "odhad",
+      "overeno": false,
+      "zdroj": "hodinové profily TP 189 po kategoriích, směr osobní 0,60 / nákladní 0,50"
+    }
+  },
+  "vehicle_types": [
+    {
+      "type": "auto",
+      "includes": "O + M (CSD)",
+      "length_m": 4.5,
+      "length_cells": {
+        "7.5": 1,
+        "2.5": 3
+      },
+      "max_speed_kmh": null,
+      "speed_note": "limit úseku",
+      "p_slowdown": 0.2,
+      "share_daily_pct": 80.56,
+      "provenance": {
+        "stav": "navrh",
+        "overeno": false,
+        "zdroj": "navrh (délky dle směrnice 96/53/ES: sólo max 12 m, návěsová souprava max 16,5 m; buňky = délka + mezera ~3 m); max rychlost: zákon 361/2000 Sb. §18; p: zadání (0,2 auta / 0,3 kamiony) – kalibrovat"
+      }
+    },
+    {
+      "type": "dodavka",
+      "includes": "DOD",
+      "length_m": 5.5,
+      "length_cells": {
+        "7.5": 1,
+        "2.5": 3
+      },
+      "max_speed_kmh": null,
+      "speed_note": "limit úseku",
+      "p_slowdown": 0.2,
+      "share_daily_pct": 7.81,
+      "provenance": {
+        "stav": "navrh",
+        "overeno": false,
+        "zdroj": "navrh (délky dle směrnice 96/53/ES: sólo max 12 m, návěsová souprava max 16,5 m; buňky = délka + mezera ~3 m); max rychlost: zákon 361/2000 Sb. §18; p: zadání (0,2 auta / 0,3 kamiony) – kalibrovat"
+      }
+    },
+    {
+      "type": "lehke_nakladni",
+      "includes": "LN",
+      "length_m": 7.5,
+      "length_cells": {
+        "7.5": 2,
+        "2.5": 4
+      },
+      "max_speed_kmh": 80,
+      "speed_note": "max 80 km/h mimo obec",
+      "p_slowdown": 0.25,
+      "share_daily_pct": 1.72,
+      "provenance": {
+        "stav": "navrh",
+        "overeno": false,
+        "zdroj": "navrh (délky dle směrnice 96/53/ES: sólo max 12 m, návěsová souprava max 16,5 m; buňky = délka + mezera ~3 m); max rychlost: zákon 361/2000 Sb. §18; p: zadání (0,2 auta / 0,3 kamiony) – kalibrovat"
+      }
+    },
+    {
+      "type": "nakladni_solo",
+      "includes": "SN + TN + Z",
+      "length_m": 10.0,
+      "length_cells": {
+        "7.5": 2,
+        "2.5": 5
+      },
+      "max_speed_kmh": 80,
+      "speed_note": "max 80 km/h, ve stoupání viz model",
+      "p_slowdown": 0.3,
+      "share_daily_pct": 2.49,
+      "provenance": {
+        "stav": "navrh",
+        "overeno": false,
+        "zdroj": "navrh (délky dle směrnice 96/53/ES: sólo max 12 m, návěsová souprava max 16,5 m; buňky = délka + mezera ~3 m); max rychlost: zákon 361/2000 Sb. §18; p: zadání (0,2 auta / 0,3 kamiony) – kalibrovat"
+      }
+    },
+    {
+      "type": "souprava",
+      "includes": "SNP + TNP + NSN",
+      "length_m": 16.5,
+      "length_cells": {
+        "7.5": 3,
+        "2.5": 8
+      },
+      "max_speed_kmh": 80,
+      "speed_note": "max 80 km/h, ve stoupání viz model",
+      "p_slowdown": 0.3,
+      "share_daily_pct": 7.42,
+      "provenance": {
+        "stav": "navrh",
+        "overeno": false,
+        "zdroj": "navrh (délky dle směrnice 96/53/ES: sólo max 12 m, návěsová souprava max 16,5 m; buňky = délka + mezera ~3 m); max rychlost: zákon 361/2000 Sb. §18; p: zadání (0,2 auta / 0,3 kamiony) – kalibrovat"
+      }
+    },
+    {
+      "type": "autobus",
+      "includes": "A – deterministicky z GTFS",
+      "length_m": 12.0,
+      "length_cells": {
+        "7.5": 2,
+        "2.5": 6
+      },
+      "max_speed_kmh": 80,
+      "speed_note": "max 80 km/h; stání na zastávkách",
+      "p_slowdown": 0.2,
+      "share_daily_pct": null,
+      "provenance": {
+        "stav": "navrh",
+        "overeno": false,
+        "zdroj": "navrh (délky dle směrnice 96/53/ES: sólo max 12 m, návěsová souprava max 16,5 m; buňky = délka + mezera ~3 m); max rychlost: zákon 361/2000 Sb. §18; p: zadání (0,2 auta / 0,3 kamiony) – kalibrovat"
+      }
+    }
+  ],
+  "heavy_vehicles_on_grade": {
+    "method": "odhad – výpočet fyzikálním modelem (výkon/hmotnost, valivý odpor 0,007, účinnost 0,85, aerodyn. odpor), profil z DMR 5G, vstup do úseku 50 km/h; srovnání: AASHTO Green Book – návrhový kamion 120 kg/kW, kritická délka stoupání = pokles o 15 km/h",
+    "results": {
+      "souprava_40t": {
+        "description": "návěsová souprava plně naložená, 40 t, 330 kW (≈121 kg/kW = AASHTO návrhový kamion 120 kg/kW)",
+        "v_end_lazany_kmh": 50.0,
+        "v_lane_start_kmh": 50.0,
+        "v_merge_kmh": 39.2,
+        "v_lane_end_kmh": 44.0,
+        "v_min_climb_kmh": 38.9,
+        "v_mean_climbing_lane_kmh": 43.1,
+        "vmax_climb_cells": {
+          "7.5": 1,
+          "2.5": 4
+        },
+        "profile_s_m_v_kmh": [
+          [0, 50.0],
+          [50, 50.0],
+          [100, 50.0],
+          [150, 50.0],
+          [200, 50.0],
+          [250, 50.0],
+          [300, 50.0],
+          [350, 50.0],
+          [400, 50.0],
+          [450, 50.0],
+          [500, 50.0],
+          [550, 50.0],
+          [600, 50.0],
+          [650, 50.0],
+          [700, 50.0],
+          [750, 50.0],
+          [800, 50.0],
+          [850, 50.0],
+          [900, 50.0],
+          [950, 50.0],
+          [1000, 50.0],
+          [1050, 50.0],
+          [1100, 50.0],
+          [1150, 50.0],
+          [1200, 50.0],
+          [1250, 50.0],
+          [1300, 49.6],
+          [1350, 48.1],
+          [1400, 46.4],
+          [1450, 44.7],
+          [1500, 43.4],
+          [1550, 42.2],
+          [1600, 41.0],
+          [1650, 40.0],
+          [1700, 39.2],
+          [1750, 39.2],
+          [1800, 39.2],
+          [1850, 39.6],
+          [1900, 41.5],
+          [1950, 45.1],
+          [2000, 49.5],
+          [2050, 50.0],
+          [2100, 50.0],
+          [2150, 50.0],
+          [2200, 50.0],
+          [2250, 50.0],
+          [2300, 50.0],
+          [2350, 50.0],
+          [2400, 50.0],
+          [2450, 50.0],
+          [2500, 50.0],
+          [2550, 50.0],
+          [2600, 50.0],
+          [2650, 50.0],
+          [2700, 50.0]
+        ]
+      },
+      "souprava_25t": {
+        "description": "návěsová souprava částečně naložená, 25 t, 330 kW",
+        "v_end_lazany_kmh": 50.0,
+        "v_lane_start_kmh": 51.6,
+        "v_merge_kmh": 57.1,
+        "v_lane_end_kmh": 61.7,
+        "v_min_climb_kmh": 51.6,
+        "v_mean_climbing_lane_kmh": 56.8,
+        "vmax_climb_cells": {
+          "7.5": 1,
+          "2.5": 5
+        },
+        "profile_s_m_v_kmh": [
+          [0, 50.0],
+          [50, 50.0],
+          [100, 50.0],
+          [150, 50.0],
+          [200, 50.0],
+          [250, 50.0],
+          [300, 50.0],
+          [350, 50.0],
+          [400, 50.0],
+          [450, 50.0],
+          [500, 50.0],
+          [550, 50.0],
+          [600, 50.0],
+          [650, 50.0],
+          [700, 50.0],
+          [750, 50.0],
+          [800, 50.0],
+          [850, 50.0],
+          [900, 50.0],
+          [950, 50.0],
+          [1000, 50.0],
+          [1050, 50.0],
+          [1100, 50.0],
+          [1150, 50.0],
+          [1200, 50.0],
+          [1250, 51.8],
+          [1300, 54.1],
+          [1350, 55.1],
+          [1400, 55.5],
+          [1450, 55.8],
+          [1500, 56.2],
+          [1550, 56.3],
+          [1600, 56.4],
+          [1650, 56.4],
+          [1700, 56.4],
+          [1750, 56.8],
+          [1800, 57.3],
+          [1850, 57.9],
+          [1900, 59.6],
+          [1950, 62.6],
+          [2000, 50.0],
+          [2050, 50.0],
+          [2100, 50.0],
+          [2150, 50.0],
+          [2200, 50.0],
+          [2250, 50.0],
+          [2300, 50.0],
+          [2350, 50.0],
+          [2400, 50.0],
+          [2450, 50.0],
+          [2500, 50.0],
+          [2550, 50.0],
+          [2600, 50.0],
+          [2650, 50.0],
+          [2700, 50.0]
+        ]
+      },
+      "nakladni_solo_18t": {
+        "description": "sólo nákladní 18 t, 240 kW",
+        "v_end_lazany_kmh": 50.0,
+        "v_lane_start_kmh": 51.6,
+        "v_merge_kmh": 57.2,
+        "v_lane_end_kmh": 61.8,
+        "v_min_climb_kmh": 51.6,
+        "v_mean_climbing_lane_kmh": 56.9,
+        "vmax_climb_cells": {
+          "7.5": 1,
+          "2.5": 5
+        },
+        "profile_s_m_v_kmh": [
+          [0, 50.0],
+          [50, 50.0],
+          [100, 50.0],
+          [150, 50.0],
+          [200, 50.0],
+          [250, 50.0],
+          [300, 50.0],
+          [350, 50.0],
+          [400, 50.0],
+          [450, 50.0],
+          [500, 50.0],
+          [550, 50.0],
+          [600, 50.0],
+          [650, 50.0],
+          [700, 50.0],
+          [750, 50.0],
+          [800, 50.0],
+          [850, 50.0],
+          [900, 50.0],
+          [950, 50.0],
+          [1000, 50.0],
+          [1050, 50.0],
+          [1100, 50.0],
+          [1150, 50.0],
+          [1200, 50.0],
+          [1250, 51.8],
+          [1300, 54.2],
+          [1350, 55.1],
+          [1400, 55.6],
+          [1450, 55.9],
+          [1500, 56.2],
+          [1550, 56.4],
+          [1600, 56.5],
+          [1650, 56.5],
+          [1700, 56.5],
+          [1750, 56.9],
+          [1800, 57.4],
+          [1850, 58.0],
+          [1900, 59.7],
+          [1950, 62.7],
+          [2000, 50.0],
+          [2050, 50.0],
+          [2100, 50.0],
+          [2150, 50.0],
+          [2200, 50.0],
+          [2250, 50.0],
+          [2300, 50.0],
+          [2350, 50.0],
+          [2400, 50.0],
+          [2450, 50.0],
+          [2500, 50.0],
+          [2550, 50.0],
+          [2600, 50.0],
+          [2650, 50.0],
+          [2700, 50.0]
+        ]
+      },
+      "autobus_15t": {
+        "description": "meziměstský autobus 12 m obsazený, 15 t, 220 kW",
+        "v_end_lazany_kmh": 50.0,
+        "v_lane_start_kmh": 52.0,
+        "v_merge_kmh": 60.4,
+        "v_lane_end_kmh": 65.0,
+        "v_min_climb_kmh": 52.0,
+        "v_mean_climbing_lane_kmh": 59.3,
+        "vmax_climb_cells": {
+          "7.5": 1,
+          "2.5": 5
+        },
+        "profile_s_m_v_kmh": [
+          [0, 50.0],
+          [50, 50.0],
+          [100, 50.0],
+          [150, 50.0],
+          [200, 50.0],
+          [250, 50.0],
+          [300, 50.0],
+          [350, 50.0],
+          [400, 50.0],
+          [450, 50.0],
+          [500, 50.0],
+          [550, 50.0],
+          [600, 50.0],
+          [650, 50.0],
+          [700, 50.0],
+          [750, 50.0],
+          [800, 50.0],
+          [850, 50.0],
+          [900, 50.0],
+          [950, 50.0],
+          [1000, 50.0],
+          [1050, 50.0],
+          [1100, 50.0],
+          [1150, 50.0],
+          [1200, 50.0],
+          [1250, 52.2],
+          [1300, 55.2],
+          [1350, 56.5],
+          [1400, 57.3],
+          [1450, 58.0],
+          [1500, 58.6],
+          [1550, 59.0],
+          [1600, 59.2],
+          [1650, 59.4],
+          [1700, 59.5],
+          [1750, 60.0],
+          [1800, 60.6],
+          [1850, 61.3],
+          [1900, 63.0],
+          [1950, 65.9],
+          [2000, 50.0],
+          [2050, 50.0],
+          [2100, 50.0],
+          [2150, 50.0],
+          [2200, 50.0],
+          [2250, 50.0],
+          [2300, 50.0],
+          [2350, 50.0],
+          [2400, 50.0],
+          [2450, 50.0],
+          [2500, 50.0],
+          [2550, 50.0],
+          [2600, 50.0],
+          [2650, 50.0],
+          [2700, 50.0]
+        ]
+      },
+      "dodavka_3t": {
+        "description": "dodávka 3 t, 120 kW",
+        "v_end_lazany_kmh": 50.0,
+        "v_lane_start_kmh": 53.7,
+        "v_merge_kmh": 90.0,
+        "v_lane_end_kmh": 90.0,
+        "v_min_climb_kmh": 53.7,
+        "v_mean_climbing_lane_kmh": 82.1,
+        "vmax_climb_cells": {
+          "7.5": 1,
+          "2.5": 5
+        },
+        "profile_s_m_v_kmh": [
+          [0, 50.0],
+          [50, 50.0],
+          [100, 50.0],
+          [150, 50.0],
+          [200, 50.0],
+          [250, 50.0],
+          [300, 50.0],
+          [350, 50.0],
+          [400, 50.0],
+          [450, 50.0],
+          [500, 50.0],
+          [550, 50.0],
+          [600, 50.0],
+          [650, 50.0],
+          [700, 50.0],
+          [750, 50.0],
+          [800, 50.0],
+          [850, 50.0],
+          [900, 50.0],
+          [950, 50.0],
+          [1000, 50.0],
+          [1050, 50.0],
+          [1100, 50.0],
+          [1150, 50.0],
+          [1200, 50.0],
+          [1250, 54.0],
+          [1300, 60.8],
+          [1350, 66.9],
+          [1400, 72.5],
+          [1450, 77.6],
+          [1500, 82.1],
+          [1550, 85.6],
+          [1600, 88.4],
+          [1650, 90.0],
+          [1700, 90.0],
+          [1750, 90.0],
+          [1800, 90.0],
+          [1850, 90.0],
+          [1900, 90.0],
+          [1950, 90.0],
+          [2000, 50.0],
+          [2050, 50.0],
+          [2100, 50.0],
+          [2150, 50.0],
+          [2200, 50.0],
+          [2250, 50.0],
+          [2300, 50.0],
+          [2350, 50.0],
+          [2400, 50.0],
+          [2450, 50.0],
+          [2500, 50.0],
+          [2550, 50.0],
+          [2600, 50.0],
+          [2650, 50.0],
+          [2700, 50.0]
+        ]
+      }
+    },
+    "aashto_120kg_kw": {
+      "source": "INDOT Design Manual Ch. 44 (metric, 2009), Figure 44-2B = AASHTO Green Book 'Speed-Distance Curves for a Typical Heavy Truck of 120 kg/kW for Deceleration on Upgrades' (data/lit/indot_ch44.pdf, s. 34)",
+      "steady_speed_kmh_by_grade_pct": {
+        "3": 62,
+        "4": 51,
+        "5": 43,
+        "6": 37,
+        "7": 33,
+        "8": 29,
+        "9": 26
+      },
+      "accuracy": "odečteno z grafu ±2 km/h; ustálené rychlosti dosažené po cca 1–2 km stoupání při startu ze 110 km/h",
+      "critical_length_criterion": "pokles rychlosti o 15 km/h (hlavní tahy), 25 km/h (ostatní) – INDOT 44-1.04 dle AASHTO"
+    },
+    "model_recommendation": {
+      "loaded_semitrailer_kmh": [37, 45],
+      "other_heavy_kmh": [50, 60],
+      "loaded_semitrailer_share": 0.5,
+      "note": "návrh: rychlost soupravy ve stoupacím pruhu (s 1247,7–1939,5) ~ U(37; 45) km/h odpovídá 1,4–1,7 buňky/s při 7,5 m (vmax 1 = 27 km/h, vmax 2 = 54 km/h → doporučeno 2 s vyšší p brzdění, nebo jemnější buňky) resp. vmax 4–5 buněk/s při 2,5 m (36–45 km/h)",
+      "provenance": {
+        "stav": "navrh",
+        "overeno": false,
+        "zdroj": "výpočet + AASHTO",
+        "poznamka": "čistý předpoklad – neověřeno"
+      }
+    },
+    "provenance": {
+      "stav": "odhad",
+      "overeno": false,
+      "zdroj": "výpočet výkonovým modelem, profil DMR 5G",
+      "poznamka": "česká měření v lokalitě nejsou"
+    }
+  },
+  "buses": {
+    "lines": {
+      "301": "Brno, Královo Pole – Lipůvka – Černá Hora – Lysice – Kunštát – Olešnice – Bystré",
+      "313": "Lysice – Býkovice – Brťov-Jeneč – Žernovník – Újezd u Č. H. – Lažany – Lipůvka – Kuřim",
+      "152": "Blansko – Svinošice – Lipůvka – Kuřim (do úseku vjíždí až v Lipůvce, s≈2431)"
+    },
+    "stops": [
+      {
+        "name": "Lažany, rozcestí Újezd",
+        "stop_id": "U12240Z2",
+        "s_m": 119.8,
+        "lat": 49.359442,
+        "lon": 16.554392,
+        "stop_type_note": "na znamení; ortofoto: u silnice bez zálivu/vodorovného značení pro směr Brno – NEOVĚŘENO",
+        "provenance": {
+          "stav": "odhad",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK + ortofoto ČÚZK",
+          "neoverene_polozky": [
+            "stop_type"
+          ]
+        }
+      },
+      {
+        "name": "Lažany",
+        "stop_id": "U12239Z2",
+        "s_m": 894.4,
+        "lat": 49.353032,
+        "lon": 16.55062,
+        "stop_type_note": "ortofoto ČÚZK: zastávka na okraji vozovky se značkou V 11a 'BUS' (bez zálivu) – odhad",
+        "provenance": {
+          "stav": "odhad",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK + ortofoto ČÚZK",
+          "neoverene_polozky": [
+            "stop_type"
+          ]
+        }
+      },
+      {
+        "name": "Lipůvka",
+        "stop_id": "U12004Z2 / Z12",
+        "s_m": 2530.0,
+        "lat": 49.338367,
+        "lon": 16.552513,
+        "stop_type_note": "ortofoto ČÚZK: na okraji vozovky se značkou V 11a 'BUS' za křižovatkou s II/379 (bez zálivu) – odhad; opačný směr (od Brna) je v zálivu (DP Londin 2022)",
+        "provenance": {
+          "stav": "odhad",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK + ortofoto ČÚZK",
+          "neoverene_polozky": [
+            "stop_type"
+          ]
+        }
+      }
+    ],
+    "counts_per_15min_lipuvka": [
+      {
+        "start": "05:00",
+        "by_line": {
+          "301": 0,
+          "313": 0,
+          "152": 0
+        }
+      },
+      {
+        "start": "05:15",
+        "by_line": {
+          "301": 1,
+          "313": 1,
+          "152": 0
+        }
+      },
+      {
+        "start": "05:30",
+        "by_line": {
+          "301": 2,
+          "313": 0,
+          "152": 2
+        }
+      },
+      {
+        "start": "05:45",
+        "by_line": {
+          "301": 1,
+          "313": 0,
+          "152": 0
+        }
+      },
+      {
+        "start": "06:00",
+        "by_line": {
+          "301": 2,
+          "313": 0,
+          "152": 0
+        }
+      },
+      {
+        "start": "06:15",
+        "by_line": {
+          "301": 1,
+          "313": 1,
+          "152": 0
+        }
+      },
+      {
+        "start": "06:30",
+        "by_line": {
+          "301": 2,
+          "313": 0,
+          "152": 1
+        }
+      },
+      {
+        "start": "06:45",
+        "by_line": {
+          "301": 2,
+          "313": 0,
+          "152": 0
+        }
+      },
+      {
+        "start": "07:00",
+        "by_line": {
+          "301": 1,
+          "313": 0,
+          "152": 0
+        }
+      },
+      {
+        "start": "07:15",
+        "by_line": {
+          "301": 1,
+          "313": 1,
+          "152": 0
+        }
+      },
+      {
+        "start": "07:30",
+        "by_line": {
+          "301": 1,
+          "313": 0,
+          "152": 1
+        }
+      },
+      {
+        "start": "07:45",
+        "by_line": {
+          "301": 1,
+          "313": 0,
+          "152": 0
+        }
+      },
+      {
+        "start": "08:00",
+        "by_line": {
+          "301": 1,
+          "313": 0,
+          "152": 0
+        }
+      },
+      {
+        "start": "08:15",
+        "by_line": {
+          "301": 1,
+          "313": 0,
+          "152": 0
+        }
+      },
+      {
+        "start": "08:30",
+        "by_line": {
+          "301": 0,
+          "313": 0,
+          "152": 0
+        }
+      },
+      {
+        "start": "08:45",
+        "by_line": {
+          "301": 0,
+          "313": 0,
+          "152": 0
+        }
+      }
+    ],
+    "arrivals": [
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "04:40:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "4:41:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "4:42:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "4:45:00"
+          }
+        ],
+        "trip_id": "3780",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "152",
+        "destination": "Kuřim, železniční stanice",
+        "route_kind": "pripojeni_II379_nebo_jine",
+        "entry_s_m": 2431.0,
+        "entry_description": "z místní komunikace od Lipůvka, ZŠ (s≈2431)",
+        "entry_time": "04:44:53",
+        "stops": [
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "4:45:00"
+          }
+        ],
+        "trip_id": "1749",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time",
+            "entry_s_m"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "05:10:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "5:11:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "5:12:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "5:15:00"
+          }
+        ],
+        "trip_id": "3788",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "313",
+        "destination": "Kuřim, železniční stanice",
+        "route_kind": "cely_usek",
+        "entry_s_m": 158.2,
+        "entry_description": "z III/37717 od Újezdu u Č. H. (s=158)",
+        "entry_time": "05:11:07",
+        "stops": [
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "5:12:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "5:15:00"
+          }
+        ],
+        "trip_id": "4155",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time",
+            "entry_s_m"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Kuřim, TOS",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "05:30:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "5:31:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "5:32:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "5:35:00"
+          }
+        ],
+        "trip_id": "3818",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "152",
+        "destination": "Kuřim, železniční stanice",
+        "route_kind": "pripojeni_II379_nebo_jine",
+        "entry_s_m": 2431.0,
+        "entry_description": "z místní komunikace od Lipůvka, ZŠ (s≈2431)",
+        "entry_time": "05:32:53",
+        "stops": [
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "5:33:00"
+          }
+        ],
+        "trip_id": "1721",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time",
+            "entry_s_m"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "05:33:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "5:34:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "5:35:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "5:38:00"
+          }
+        ],
+        "trip_id": "3770",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "152",
+        "destination": "Kuřim, železniční stanice",
+        "route_kind": "pripojeni_II379_nebo_jine",
+        "entry_s_m": 2431.0,
+        "entry_description": "z místní komunikace od Lipůvka, ZŠ (s≈2431)",
+        "entry_time": "05:37:53",
+        "stops": [
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "5:38:00"
+          }
+        ],
+        "trip_id": "2715",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time",
+            "entry_s_m"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "05:53:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "5:54:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "5:55:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "5:58:00"
+          }
+        ],
+        "trip_id": "3484",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "06:03:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "6:04:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "6:05:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "6:08:00"
+          }
+        ],
+        "trip_id": "3794",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "06:03:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "6:04:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "6:05:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "6:08:00"
+          }
+        ],
+        "trip_id": "3802",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "313",
+        "destination": "Kuřim, železniční stanice",
+        "route_kind": "cely_usek",
+        "entry_s_m": 158.2,
+        "entry_description": "z III/37717 od Újezdu u Č. H. (s=158)",
+        "entry_time": "06:14:07",
+        "stops": [
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "6:15:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "6:18:00"
+          }
+        ],
+        "trip_id": "4145",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time",
+            "entry_s_m"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "06:23:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "6:24:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "6:25:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "6:28:00"
+          }
+        ],
+        "trip_id": "3750",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "06:33:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "6:34:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "6:35:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "6:38:00"
+          }
+        ],
+        "trip_id": "3809",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "152",
+        "destination": "Kuřim, železniční stanice",
+        "route_kind": "pripojeni_II379_nebo_jine",
+        "entry_s_m": 2431.0,
+        "entry_description": "z místní komunikace od Lipůvka, ZŠ (s≈2431)",
+        "entry_time": "06:37:53",
+        "stops": [
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "6:38:00"
+          }
+        ],
+        "trip_id": "1751",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time",
+            "entry_s_m"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "06:38:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "6:39:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "6:40:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "6:43:00"
+          }
+        ],
+        "trip_id": "16185",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "06:43:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "6:44:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "6:45:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "6:48:00"
+          }
+        ],
+        "trip_id": "3782",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "06:53:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "6:54:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "6:55:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "6:58:00"
+          }
+        ],
+        "trip_id": "3306",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "07:03:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "7:04:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "7:05:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "7:08:00"
+          }
+        ],
+        "trip_id": "3742",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "07:13:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "7:14:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "7:15:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "7:18:00"
+          }
+        ],
+        "trip_id": "3772",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "07:18:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "7:19:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "7:20:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "7:38:00"
+          }
+        ],
+        "trip_id": "3796",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "313",
+        "destination": "Kuřim, železniční stanice",
+        "route_kind": "cely_usek",
+        "entry_s_m": 158.2,
+        "entry_description": "z III/37717 od Újezdu u Č. H. (s=158)",
+        "entry_time": "07:24:07",
+        "stops": [
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "7:25:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "7:28:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "7:34:00"
+          }
+        ],
+        "trip_id": "4157",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time",
+            "entry_s_m"
+          ]
+        }
+      },
+      {
+        "line": "152",
+        "destination": "Kuřim, železniční stanice",
+        "route_kind": "pripojeni_II379_nebo_jine",
+        "entry_s_m": 2431.0,
+        "entry_description": "z místní komunikace od Lipůvka, ZŠ (s≈2431)",
+        "entry_time": "07:37:53",
+        "stops": [
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "7:38:00"
+          }
+        ],
+        "trip_id": "2866",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time",
+            "entry_s_m"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "07:43:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "7:44:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "7:45:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "7:48:00"
+          }
+        ],
+        "trip_id": "3820",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "08:03:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "8:04:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "8:05:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "8:08:00"
+          }
+        ],
+        "trip_id": "3725",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      },
+      {
+        "line": "301",
+        "destination": "Královo Pole, nádraží",
+        "route_kind": "cely_usek",
+        "entry_s_m": 0.0,
+        "entry_description": "Milonice -> vjezd do Lažan (s=0)",
+        "entry_time": "08:13:51",
+        "stops": [
+          {
+            "s_m": 119.8,
+            "name": "Lažany, rozcestí Újezd",
+            "departure": "8:14:00"
+          },
+          {
+            "s_m": 894.4,
+            "name": "Lažany",
+            "departure": "8:15:00"
+          },
+          {
+            "s_m": 2530.0,
+            "name": "Lipůvka",
+            "departure": "8:18:00"
+          }
+        ],
+        "trip_id": "3790",
+        "provenance": {
+          "stav": "zmereno",
+          "overeno": false,
+          "zdroj": "GTFS IDS JMK; čas vstupu = odjezd − jízda 50 km/h (odhad)",
+          "neoverene_polozky": [
+            "entry_time"
+          ]
+        }
+      }
+    ],
+    "dwell_time_s": {
+      "min": 15,
+      "max": 40,
+      "provenance": {
+        "stav": "navrh",
+        "overeno": false,
+        "zdroj": "data/raw/podklady_I43.pdf §5",
+        "poznamka": "navrh – změřit"
+      }
+    },
+    "note": "V GTFS jsou jen linky IDS JMK; dálkové/komerční autobusy projíždějící bez zastavení nejsou zahrnuty (CSD 2025: A = 85 autobusů/24 h oba směry).",
+    "provenance": {
+      "stav": "zmereno",
+      "overeno": true,
+      "zdroj": "zmereno (GTFS IDS JMK / KORDIS, kordis-jmk.cz/gtfs/gtfs.zip, staženo 13. 11. 2026, den Po 16. 11. 2026)"
+    }
+  },
+  "sources": [
+    "ŘSD CSD 2025: geoportal.rsd.cz/arcgis/rest/services/ScitaniDopravy/MapServer/3",
+    "ŘSD CSD 2020: scitani.rsd.cz/CSD_2020",
+    "TP 189 Stanovení intenzit dopravy na pozemních komunikacích, II. vydání (MD 2012), přílohy 2.1–2.6, 4.6, tab. 6",
+    "GTFS IDS JMK: kordis-jmk.cz/gtfs/gtfs.zip (CC BY 4.0)",
+    "F. Londin: Dopravní průzkumy a návrh opatření – Lipůvka, DP VUT FAST 2022 (dspace.vut.cz 11012/203649)",
+    "AASHTO Green Book (návrhový kamion 120 kg/kW, kritická délka stoupání 15 km/h)",
+    "Směrnice Rady 96/53/ES (max. rozměry vozidel)",
+    "Zákon 361/2000 Sb. §18 (80 km/h pro nákladní > 3,5 t a autobusy mimo obec)"
+  ],
+  "traffic_counts": {
+    "modelled_section": "6-0370 (zaús. II/379 od Tišnova – x s 377), stanoviště 'Lažany k.z.'",
+    "csd_2025": {
+      "6-0358": {
+        "SV": 24265,
+        "O": 20455,
+        "DOD": 1449,
+        "LN": 272,
+        "SN": 327,
+        "SNP": 116,
+        "TN": 250,
+        "TNP": 107,
+        "NSN": 904,
+        "A": 146,
+        "M": 237,
+        "Z": 2,
+        "TV": 2124,
+        "TNV": 3376,
+        "ALFA": 1.02999997,
+        "BETA": 1.14999998,
+        "POMER_SM1": 60,
+        "POMER_SM2": 40,
+        "CYKLISTE": 20,
+        "ZU": "hr.okr.Brno-venkov a Blansko",
+        "KU": "vyús.379",
+        "STANOVISTE": " ",
+        "DELKA_SU": 1007
+      },
+      "6-0360": {
+        "SV": 18290,
+        "O": 14490,
+        "DOD": 1390,
+        "LN": 483,
+        "SN": 290,
+        "SNP": 98,
+        "TN": 197,
+        "TNP": 110,
+        "NSN": 893,
+        "A": 138,
+        "M": 194,
+        "Z": 7,
+        "TV": 2216,
+        "TNV": 3243,
+        "ALFA": 0.98000002,
+        "BETA": 1.00999999,
+        "POMER_SM1": 66,
+        "POMER_SM2": 34,
+        "CYKLISTE": 20,
+        "ZU": "vyús.379",
+        "KU": "zaús.379 od Tišnova",
+        "STANOVISTE": "zastávka AD - Lipůvka - u restaurace Formanka",
+        "DELKA_SU": 315
+      },
+      "6-0370": {
+        "SV": 16007,
+        "O": 12704,
+        "DOD": 1244,
+        "LN": 274,
+        "SN": 297,
+        "SNP": 88,
+        "TN": 98,
+        "TNP": 78,
+        "NSN": 1015,
+        "A": 85,
+        "M": 122,
+        "Z": 2,
+        "TV": 1937,
+        "TNV": 3260,
+        "ALFA": 1.17999995,
+        "BETA": 1.00999999,
+        "POMER_SM1": 63,
+        "POMER_SM2": 37,
+        "CYKLISTE": 6,
+        "ZU": "zaús.379 od Tišnova",
+        "KU": "x s 377",
+        "STANOVISTE": "Lažany k.z.",
+        "DELKA_SU": 9864
+      },
+      "6-0400": {
+        "SV": 19129,
+        "O": 15219,
+        "DOD": 1613,
+        "LN": 334,
+        "SN": 338,
+        "SNP": 85,
+        "TN": 204,
+        "TNP": 98,
+        "NSN": 900,
+        "A": 118,
+        "M": 209,
+        "Z": 11,
+        "TV": 2088,
+        "TNV": 3248,
+        "ALFA": 1.13999999,
+        "BETA": 0.99000001,
+        "POMER_SM1": 65,
+        "POMER_SM2": 35,
+        "CYKLISTE": 10,
+        "ZU": "x s 377",
+        "KU": "zaús.376 od Lysic",
+        "STANOVISTE": "u areálu (stavebniny) u zaús. sil. 376 do Lysice",
+        "DELKA_SU": 1537
+      }
+    },
+    "csd_2020": {
+      "6-0358": {
+        "SV": 22793,
+        "O": 19094,
+        "TV": 3558,
+        "M": 141,
+        "ZU": "hr.okr.Brno-venkov a Blansko",
+        "KU": "vyús.379"
+      },
+      "6-0360": {
+        "SV": 18429,
+        "O": 15206,
+        "TV": 3125,
+        "M": 98,
+        "ZU": "vyús.379",
+        "KU": "zaús.379 od Tišnova"
+      },
+      "6-0370": {
+        "SV": 15042,
+        "O": 11934,
+        "TV": 3039,
+        "M": 69,
+        "ZU": "zaús.379 od Tišnova",
+        "KU": "x s 377"
+      },
+      "6-0400": {
+        "SV": 16713,
+        "O": 13464,
+        "TV": 3123,
+        "M": 126,
+        "ZU": "x s 377",
+        "KU": "zaús.376 od Lysic"
+      }
+    },
+    "provenance": {
+      "stav": "zmereno",
+      "overeno": true,
+      "zdroj": "ŘSD CSD 2025 (geoportal.rsd.cz …/ScitaniDopravy/MapServer/3), CSD 2020",
+      "poznamka": "RPDI oba směry. TV 2020 × 2025 nesrovnatelné (CSD 2025 vede DOD samostatně) – NEOVĚŘENO. POMER_SM = nedělní odpolední špička, ne ranní."
+    }
+  }
+}
