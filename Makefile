@@ -20,10 +20,10 @@ typecheck:
 	uv run mypy
 
 test:
-	uv run pytest
+	uv run python -m pytest
 
 cov:
-	uv run pytest --cov --cov-report=term-missing
+	uv run python -m pytest --cov --cov-report=term-missing
 
 check: lint typecheck test
 
