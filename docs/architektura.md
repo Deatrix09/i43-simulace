@@ -17,7 +17,7 @@ vypracování*). Šipka znamená „závisí na“.
 | Konfigurace | `config`, `config/*.yaml` | výchozí parametry, scénáře S0–S7, sweepy | hotovo |
 | Silnice | `road.segment`, `road.loader` | úseky → mapy po buňkách (limit, pruhy, sklon) | hotovo |
 | Vozidla | `vehicles.types`, `vehicles.fleet` | typy vozidel, stav vozidel jako pole NumPy | hotovo |
-| Automat | `ca.nasch`, `ca.lanes`, `ca.grade` | pravidla NaSch, přejíždění a spojení pruhů, vliv sklonu | `nasch` a `lanes` hotovo, `grade` stub |
+| Automat | `ca.nasch`, `ca.lanes`, `ca.grade` | pravidla NaSch, přejíždění a spojení pruhů, vliv sklonu | hotovo |
 | Ověření automatu | `ring` | krok 2: okruh, fundamentální a časoprostorový diagram | hotovo |
 | Události | `events.arrivals`, `events.buses`, `events.signal` | procesy SimPy | příjezdy hotovo; autobusy, semafor stub |
 | Motor | `engine` | propojení SimPy ↔ automat, jeden běh | vrstva 3 hotovo (1 pruh) |
@@ -188,7 +188,7 @@ Pravidla pro 3D přehrávač:
 | 2 Základní automat ✅ | 1 pruh, jedna v_max, uzavřený okruh | `ca.nasch` (`step_ring`), `ring`, `viz.fundamental`, `viz.spacetime` | hotovo, viz oddíl 8 |
 | 3 Otevřená silnice ✅ | Poissonovy příjezdy, výstup, limity po úsecích | `road.*`, `events.arrivals`, `vehicles.*`, `engine`, `metrics`, `export`, `ca.nasch.step_open` | hotovo, viz oddíl 9 |
 | 4 Dva pruhy a spojení ✅ | přejíždění, konec levého pruhu, zip × předčasné | `ca.lanes`, `engine` | hotovo, viz oddíl 10 |
-| 5 Kamiony | délka 2–3 buňky (7,5 m), rychlost ve stoupání | `vehicles.types`, `ca.grade` | volná jízda soupravy ≈ profil `heavy_vehicles_on_grade` |
+| 5 Kamiony ✅ | délka 2–3 buňky (7,5 m), rychlost ve stoupání | `vehicles.types`, `ca.grade` | hotovo, viz oddíl 11 |
 | 6 Semafor | chodci, tlačítko, prodleva, červená, odstup zelených | `events.signal` | při červené nikdo nepřejede buňku P6; dodržený min. odstup |
 | 7 Kalibrace a validace | p a rychlosti kamionů podle naměřených dob průjezdu | `notebooks/`, `experiments` | kolona vzniká ve špičce, ne mimo ni, a na správném místě |
 | 8 Experimenty | S0–S7, 30 běhů, 95% IS | `experiments`, `cli batch` | reprodukovatelnost: stejný seed dá stejný výsledek |
@@ -308,3 +308,62 @@ pojedou pomalé kamiony do kopce (vrstva 5: rychlost souprav 37–45 km/h → ka
 klesne) nebo když ho zpětně zahltí kolona od semaforu (vrstva 6). Rickert et al. upozorňují,
 že asymetrický model mění pruhy asi 10× častěji než skuteční řidiči – p_change se proto
 kalibruje v kroku 7.
+
+## 11. Výsledky kroku 5: kamiony ve stoupání
+
+**Model** (`ca.grade`, `config/default.yaml` → `grade`): každé sólo nákladní vozidlo,
+souprava a autobus si při vjezdu vylosuje jednu udržitelnou rychlost do kopce. Ta platí jako
+horní mez v_max, dokud má vozidlo čelo ve stoupacím pruhu P2–P4 (průměrný sklon 5,54 %).
+
+| parametr | hodnota | zdroj |
+|---|---|---|
+| plně naložená souprava | U(37; 45) km/h | podklady §7: výkonový model 40 t / 330 kW (min. 38,9, průměr ve stoupacím pruhu 43,1 km/h); AASHTO 120 kg/kW: 5–6 % → 43–37 km/h |
+| podíl plně naložených souprav | 0,5 | podklady §7 – čistý předpoklad, NEOVĚŘENO |
+| ostatní těžká (souprava 25 t, sólo 18 t, autobus 15 t) | U(50; 60) km/h | podklady §7: min. 51,6–52, průměr 56,8–59,3 km/h |
+| dodávka, lehké nákladní | bez omezení | výkonový model: dodávka vystoupá na 90 km/h |
+| úsek | P2–P4 (s 1 247,7–1 939,5 m) | `vstupy.json`: „rychlost soupravy ve stoupacím pruhu“ |
+| převod na buňky | náhodné zaokrouhlení v každém kroku | volba modelu (viz níže) |
+
+Fáze zpomalování a zrychlování z vypočtených profilů se nemodelují. NaSch mění rychlost
+po celých buňkách okamžitě a u spojení P3–P4, kde se rozhoduje o koloně, jede souprava podle
+profilu už ustálenou minimální rychlostí (39–40 km/h).
+
+**Diskretizace.** Při buňce 7,5 m je 37–45 km/h jen 1,4–1,7 buňky/s. Zaokrouhlení na celé
+číslo by dalo 27 nebo 54 km/h, takže se mez `f` v každém kroku zaokrouhlí náhodně:
+`⌊f⌋ + 1` s pravděpodobností `f − ⌊f⌋`. Střední mez je pak přesně `f`, což ověřuje test
+osamělé soupravy při p = 0 (40 ± 3 % km/h na obou mřížkách). Varianta
+`vmax_rounding: nearest` (stejné pravidlo jako u limitů) dá při 7,5 m 27 km/h. Náhodné
+přibrzdění NaSch platí i ve stoupání, takže průměrná volná rychlost kamionu je asi `f − p`
+buněk/s. To je o ~8 km/h méně při 7,5 m a o ~2,7 km/h při 2,5 m (p = 0,3). Kalibruje se
+v kroku 7.
+
+**Výsledky** (seed 43, 06:30–08:30; „těžká“ = průměrná rychlost vozidel s mezí ve stoupání
+včetně vzájemného ovlivnění; cíl podle mixu ≈ 50 km/h před přibrzděním):
+
+| běh | buňka | doba průjezdu | max. kolona (čelo) | zastavení / voz | těžká / ostatní ve stoupání |
+|---|---|---|---|---|---|
+| S0 (zip), × 1 | 7,5 m | 192 s (vrstva 4: 188 s) | 52 m (s = 1 928, u P4) | 2,00 | 37 / 73 km/h |
+| S0 (zip), × 1 | 2,5 m | 173 s (vrstva 4: 171 s) | 20 m (vstup) | 0,02 | 45 / 84 km/h |
+| S3 early, × 1 | 7,5 m | 197 s | 98 m (s = 1 868) | 3,15 | 36 / 66 km/h |
+| S3 zip, × 1,57 | 7,5 m | 200 s | 82 m (s = 1 890) | 4,11 | 37 / 69 km/h |
+| S3 early, × 1,57 | 7,5 m | 209 s | 82 m (s = 1 665) | 6,49 | 37 / 59 km/h |
+| S3 zip, × 1,57 | 2,5 m | 180 s | 38 m (s = 1 910) | 0,04 | 43 / 81 km/h |
+| S3 early, × 1,57 | 2,5 m | 183 s | 38 m (s = 1 780) | 0,05 | 44 / 72 km/h |
+| S5 kamiony 5 / 15 / 25 % | 2,5 m | 172 / 176 / 180 s | 20 / 32 / 68 m (u P4 od 15 %) | ≤ 0,04 | 46 / 45 / 44 km/h |
+| S6 limit 70 / 90 km/h | 2,5 m | 179 / 173 s | 20 / 20 m | ≤ 0,02 | 44 / 45 km/h |
+
+**Zjištění:**
+
+* Kolona se teď tvoří u konce stoupacího pruhu (čelo 10–30 m před P4). Auta se tam musí
+  zařadit za pomalé soupravy. Kolona roste s podílem kamionů i s poptávkou. Na kapacitu
+  spojení to ale zatím nestačí: propustnost se rovná poptávce a doba průjezdu vzroste jen
+  o 2–12 s.
+* Zip vychází lépe než předčasné zařazení: kratší doba průjezdu (200 vs 209 s při ×1,57 na
+  7,5 m) a méně zastavení. Předčasné zařazení posouvá kolonu proti směru (čelo u s ≈ 1 665
+  až 1 868 m) a auta jedou za kamiony v pravém pruhu delší úsek (rychlost ostatních ve
+  stoupání 59 vs 69 km/h).
+* **Mřížka 7,5 m je pro kamiony ve stoupání příliš hrubá.** Souprava s mezí 1–2 buňky/s
+  a p = 0,3 často na jeden krok zastaví (v = 0). Vzniká umělé „stop-and-go“: 2–6 zastavení
+  na vozidlo proti 0,02–0,05 při 2,5 m a delší „kolony“. Při 2,5 m je průměrná rychlost
+  těžkých 43–46 km/h, blízko cíli. **Pro vrstvy 5–6 a pro S5/S6 doporučuji buňku 2,5 m.**
+  Výchozí 7,5 m zůstává kvůli zadání.

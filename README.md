@@ -8,10 +8,11 @@ diskrétní simulace událostí (SimPy).
 Lipůvkou), nebo u semaforu pro chodce na výzvu v Lipůvce? Dále se zkoumá vliv kamionů,
 autobusů, zipového zařazování, rychlostního limitu a intenzity dopravy.
 
-> **Stav: krok 4 hotový.** Automat NaSch je ověřený na okruhu (`i43 ring`) a běží na
+> **Stav: krok 5 hotový.** Automat NaSch je ověřený na okruhu (`i43 ring`) a běží na
 > otevřené silnici s příjezdy po čtvrthodinách, limity po úsecích, stoupacím pruhem,
-> přejížděním podle Rickerta et al. (1996) a spojením zip / předčasně (`i43 run`). Sklon,
-> semafor a autobusy (vrstvy 5–6) se zatím nemodelují – běh je vypíše.
+> přejížděním podle Rickerta et al. (1996), spojením zip / předčasně a pomalými kamiony ve
+> stoupání (`i43 run`). Semafor pro chodce a autobusy (vrstva 6) se zatím nemodelují – běh
+> je vypíše. Pro kamiony ve stoupání doporučujeme `--cell-length 2.5`.
 
 ## Úsek
 
