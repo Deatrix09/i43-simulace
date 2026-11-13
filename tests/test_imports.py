@@ -47,7 +47,7 @@ def test_module_imports_and_is_documented(name: str) -> None:
 
 
 def test_stubs_raise_not_implemented() -> None:
-    from i43sim.ca import lanes
+    from i43sim.ca import grade
 
     with pytest.raises(NotImplementedError):
-        lanes.lane_change_step(None, None, None, None)  # type: ignore[arg-type]
+        grade.draw_climb_speed_kmh(None, None, None)  # type: ignore[arg-type]

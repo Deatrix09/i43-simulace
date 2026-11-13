@@ -260,4 +260,4 @@ def test_export_roundtrip(tmp_path: Path) -> None:
     # occupancy and trajectories agree on the number of vehicle heads per tick
     k = 1000
     heads = traj[traj["step"] == k]
-    assert (occ["speed"][k, 0, heads["head_cell"].to_numpy()] >= 0).all()
+    assert (occ["speed"][k, heads["lane"].to_numpy(), heads["head_cell"].to_numpy()] >= 0).all()
