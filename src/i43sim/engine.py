@@ -41,6 +41,7 @@ import simpy
 
 import i43sim
 from i43sim import units
+from i43sim.ca.lanes import LaneChangeParams, MergeParams, MergeStrategy, lane_change_step
 from i43sim.ca.nasch import FREE_GAP, step_open
 from i43sim.config import SimulationConfig
 from i43sim.events.arrivals import Arrival, arrival_process, build_demand
@@ -158,8 +159,6 @@ class SimulationEngine:
         """Enabled config features that the implemented layers do not model yet."""
         cfg = self.config
         out = []
-        if cfg.lanes.two_lanes_enabled:
-            out.append("druhý (stoupací) pruh a spojení pruhů – vrstva 4")
         out.append("vliv sklonu na rychlost kamionů – vrstva 5")
         if cfg.signal.enabled:
             out.append("semafor pro chodce – vrstva 6")
@@ -185,6 +184,25 @@ class SimulationEngine:
                 self.road.points_s_m[cfg.lanes.second_lane_end_point],
             )
         self.maps = self.road.build_cell_maps(lane_range, overrides)
+        self.merge: MergeParams | None = None
+        if lane_range is not None:
+            pts = self.road.points_s_m
+            zone_a, zone_b = cfg.merge.zip_zone_points
+            zip_cells = round(abs(pts[zone_b] - pts[zone_a]) / self.cell_m)
+            early = cfg.merge.early_merge_distance_m
+            self.merge = MergeParams.build(
+                MergeStrategy(cfg.merge.strategy),
+                lane_start_cell=lane_range[0],
+                lane_end_cell=lane_range[1],
+                zip_zone_cells=zip_cells,
+                early_merge_cells=None if early is None else round(early / self.cell_m),
+            )
+            self.lane_params = LaneChangeParams(
+                rule_set=cfg.lanes.rule_set,
+                lookahead_extra_cells=cfg.lanes.lookahead_extra_cells,
+                p_change=cfg.lanes.p_change,
+                trucks_keep_right=cfg.lanes.trucks_keep_right,
+            )
         self.n_cells = self.road.n_cells
         self.types = build_vehicle_types(self.inputs, cfg.vehicles, self.cell_m)
         n_kinds = max(int(k) for k in VehicleKind) + 1
@@ -193,6 +211,11 @@ class SimulationEngine:
             self.vmax_table[int(kind)] = vmax_map_for(
                 vt, self.maps.speed_limit_kmh, self.cell_m, self.dt
             )
+        # l_o,back = v_max of the fastest vehicle type in each cell (Rickert et al. 1996)
+        self.vmax_lookback = self.vmax_table.max(axis=0)
+        self.heavy_by_kind = np.zeros(n_kinds, dtype=bool)
+        for kind, vt in self.types.items():
+            self.heavy_by_kind[int(kind)] = vt.is_heavy
         self.profile, self.mix = build_demand(
             self.inputs, cfg.demand, cfg.vehicles, cfg.window.start_clock
         )
@@ -245,15 +268,33 @@ class SimulationEngine:
         t_s = (k + 1) * self.dt
         self._insert(t_s)
         f = self.fleet
+        if f.size and self.merge is not None:
+            stats = lane_change_step(
+                f, self.vmax_lookback, self.heavy_by_kind[f.kind], self.lane_params, self.merge,
+                self.streams.ca,
+            )  # fmt: skip
+            self.metrics.on_lane_changes(t_s, stats.to_left + stats.to_right, stats.mandatory)
         if f.size:
             heads = np.clip(f.head_cell, 0, self.n_cells - 1)
             vmax = self.vmax_table[f.kind, heads]
-            blocked = np.empty(0, dtype=np.int64)  # signal / lane end: layers 4 and 6
-            x_new, v_new = step_open(
-                f.head_cell, f.speed, f.length_cells, vmax, f.p_slowdown, blocked, self.streams.ca
-            )
+            x_new = f.head_cell.copy()
+            v_new = f.speed.copy()
+            for lane in (0, 1):
+                m = f.lane == lane
+                if not m.any():
+                    continue
+                blocked = np.empty(0, dtype=np.int64)  # signal: layer 6
+                if lane == 1 and self.merge is not None:
+                    blocked = np.array([self.merge.lane_end_cell], dtype=np.int64)
+                x_new[m], v_new[m] = step_open(
+                    f.head_cell[m], f.speed[m], f.length_cells[m], vmax[m], f.p_slowdown[m],
+                    blocked, self.streams.ca,
+                )  # fmt: skip
             f.n_stops = f.n_stops + ((f.speed > 0) & (v_new == 0))
             f.head_cell, f.speed = x_new, v_new
+            order = np.argsort(f.head_cell, kind="stable")
+            if np.any(order != np.arange(f.size)):
+                f = self.fleet = f.select(order)
             exited = f.head_cell >= self.n_cells
             if exited.any():
                 for i in np.flatnonzero(exited):
@@ -274,7 +315,10 @@ class SimulationEngine:
         vt = self.types[arrival.kind]
         length = vt.length_cells
         f = self.fleet
-        rear_first = int(f.head_cell[0] - f.length_cells[0] + 1) if f.size else FREE_GAP
+        right = np.flatnonzero(f.lane == 0)
+        rear_first = (
+            int(f.head_cell[right[0]] - f.length_cells[right[0]] + 1) if right.size else FREE_GAP
+        )
         if rear_first < length:
             return
         head = length - 1

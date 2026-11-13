@@ -37,6 +37,8 @@ class RunMetrics:
         throughput_vph: Vehicles leaving the section per hour [veh/h].
         stops_per_vehicle: Mean number of stops per exited vehicle [-].
         max_entry_queue_veh: Max. vehicles waiting upstream of s = 0 [-].
+        lane_changes_per_vehicle: Lane changes in the measured period per exited vehicle [-].
+        mandatory_merges: Forced merges at the end of the left lane (measured period) [-].
         n_vehicles: Vehicles that left the section during the measured period [-].
         n_arrivals: Vehicles that arrived at the entry during the measured period [-].
     """
@@ -48,6 +50,8 @@ class RunMetrics:
     throughput_vph: float
     stops_per_vehicle: float
     max_entry_queue_veh: int
+    lane_changes_per_vehicle: float
+    mandatory_merges: int
     n_vehicles: int
     n_arrivals: int
 
@@ -118,6 +122,8 @@ class MetricsCollector:
         self._arrivals = 0
         self._max_queue = (0.0, float("nan"))  # (length_m, head_s_m)
         self._max_entry = 0
+        self._lane_changes = 0
+        self._mandatory = 0
         self.series_t_s: list[float] = []
         self.series_on_road: list[int] = []
         self.series_entry_queue: list[int] = []
@@ -154,6 +160,12 @@ class MetricsCollector:
             self._max_queue = best
         self._max_entry = max(self._max_entry, entry_queue)
 
+    def on_lane_changes(self, t_s: float, n_changes: int, n_mandatory: int) -> None:
+        """Observe the lane changes of one tick."""
+        if t_s >= self.warmup_s:
+            self._lane_changes += n_changes
+            self._mandatory += n_mandatory
+
     def on_exit(self, t_s: float, t_arrival_s: float, t_enter_s: float, n_stops: int) -> None:
         """Observe a vehicle leaving the section."""
         if t_s < self.warmup_s:
@@ -174,6 +186,8 @@ class MetricsCollector:
             throughput_vph=n * 3600.0 / measured_duration_s,
             stops_per_vehicle=float(np.mean(self._stops)) if n else nan,
             max_entry_queue_veh=self._max_entry,
+            lane_changes_per_vehicle=self._lane_changes / n if n else nan,
+            mandatory_merges=self._mandatory,
             n_vehicles=n,
             n_arrivals=self._arrivals,
         )

@@ -22,7 +22,9 @@ import typer
 
 from i43sim.config import (
     OUTPUT_DIR,
+    SimulationConfig,
     Variant,
+    deep_merge,
     list_scenarios,
     load_inputs,
     load_road_data,
@@ -75,7 +77,7 @@ def _prepare(scenario: str) -> tuple[RoadData, InputsData, list[Variant]]:
     return road, inputs, variants
 
 
-SPACETIME_MARKERS = ("P1", "P2", "P4", "P5", "P6")
+SPACETIME_MARKERS = ("P1", "P2", "P3", "P4", "P5", "P6")
 
 
 @app.command()
@@ -88,6 +90,12 @@ def run(
         float | None,
         typer.Option("--cell-length", help="Přepíše délku buňky [m]: 7.5 nebo 2.5 (jemná)."),
     ] = None,
+    demand_scale: Annotated[
+        float | None,
+        typer.Option(
+            "--demand-scale", min=0.01, help="Násobek poptávky (vysoká poptávka I50 = 1.57)."
+        ),
+    ] = None,
 ) -> None:
     """Jeden běh scénáře (všech jeho variant) s daným seedem."""
     import time
@@ -98,18 +106,25 @@ def run(
     from i43sim.viz.spacetime import plot_spacetime_from_run
 
     road, inputs, variants = _prepare(scenario)
+    overrides: dict[str, dict[str, float]] = {}
+    suffix = ""
     if cell_length is not None:
+        overrides["grid"] = {"cell_length_m": cell_length}
+        suffix += f"@{cell_length:g}m"
+    if demand_scale is not None:
+        overrides["demand"] = {"scale": demand_scale}
+        suffix += f"@x{demand_scale:g}"
+    if overrides:
         variants = [
             Variant(
                 scenario_id=v.scenario_id,
-                label=f"{v.label}@{cell_length:g}m",
-                config=v.config.model_validate(
-                    {**v.config.model_dump(), "grid": {**v.config.grid.model_dump(),
-                                                       "cell_length_m": cell_length}}
+                label=v.label + suffix,
+                config=SimulationConfig.model_validate(
+                    deep_merge(v.config.model_dump(), overrides)
                 ),
             )
             for v in variants
-        ]  # fmt: skip
+        ]
     warned = False
     for v in variants:
         cfg = v.config
@@ -143,11 +158,17 @@ def run(
             f"  max. kolona:           {m.max_queue_length_m:.0f} m "
             f"(čelo u s = {m.queue_head_s_m:.0f} m)\n"
             f"  zastavení na vozidlo:  {m.stops_per_vehicle:.2f}\n"
+            f"  změny pruhu / vozidlo: {m.lane_changes_per_vehicle:.2f} "
+            f"(z toho povinné zařazení na konci pruhu: {m.mandatory_merges})\n"
             f"  max. fronta před vstupem: {m.max_entry_queue_veh} voz"
         )
         if result.output_dir:
-            fig = plot_spacetime_from_run(Path(result.output_dir), markers=SPACETIME_MARKERS)
-            fig.savefig(Path(result.output_dir) / "spacetime.png")
+            run_path = Path(result.output_dir)
+            fig = plot_spacetime_from_run(run_path, markers=SPACETIME_MARKERS)
+            fig.savefig(run_path / "spacetime.png")
+            if cfg.lanes.two_lanes_enabled:
+                fig = plot_spacetime_from_run(run_path, lane=1, markers=SPACETIME_MARKERS)
+                fig.savefig(run_path / "spacetime_lane1.png")
             typer.echo(f"  výstupy: {result.output_dir}")
 
 

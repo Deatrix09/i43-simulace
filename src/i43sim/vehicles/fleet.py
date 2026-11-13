@@ -162,8 +162,8 @@ class Fleet:
             arr = getattr(self, f.name)
             setattr(self, f.name, np.insert(arr, i, values[f.name]).astype(arr.dtype))
 
-    def select(self, mask: NDArray[np.bool_]) -> Fleet:
-        """Return a fleet with only the vehicles selected by ``mask`` (order kept)."""
+    def select(self, mask: NDArray[np.bool_] | NDArray[np.intp] | NDArray[np.int64]) -> Fleet:
+        """Return a fleet with the vehicles selected by a mask or an index array."""
         return Fleet(**{f.name: getattr(self, f.name)[mask] for f in fields(self)})
 
     def remove(self, mask: NDArray[np.bool_]) -> Fleet:
