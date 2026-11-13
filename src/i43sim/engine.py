@@ -84,6 +84,16 @@ N_LANES = 2
 
 
 @dataclass(frozen=True, slots=True)
+class _BayBus:
+    """A bus dwelling in a bay (temporarily not on the carriageway)."""
+
+    vid: int
+    cell: int
+    t_arrival_s: float
+    climb_cap: float
+
+
+@dataclass(frozen=True, slots=True)
 class RandomStreams:
     """Independent random generators of one run.
 
@@ -254,14 +264,32 @@ class SimulationEngine:
             if any(v is None for v in timing):
                 raise ValueError("signal: nedoplněné parametry (TODO) v config/default.yaml")
             red, delay, gap, rate = (float(v) for v in timing if v is not None)
+            peak_window = None
+            if sc.pedestrian_peak_window is not None:
+                t0 = units.clock_to_s(cfg.window.start_clock)
+                a, b = (units.clock_to_s(c) - t0 for c in sc.pedestrian_peak_window)
+                peak_window = (float(a), float(b))
             self.signal = PedestrianSignal(
                 cell=self.road.cell_of_point(sc.point),
-                params=SignalParams(red, delay, gap, rate),
+                params=SignalParams(
+                    red, delay, gap, rate, sc.pedestrian_peak_rate_per_h, peak_window
+                ),
             )
         self.bus_states: dict[int, BusState] = {}
         self.pending_buses: list[BusTrip] = []
         self.bus_trips: list[BusTrip] = []
         self.events: list[tuple[float, str, float, str]] = []
+        # bus bays: stop cell → capacity / buses inside; buses in a bay leave the fleet
+        stop_s = {s.name: s.s_m for s in self.inputs.buses.stops}
+        unknown = set(cfg.buses.bay_capacity) - set(stop_s)
+        if unknown:
+            raise ValueError(f"buses.bay_capacity: neznámé zastávky {sorted(unknown)}")
+        self.bay_capacity = {
+            self.road.cell_of(stop_s[n]): c for n, c in cfg.buses.bay_capacity.items() if c > 0
+        }
+        self.bay_used = dict.fromkeys(self.bay_capacity, 0)
+        self.in_bay: list[_BayBus] = []
+        self.bus_vid: dict[str, int] = {}  # trip id → vehicle id
         if cfg.buses.enabled:
             if cfg.buses.dwell_time_s is None:
                 raise ValueError("buses: nedoplněná doba stání (TODO) v config/default.yaml")
@@ -375,14 +403,25 @@ class SimulationEngine:
             order = np.argsort(f.head_cell, kind="stable")
             if np.any(order != np.arange(f.size)):
                 f = self.fleet = f.select(order)
+            to_bay = np.zeros(f.size, dtype=bool)
             for i in self._bus_indices(f):
                 st = self.bus_states[int(f.vid[i])]
                 stop = st.next_stop
                 if st.after_move(int(f.head_cell[i]), int(f.speed[i]), t_s, self.dt,
                                  self._draw_dwell):  # fmt: skip
-                    self.events.append(
-                        (t_s, "bus_stop_start", st.trip.stop_s_m[stop], st.trip.trip_id)
-                    )
+                    s_stop = st.trip.stop_s_m[stop]
+                    self.events.append((t_s, "bus_stop_start", s_stop, st.trip.trip_id))
+                    cell = int(f.head_cell[i])
+                    if self.bay_used.get(cell, 0) < self.bay_capacity.get(cell, 0):
+                        self.bay_used[cell] += 1
+                        to_bay[i] = True
+                        self.in_bay.append(_BayBus(
+                            vid=int(f.vid[i]), cell=cell, t_arrival_s=float(f.t_arrival_s[i]),
+                            climb_cap=float(f.climb_cap[i]),
+                        ))  # fmt: skip
+                        self.events.append((t_s, "bus_bay_in", s_stop, st.trip.trip_id))
+            if to_bay.any():
+                f = self.fleet = f.remove(to_bay)
             exited = f.head_cell >= self.n_cells
             if exited.any():
                 for j in np.flatnonzero(exited):
@@ -431,11 +470,36 @@ class SimulationEngine:
                 stop_cells=tuple(self.road.cell_of(s) for s in trip.stop_s_m),
                 t_enter_s=t_s,
             )
+            self.bus_vid[trip.trip_id] = self.next_vid
             self.events.append((t_s, "bus_enter", trip.entry_s_m, trip.trip_id))
         self.next_vid += 1
 
+    def _leave_bays(self, t_s: float) -> None:
+        """Buses whose dwell in a bay is over re-enter the right lane at the stop."""
+        length = self.types[VehicleKind.AUTOBUS].length_cells
+        for bb in list(self.in_bay):
+            st = self.bus_states[bb.vid]
+            if st.dwell_until_s is None or t_s < st.dwell_until_s:
+                continue
+            f = self.fleet
+            r = f.lane == 0
+            # with priority (drivers let the bus out) only free cells are needed
+            speeds = f.speed[r]
+            if self.config.buses.bay_exit_priority:
+                speeds = np.zeros_like(speeds)
+            if not side_entry_ok(bb.cell, length, f.head_cell[r], f.length_cells[r], speeds):
+                continue
+            st.dwell_until_s = None
+            st.next_stop += 1
+            f.spawn(self.types[VehicleKind.AUTOBUS], lane=0, head_cell=bb.cell, speed=0, t_s=t_s,
+                    vid=bb.vid, t_arrival_s=bb.t_arrival_s, climb_cap=bb.climb_cap)  # fmt: skip
+            self.bay_used[bb.cell] -= 1
+            self.in_bay.remove(bb)
+            self.events.append((t_s, "bus_bay_out", (bb.cell + 1) * self.cell_m, st.trip.trip_id))
+
     def _insert(self, t_s: float) -> None:
-        """Insert waiting vehicles: side-road buses, then the first one at s = 0."""
+        """Insert waiting vehicles: buses from bays and side roads, then one at s = 0."""
+        self._leave_bays(t_s)
         for trip in list(self.pending_buses):
             f = self.fleet
             head = self.road.cell_of(trip.entry_s_m)

@@ -1,8 +1,9 @@
 """Pedestrian push-button signal: pedestrians, button, delay, red, minimum green gap.
 
 Responsibility (zadání, Semafor pro chodce): pedestrians arrive randomly and press the
-button; after a short delay the crossing cell is blocked for ~10 s and vehicles stop in
-front of it. A minimum gap between two red phases for cars (S4: 60 / 90 / 120 s) may apply.
+button; after a short delay the crossing cell is blocked (17 s measured by Londin 2022)
+and vehicles stop in front of it. A minimum gap between two red phases for cars
+(S4: 60 / 90 / 120 s) may apply.
 
 Controller logic (isolated push-button crossing as designed by TP 81, e.g. SSZ Psáry
 PS.02, DIP Marek 2017: "pedestrian phase only on request, otherwise permanent green for
@@ -15,8 +16,10 @@ served at once"):
   (``request_delay_s`` = the 3 s yellow; the cars keep driving during it),
 * red lasts ``red_duration_s``; then green again.
 
-Pedestrians press as a Poisson process with ``pedestrian_rate_per_h`` (constant – the
-morning school peak is not measured yet).
+Pedestrians press as a non-homogeneous Poisson process (thinning): ``pedestrian_rate_per_h``
+outside and ``peak_rate_per_h`` inside the morning peak window (local observation: most
+presses 7:00–8:30 – people walking to the bus stop and children to school). One press
+stands for a group – pedestrians gather while waiting (Londin 2022, s. 80).
 
 The CA reads :attr:`PedestrianSignal.is_red` every step; SimPy processes change it. Times
 are seconds of simulation time.
@@ -51,13 +54,17 @@ class SignalParams:
         red_duration_s: Red for cars [s].
         request_delay_s: Delay between button press and red [s].
         min_green_gap_s: Minimum time between the end of one red and the next red [s].
-        pedestrian_rate_per_h: Rate of pedestrians pressing the button [1/h].
+        pedestrian_rate_per_h: Rate of button presses outside the peak window [1/h].
+        peak_rate_per_h: Rate of button presses inside the peak window [1/h].
+        peak_window_s: ``[start, end)`` of the peak window in simulation time [s].
     """
 
     red_duration_s: float
     request_delay_s: float
     min_green_gap_s: float
     pedestrian_rate_per_h: float
+    peak_rate_per_h: float | None = None
+    peak_window_s: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         """Validate non-negative timing."""
@@ -65,6 +72,23 @@ class SignalParams:
             raise ValueError("red_duration_s must be positive")
         if min(self.request_delay_s, self.min_green_gap_s, self.pedestrian_rate_per_h) < 0:
             raise ValueError("delay, gap and pedestrian rate must be non-negative")
+        if (self.peak_rate_per_h is None) != (self.peak_window_s is None):
+            raise ValueError("peak_rate_per_h and peak_window_s go together")
+        if self.peak_rate_per_h is not None and self.peak_rate_per_h < 0:
+            raise ValueError("peak_rate_per_h must be non-negative")
+
+    def rate_per_h_at(self, t_s: float) -> float:
+        """Press rate [1/h] at simulation time ``t_s`` [s]."""
+        if self.peak_window_s is not None and self.peak_rate_per_h is not None:
+            a, b = self.peak_window_s
+            if a <= t_s < b:
+                return self.peak_rate_per_h
+        return self.pedestrian_rate_per_h
+
+    @property
+    def max_rate_per_h(self) -> float:
+        """Upper bound of the press rate [1/h] (for thinning)."""
+        return max(self.pedestrian_rate_per_h, self.peak_rate_per_h or 0.0)
 
 
 @dataclass
@@ -117,13 +141,15 @@ class PedestrianSignal:
 def pedestrian_process(
     env: Any, signal: PedestrianSignal, rng: np.random.Generator
 ) -> Generator[Any, Any]:
-    """SimPy process: Poisson pedestrian arrivals pressing the button."""
-    rate_per_s = units.vph_to_rate_per_s(signal.params.pedestrian_rate_per_h)
-    if rate_per_s <= 0:
+    """SimPy process: Poisson button presses, peak window by thinning (Lewis–Shedler)."""
+    p = signal.params
+    lam_max = units.vph_to_rate_per_s(p.max_rate_per_h)
+    if lam_max <= 0:
         return
     while True:
-        yield env.timeout(float(rng.exponential(1.0 / rate_per_s)))
-        signal.press(float(env.now))
+        yield env.timeout(float(rng.exponential(1.0 / lam_max)))
+        if rng.random() * p.max_rate_per_h < p.rate_per_h_at(float(env.now)):
+            signal.press(float(env.now))
 
 
 def signal_controller(env: Any, signal: PedestrianSignal) -> Generator[Any, Any]:

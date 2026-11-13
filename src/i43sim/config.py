@@ -150,7 +150,21 @@ class SignalConfig(_Cfg):
     red_duration_s: float | None = Field(default=None, gt=0)
     request_delay_s: float | None = Field(default=None, ge=0)
     min_green_gap_s: float | None = Field(default=None, ge=0)
-    pedestrian_rate_per_h: float | None = Field(default=None, ge=0)
+    pedestrian_rate_per_h: float | None = Field(
+        default=None, ge=0, description="button presses outside the peak window [1/h]"
+    )
+    pedestrian_peak_rate_per_h: float | None = Field(
+        default=None, ge=0, description="button presses inside the peak window [1/h]"
+    )
+    pedestrian_peak_window: tuple[str, str] | None = Field(
+        default=None, description="peak window of button presses, clock HH:MM – HH:MM"
+    )
+
+    @model_validator(mode="after")
+    def _peak_complete(self) -> Self:
+        if (self.pedestrian_peak_rate_per_h is None) != (self.pedestrian_peak_window is None):
+            raise ValueError("signal: pedestrian_peak_rate_per_h and _window go together")
+        return self
 
 
 class BusConfig(_Cfg):
@@ -158,7 +172,16 @@ class BusConfig(_Cfg):
 
     enabled: bool
     dwell_time_s: tuple[float, float] | None = None
-    stop_in_lane: bool = True
+    bay_capacity: dict[str, int] = Field(
+        default_factory=dict,
+        description="stop name (vstupy.buses.stops) → buses fitting into its bay; "
+        "unlisted stops have no bay (bus stops in the lane)",
+    )
+    bay_exit_priority: bool = Field(
+        default=True,
+        description="leaving the bay the bus only needs free cells (drivers let it out); "
+        "else it waits for a gap like at a STOP sign",
+    )
 
 
 class DemandConfig(_Cfg):
