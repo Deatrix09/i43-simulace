@@ -105,7 +105,7 @@ export interface AccessInfo {
 
 export interface CrossingInfo {
   code: string;
-  kind: 'signal' | 'zebra';
+  kind: 'signal' | 'zebra' | 'underpass';
   s_m: number;
   width_m: number;
 }

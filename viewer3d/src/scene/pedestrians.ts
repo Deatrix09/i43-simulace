@@ -96,7 +96,17 @@ export class PedestrianLayer {
       let lat: number;
       let ds = 0;
       const walking = time >= tStart;
-      if (walking) {
+      if (walking && c.kind === 'underpass') {
+        // to the portal on our side, under the road (hidden), out on the far side
+        const pr = (time - tStart) / Math.max(0.1, tEnd - tStart);
+        this.crossingNow += size;
+        if (pr > 0.3 && pr < 0.7) continue;
+        // along the kerb line of the portal (edge + 3.2 m) to / from its open end (s ± 2.2 m)
+        const near = pr <= 0.3;
+        const side = near ? startLat : endLat;
+        lat = side + Math.sign(side) * 2.1;
+        ds = near ? 2.4 + 6 * (1 - pr / 0.3) : -(2.4 + 6 * ((pr - 0.7) / 0.3));
+      } else if (walking) {
         const pr = Math.min(1, (time - tStart) / Math.max(0.1, tEnd - tStart));
         lat = startLat + (endLat - startLat) * pr;
         this.crossingNow += size;

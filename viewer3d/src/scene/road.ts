@@ -393,8 +393,12 @@ export function buildRoad(m: Manifest, frame: RoadFrame, layout: RoadLayout): Ro
     lines.add(sig - 3.5, sig - 3.0, layout.centreLine(sig), layout.right(sig) - 0.3, 0.07);
   }
   // zebra stripes (crossings with markings; PRECH_NESIG has crossing:markings=no in usek.json)
+  const underpasses = new Set(
+    (m.crossings ?? []).filter((c) => c.kind === 'underpass').map((c) => c.code),
+  );
   for (const p of m.points) {
     if (!['crossing', 'signalized_crossing'].includes(p.kind) || p.code === 'PRECH_NESIG') continue;
+    if (underpasses.has(p.code)) continue; // S9: no crossing on the road, people go under it
     for (let l = layout.left(p.s_m) + 0.5; l < layout.right(p.s_m) - 0.5; l += 1.0) {
       lines.add(p.s_m - 2, p.s_m + 2, l, l + 0.5, 0.07);
     }

@@ -184,7 +184,9 @@ export class Hud {
     this.set(
       'signalText',
       !hasSignal
-        ? 'semafor vypnutý'
+        ? run.manifest.crossings?.some((c) => c.kind === 'underpass')
+          ? 'podchod místo semaforu'
+          : 'semafor vypnutý'
         : red
           ? `červená, ještě ${Math.ceil(signal.redRemaining(t))} s`
           : 'zelená',

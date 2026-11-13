@@ -189,7 +189,8 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
     model_end: 'P8 konec modelu',
   };
   for (const p of m.points) {
-    const text = keys[p.kind];
+    const underpass = (m.crossings ?? []).some((c) => c.kind === 'underpass' && c.code === p.code);
+    const text = underpass ? 'P6 podchod (místo semaforu)' : keys[p.kind];
     if (!text) continue;
     const label = textSprite(`${text}\ns = ${p.s_m.toFixed(1)} m`, {
       height: 4,
@@ -198,6 +199,30 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
     });
     // stagger heights so labels of nearby points (P6/P7) do not overlap
     labels.add(place(label, p.s_m, 0, p.kind === 'junction' ? 26 : 14));
+  }
+
+  // underpass portals (scenario S9) on both sides of the road
+  const portalMat = new THREE.MeshStandardMaterial({ color: 0x9a9da3, roughness: 0.8 });
+  const holeMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 1 });
+  for (const c of (m.crossings ?? []).filter((x) => x.kind === 'underpass')) {
+    for (const sign of [1, -1]) {
+      const edge = sign > 0 ? layout.right(c.s_m) : layout.left(c.s_m);
+      const g = new THREE.Group();
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.1, 4.2), portalMat);
+      wall.position.y = 0.55;
+      g.add(wall);
+      const hole = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 3.6), holeMat);
+      hole.position.y = 1.12;
+      g.add(hole);
+      group.add(place(g, c.s_m, edge + sign * 3.2));
+      const label = textSprite('Podchod', {
+        height: 1.8,
+        background: 'rgba(10,79,163,0.92)',
+        color: '#ffffff',
+      });
+      label.position.y = 1.4;
+      labels.add(place(label, c.s_m, edge + sign * 3.2));
+    }
   }
 
   // access labels (parking lot, local street, II/379)
