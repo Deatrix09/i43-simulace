@@ -19,6 +19,10 @@ Původní podklady jsou uložené v `data/raw/`:
 * IDS JMK – GTFS KORDIS JMK: kordis-jmk.cz/gtfs/gtfs.zip (CC BY 4.0), staženo 13. 11. 2026
 * OpenStreetMap, API 0.6 (© přispěvatelé OSM, ODbL)
 * ČÚZK – DMR 5G a Ortofoto ČR: ags.cuzk.cz
+* Osa I/43 pro 3D přehrávač (`data/raw/osa_i43.json`, `scripts/fetch_axis.py`, staženo 13. 11. 2026):
+  řetěz cest `ref=43` z OSM API 0.6 (`map?bbox`) od uzlu 464716696 (P0) k uzlu 3339688939 (P8),
+  převzorkováno po 10 m, výšky z DMR 5G (ImageServer `identify`, ags.cuzk.cz/arcgis2). Kontrola:
+  všech 17 bodů `usek.json` v modelu leží na ose do 0,1 m (odsun i staničení).
 * Směrnice Rady 96/53/ES (rozměry vozidel); zákon č. 361/2000 Sb., §18 (nejvyšší rychlosti)
 
 ## Literatura
