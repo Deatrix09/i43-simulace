@@ -6,7 +6,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Lukáš Kleveta" }]
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = [
     "matplotlib>=3.11.2",
     "numpy>=2.5.4",
@@ -40,10 +40,16 @@ dev = [
     "types-tqdm>=4.70.0.20261106",
 ]
 
+# ---------------------------------------------------------------- uv
+[tool.uv]
+# Prefer an installed (signed) system Python over uv-downloaded builds: on this machine
+# Windows Smart App Control blocks the unsigned DLLs of uv-managed CPython (_ctypes, _ssl).
+python-preference = "system"
+
 # ---------------------------------------------------------------- ruff
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py313"
 src = ["src", "tests"]
 extend-exclude = ["data/raw", "viewer3d", "notebooks"]
 
@@ -86,7 +92,7 @@ quote-style = "double"
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.13"
 files = ["src"]
 strict = true
 warn_unreachable = true

@@ -117,7 +117,7 @@ class SimulationEngine:
         """Build road, vehicle types, signal, SimPy environment and processes."""
         raise NotImplementedError
 
-    def ca_process(self, env: Any) -> Generator[Any, Any, None]:
+    def ca_process(self, env: Any) -> Generator[Any, Any]:
         """SimPy process performing one CA tick per ``time_step_s``."""
         raise NotImplementedError
 

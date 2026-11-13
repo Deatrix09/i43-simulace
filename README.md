@@ -28,7 +28,7 @@ autobusů, zipového zařazování, rychlostního limitu a intenzity dopravy.
 ## Rychlý start
 
 ```bash
-uv sync                      # prostředí (Python 3.12, viz .python-version)
+uv sync                      # prostředí (Python 3.13, viz .python-version)
 uv run i43 --help            # příkazy run, batch, plot, export, validate
 uv run i43 validate          # kontrola data/*.json a scénářů S0–S7
 uv run python -m pytest      # testy

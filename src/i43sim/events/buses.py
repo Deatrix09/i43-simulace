@@ -48,6 +48,6 @@ def draw_dwell_time_s(dwell_range_s: tuple[float, float], rng: np.random.Generat
 
 def bus_dispatcher(
     env: Any, trips: list[BusTrip], on_spawn: Callable[[BusTrip], None]
-) -> Generator[Any, Any, None]:
+) -> Generator[Any, Any]:
     """SimPy process that inserts each bus at its entry time."""
     raise NotImplementedError

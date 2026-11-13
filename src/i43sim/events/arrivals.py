@@ -58,7 +58,7 @@ def arrival_process(
     sample_kind: Callable[[float, np.random.Generator], VehicleKind],
     on_arrival: Callable[[Arrival], None],
     rng: np.random.Generator,
-) -> Generator[Any, Any, None]:
+) -> Generator[Any, Any]:
     """SimPy process generating arrivals until the end of the simulation.
 
     Uses thinning (Lewis–Shedler) or interval-wise exponential draws so that the rate

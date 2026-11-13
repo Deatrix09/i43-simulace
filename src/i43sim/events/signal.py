@@ -74,11 +74,11 @@ class PedestrianSignal:
 
 def pedestrian_process(
     env: Any, signal: PedestrianSignal, rng: np.random.Generator
-) -> Generator[Any, Any, None]:
+) -> Generator[Any, Any]:
     """SimPy process: Poisson pedestrian arrivals pressing the button."""
     raise NotImplementedError
 
 
-def signal_controller(env: Any, signal: PedestrianSignal) -> Generator[Any, Any, None]:
+def signal_controller(env: Any, signal: PedestrianSignal) -> Generator[Any, Any]:
     """SimPy process: request → delay → red → green, respecting the min. green gap."""
     raise NotImplementedError
