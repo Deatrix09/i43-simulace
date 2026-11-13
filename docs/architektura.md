@@ -380,54 +380,56 @@ se může realizovat ihned“.
 
 | parametr | hodnota | zdroj |
 |---|---|---|
-| červená pro auta | 10 s | zadání („cca 10 s“) – doměřit |
+| červená pro auta | **17 s** | DP Londin 2022, s. 81: „dle dopravního průzkumu délka červeného signálu 17 vteřin“, zelená chodců 7 s (zadání uvádělo cca 10 s) |
 | prodleva po stisku | 3 s | žlutá 3 s, SSZ Psáry příl. 3.e (TP 81) – doměřit |
 | min. odstup červených (zelená pro auta) | 30 s | SSZ Psáry příl. 3.4: min. délka fáze vozidel před fází chodců N2 = 30 s; S4 zkouší 60/90/120 s |
-| četnost stisků | 30 /h, Poissonův proces | **předpoklad modelu bez podkladu**; citlivost zkoumá nový scénář S8 (15/30/60/120 /h) |
+| průběh stisků v čase | špička 7:00–8:30 | vlastní pozorování (11/2026): cesta na zastávku, děti do školy |
+| četnost stisků mimo / ve špičce | 30 / 60 za h | **předpoklad bez podkladu**; S8 zkouší ve špičce 30/60/120/240 /h, kalibrovat |
 
-Stisk během zelené vyvolá výzvu. Červená začne v čase `max(stisk + prodleva, konec poslední
-červené + min. odstup)`. Stisky během výzvy nebo červené obslouží tatáž fáze. Při červené je
-buňka přechodu (P6) pro vozidla blokovaná. Test ověřuje na trajektoriích, že při červené
-nikdo nepřejede, a dodržení odstupu.
+Stisky tvoří nehomogenní Poissonův proces (thinning). Jeden stisk zastupuje skupinu chodců,
+kteří se u přechodu nakupí (Londin 2022, s. 80). Stisk během zelené vyvolá výzvu. Červená
+začne v čase `max(stisk + prodleva, konec poslední červené + min. odstup)`. Stisky během výzvy
+nebo červené obslouží tatáž fáze. Při červené je buňka přechodu (P6) blokovaná; test ověřuje
+na trajektoriích, že nikdo neprojede na červenou, i dodržení odstupu.
 
-### Autobusy (`events.buses`)
+### Autobusy (`events.buses`, `buses.bay_capacity`)
 
-Spoje IDS JMK z GTFS (`vstupy.json` → `buses.arrivals`) vjíždějí v čase podle jízdního řádu:
-* linka 301 na začátku úseku (fronta před vstupem),
-* linka 313 od Újezdu (s ≈ 158) a 152 od ZŠ Lipůvka (s ≈ 2 431) z boční silnice. Vyjedou,
-  až jsou buňky volné a vozidlo za nimi nemusí brzdit.
+Spoje IDS JMK z GTFS vjíždějí podle jízdního řádu: linka 301 na začátku úseku, 313 od Újezdu
+(s ≈ 158) a 152 od ZŠ Lipůvka (s ≈ 2 431) z boční silnice, když jsou buňky volné a vozidlo
+za nimi nemusí brzdit. Na každé zastávce za vjezdem stojí U(15; 40) s.
 
-Autobus zastaví na každé zastávce z GTFS za svým vjezdem a stojí tam U(15; 40) s. Zastávky
-jsou v jízdním pruhu (podklady §5, odhad z ortofota – NEOVĚŘENO), takže vozidla za ním čekají.
-Na jízdní řád se na zastávkách nečeká. Linka 313 má v GTFS Lipůvku dvakrát, obsloužena je
-jednou. V metrikách mají autobusy vlastní dobu průjezdu a „stání mimo zastávky“ (= čas
-ztracený v kolonách) a do metrik vozidel z poptávky se nepočítají.
+* **Zastávky Lažany a Lipůvka jsou v zálivu** (vlastní pozorování 11/2026). Autobus zastaví
+  v pruhu u zastávky, zajede do zálivu (zmizí z vozovky) a po stání vyjede zpět. Řidiči ho
+  pouštějí (Londin 2022, s. 27), takže mu stačí volné buňky.
+* **Záliv v Lipůvce je malý** (u křižovatky hned za semaforem) a vejde se do něj jeden autobus.
+  Druhý autobus zastaví v pruhu a blokuje provoz (pozorování; Londin 2022, s. 27 a 48: „druhý
+  autobus … zasahuje do vozovky“). Kapacita zálivu v Lažanech (1) je předpoklad.
+* „Lažany, rozcestí Újezd“ (na znamení) – typ zastávky neověřen, model: stání v pruhu.
 
 ### Kde kolona vzniká (metrika)
 
 Kolona (v ≤ 10 km/h, mezery ≤ 15 m) se přiřadí úseku, kde bylo její čelo, *když vznikla*:
 Lažany P0–P2, spojení P2–P5, semafor P5–P6, za přechodem P6–P8. Tuto příčinu si nese, dokud
-se nerozpustí, protože se sleduje přes svá vozidla z kroku do kroku. Bez toho by se
-rozjíždějící kolona, jejíž čelo couvá proti směru, připsala úseku před skutečnou příčinou.
-Například kolonu za autobusem na zastávce Lipůvka by to připsalo semaforu.
+se nerozpustí (sleduje se přes svá vozidla z kroku do kroku). Jinak by se rozjíždějící kolona,
+jejíž čelo couvá proti směru, připsala úseku před skutečnou příčinou.
 
-### Výsledky (seed 43, buňka 2,5 m, 06:30–08:30; průměr / max. délka kolony podle místa vzniku)
+### Výsledky (seed 43, 06:30–08:30, poptávka × 1; průměrná / max. délka kolony podle místa vzniku)
 
-| běh | doba průjezdu | Lažany | spojení | semafor | za přechodem | červená |
-|---|---|---|---|---|---|---|
-| S0, × 1 | 186 s | 7,5 / 168 m | 0,1 / 28 m | 2,7 / 152 m | 7,1 / 192 m | 8,5 % |
-| S0 bez autobusů | 175 s | 0,4 / 30 m | 0,0 / 18 m | 1,2 / 68 m | 0,0 / 8 m | 8,5 % |
-| S1 bez semaforu | 183 s | 7,3 / 152 m | 0,1 / 8 m | 0,2 / 78 m | 6,6 / 168 m | – |
-| S0, × 1,57 | 200 s | 14,4 / 192 m | 0,9 / 60 m | 7,7 / 228 m | 12,1 / 220 m | 8,5 % |
-| S1, × 1,57 | 199 s | 15,2 / 192 m | 1,1 / 75 m | 3,3 / 162 m | 12,7 / 248 m | – |
-| S8 120 stisků/h, × 1,57 | 216 s | 15,1 / 180 m | 1,0 / 88 m | 27,4 / 188 m | 11,4 / 212 m | 20,8 % |
-| S4 odstup 60 / 90 / 120 s, × 1 | 185 / 185 / 184 s | ~7 m | ~0,2 m | 1,4 / 2,0 / 1,4 m | ~6,8 m | 7,8 / 6,7 / 5,8 % |
-| S3 early, × 1,57 | 205 s (zip 200 s) | 15,0 m | 1,9 / 100 m | 7,4 m | 12,8 m | 8,5 % |
+| běh | buňka | doba průjezdu | Lažany | spojení | semafor | za přechodem | červená |
+|---|---|---|---|---|---|---|---|
+| S0 | 7,5 m | 197 s | 3,4 / 90 m | 2,2 / 60 m | 4,2 / 82 m | 1,0 / 82 m | 17,9 % |
+| S1 bez semaforu | 7,5 m | 194 s | 3,3 / 90 m | 2,4 / 60 m | 0,7 / 38 m | 0,7 / 128 m | – |
+| S8 špička 30 / 60 / 120 / 240 stisků/h | 7,5 m | 198 / 197 / 198 / 199 s | ~3,4 m | ~2,5 m | 3,8 / 4,2 / 5,5 / 6,3 m | ~1 m | 11 / 18 / 24 / 29 % |
+| S0 | 2,5 m | 178 s | 2,3 / 90 m | 0,0 / 18 m | 4,0 / 82 m | 0,5 / 132 m | 17,9 % |
+| S1 bez semaforu | 2,5 m | 175 s | 2,2 / 92 m | 0,1 / 30 m | 0,1 / 45 m | 0,4 / 80 m | – |
+| S8 špička 240 stisků/h | 2,5 m | 181 s | 2,6 m | 0,1 m | 7,0 / 75 m | 0,6 m | 28,8 % |
 
-Propustnost se ve všech bězích rovná poptávce (586 / 942 voz/h).
+Propustnost se ve všech bězích rovná poptávce (~587 voz/h). Před zavedením zálivů (zastávky
+v pruhu) dominovaly kolony za autobusy (Lažany 7,5 m, za přechodem 7,1 m průměrně); se zálivy
+klesly na 2–3 m a ~1 m.
 
-**Otázka 2 – kolik propustnosti ubírá semafor** (konstantní poptávka 2 000 voz/h nad kapacitou,
-bez autobusů, 3 seedy, 1 h):
+**Otázka 2 – kolik propustnosti ubírá semafor** (dřívější běh s červenou 10 s, konstantní
+poptávka 2 000 voz/h nad kapacitou, bez autobusů, 3 seedy, 1 h; s červenou 17 s bude úbytek větší):
 
 | stisků/h | 0 | 15 | 30 | 60 | 120 | 240 |
 |---|---|---|---|---|---|---|
@@ -438,22 +440,21 @@ bez autobusů, 3 seedy, 1 h):
 
 **Zjištění:**
 
-* Při dnešní poptávce (~590 voz/h) vytvářejí v modelu nejvíc kolon **autobusy na zastávkách
-  v pruhu** (Lažany, Lipůvka za přechodem), pak **semafor**. Spojení pruhů skoro žádné.
-  Doba průjezdu roste o ~11 s kvůli autobusům a ~3 s kvůli semaforu. Zastávky bez zálivu jsou
-  ale jen odhad z ortofota a je třeba je ověřit.
-* Semafor ubírá propustnost, až když je silnice nasycená. Při buňce 7,5 m je to 2 % při
-  30 stiscích/h, 11 % při 120 /h a 14 % při 240 /h. Kolona od semaforu se pak vzdouvá až ke
-  spojení pruhů: ve spojení se vozidla zastavují za zpětnou vlnou a z ní vznikají nové
-  kolony, které metrika připíše spojení. Spojení tedy kapacitu zhoršuje jako druhé hrdlo,
-  ale spouštěčem je semafor.
-* Při buňce 2,5 m má silnice s p = 0,2 kapacitu jen ~1 090 voz/h (auto = 3 buňky, rozjezd
-  po buňkách). Semafor s červenou ≤ 24 % tak propustnost nesníží. Kapacita jednoho pruhu
-  ve městě bývá ~1 500–1 800 voz/h, takže **p pro jemnou mřížku je potřeba zkalibrovat**
-  (krok 7). Zadání to vyžaduje: „maximum fundamentálního diagramu se porovná s běžnou
-  kapacitou jednoho pruhu“.
-* **Validace:** podle DP Londin 2022 (podklady §6) je semafor v ranní špičce hlavní úzké
-  hrdlo a průměrné zdržení je ~3 min při 660 voz/h kolem 7:30. Model dává při téže intenzitě
-  zdržení jen ~15 s. Něco podstatného tedy chybí nebo je podhodnocené: skutečná délka
-  červené a četnost stisků, zpětné vzdutí od vyústění II/379 a okružní křižovatky (zadání ho
-  zatím vylučuje), nebo kapacita. To je hlavní úkol kroku 7 a vlastního měření.
+* Při dnešní poptávce je v Lipůvce hlavní příčinou kolon **semafor**, ale kolony jsou krátké
+  (průměr ~4 m, max. ~80 m) a doba průjezdu roste jen o ~3 s. Spojení pruhů skoro nic.
+* Semafor ubírá propustnost, až když je silnice nasycená (buňka 7,5 m: −2 % při 30 stiscích/h,
+  −14 % při 240 /h). Kolona od semaforu se pak vzdouvá až ke spojení pruhů.
+* Buňka 2,5 m má s p = 0,2 kapacitu jen ~1 090 voz/h; DP Londin 2022 naměřil v Lipůvce
+  ~1 300–1 400 voz/h (vlastní fundamentální diagram, s. 60–62, hustota kolony ~76 voz/km).
+  Buňka 7,5 m (~1 400 voz/h) tomu odpovídá lépe; **p pro jemnou mřížku je třeba zkalibrovat**.
+* **Validace – model zatím nereprodukuje skutečné kolony.** Londin 2022 (tab. 3, Google Maps,
+  pondělí ráno, směr Svitavy → Brno, uloženo v
+  `data/validation/londin2022_zdrzeni_pondeli_rano.csv`) uvádí zdržení 5–7 min mezi 7:00 a 8:00
+  a omezený provoz v délce 4,5–5,9 km. Model dává ~5 s a kolony do ~100 m. Při poptávce
+  ~630 voz/h a kapacitě s 17 s červenou kolem 1 000–1 250 voz/h kolona nemá z čeho růst.
+  Pro krok 7 tedy zbývají hypotézy:
+  * pondělní poptávka je výrazně vyšší než průměr Po–Čt ve `vstupy.json`,
+  * skutečná četnost stisků a odstup červených dávají mnohem víc červené než model,
+  * kapacitu snižuje něco, co model nemá: zpětné vzdutí od Kuřimi a okružní křižovatky
+    (zadání ho vylučuje), odbočování a připojování u II/379 (P7) a chodci na neřízené zebře
+    v Lipůvce (s = 2 329) a v Lažanech (s = 809).

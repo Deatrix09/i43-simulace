@@ -33,15 +33,17 @@ Původní podklady jsou uložené v `data/raw/`:
 * TP 81 *Navrhování světelných signalizačních zařízení pro řízení provozu na pozemních komunikacích*, III. vydání, MD ČR čj. 122/2015-120-TN/2, účinnost 15. 11. 2015 – metodika mezičasů (vyklizovací rychlost chodců 5 km/h)
 * DIP Marek (J. Marek): *SSZ PS.02 Psáry, Jílovská – Luční, přechod*, dopravní řešení, 2017-11-01, video.psary.cz/sites/default/files/vz/6290/ps02psaryjilovskap1117.pdf – vzor přechodu na výzvu: trvale zelená pro vozidla, výzva ihned po min. délce hlavní fáze, min. délka F1 před F2 = 30 s (příl. 3.4), žlutá 3 s, červenožlutá 2 s (příl. 3.e), min. zelená 5 s (§ 9.4)
 * Studie Oregon/Utah o tlačítkách pro chodce (TRB, JTLU 2021) – stisky jsou použitelná náhrada počtu chodců, ale čísla pro malou obec se školou nejsou; četnost stisků v Lipůvce je proto předpoklad (S8)
-* F. Londin: *Dopravní průzkumy a návrh opatření – Lipůvka*, DP VUT FAST 2022, hdl.handle.net/11012/203649 – podle podkladů §6: semafor je v ranní špičce hlavní úzké hrdlo, zdržení plovoucím vozidlem ≈ 10 min, průměrné zdržení 3 min při 660 voz/h kolem 7:30 (validační cíl kroku 7; plný text je za ochranou proti botům, nepřečten)
+* F. Londin: *Dopravní průzkumy a návrh opatření – Lipůvka*, DP VUT FAST 2022, theses.cz/id/i9iase/58612.pdf – červená na přechodu 17 s, zelená chodců 7 s, chodci se nakupí (s. 80–81); přechod je v ranní špičce úzké hrdlo, plovoucí vozidlo ≈ 10 min (s. 47–48); tab. 3 zdržení pondělí ráno SY→BO (s. 55, uloženo v `data/validation/`); vlastní fundamentální diagram max. ~1 300–1 400 voz/h, hustota kolony ~76 voz/km (s. 60–62); krátký záliv zastávky, druhý autobus zasahuje do vozovky, řidiči pouštějí vyjíždějící autobus (s. 27, 48); průměrné zdržení 3 min při 660 voz/h (s. 74, předpoklad autora pro výpočet ztrát)
 * Patočka: DP VUT 2014 (křižovatka I/43 × II/379), hdl.handle.net/11012/30146
-* VUT: *Dopravní řešení I/43 Lipůvka*, bakalářská práce, 2018 (uvedeno v zadání)
+* F. Londin: *Dopravní řešení I/43 Lipůvka*, BP VUT FAST 2018 (uvedeno v zadání) – stav před semaforem (2019): zastávka v délce dvou stání, druhý autobus čeká a blokuje dopravu (s. 47)
 * AASHTO Green Book, převzato v INDOT Design Manual, kap. 44 (metric, 2009): návrhový kamion 120 kg/kW
 * Seznam Zprávy: *Obce trpí tisíci aut* (23 000 vozidel denně, kolony, přechod se semaforem od 2019, zpoždění autobusu 301)
 * bikeclimbs: *Lipůvka hup (od Lažan)* (stoupání 1,3 km, 4 % průměr, 7,1 % maximum)
 * Skripta a cvičení předmětu Modelování a simulace
 
 ## Vlastní měření
+
+* Vlastní pozorování (11/2026): zastávky Lažany a Lipůvka jsou v zálivu; v Lipůvce malý záliv u křižovatky hned za semaforem, při více autobusech druhý zasahuje do vozovky; tlačítko na přechodu se nejvíc mačká 7:00–8:30 (zastávka, škola).
 
 * Vlastní pozorování z 13. 11. 2026 (podklady §6): nejhorší provoz 6:30–8:30, Po/Út horší, zpoždění autobusu Lysice → Brno.
 * K doměření: doba průjezdu od cedule Lažany k přechodu v Lipůvce, konec kolony při příjezdu,
