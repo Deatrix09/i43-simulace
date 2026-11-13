@@ -47,7 +47,7 @@ def test_module_imports_and_is_documented(name: str) -> None:
 
 
 def test_stubs_raise_not_implemented() -> None:
-    from i43sim.ca import grade
+    from i43sim.events import signal
 
     with pytest.raises(NotImplementedError):
-        grade.draw_climb_speed_kmh(None, None, None)  # type: ignore[arg-type]
+        signal.signal_controller(None, None)  # type: ignore[arg-type]

@@ -200,6 +200,7 @@ def test_engine_free_flow_travel_time() -> None:
     """p = 0, tiny demand: cars do not interact → deterministic travel times."""
     cfg = short_config(
         demand={"profile": "constant", "constant_vph": 30, "mix": "daily"},
+        grade={"enabled": False},  # climb cap tested in test_grade.py
         vehicles={"p_slowdown": dict.fromkeys(
             ("auto", "dodavka", "lehke_nakladni", "nakladni_solo", "souprava", "autobus"), 0.0
         )},
