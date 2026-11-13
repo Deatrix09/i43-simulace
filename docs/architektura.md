@@ -17,13 +17,14 @@ vypracování*). Šipka znamená „závisí na“.
 | Konfigurace | `config`, `config/*.yaml` | výchozí parametry, scénáře S0–S7, sweepy | hotovo |
 | Silnice | `road.segment`, `road.loader` | úseky → mapy po buňkách (limit, pruhy, sklon) | stub |
 | Vozidla | `vehicles.types`, `vehicles.fleet` | typy vozidel, stav vozidel jako pole NumPy | stub |
-| Automat | `ca.nasch`, `ca.lanes`, `ca.grade` | pravidla NaSch, přejíždění a spojení pruhů, vliv sklonu | stub |
+| Automat | `ca.nasch`, `ca.lanes`, `ca.grade` | pravidla NaSch, přejíždění a spojení pruhů, vliv sklonu | pravidla a okruh hotovo (`step_open`, `lanes`, `grade` stub) |
+| Ověření automatu | `ring` | krok 2: okruh, fundamentální a časoprostorový diagram | hotovo |
 | Události | `events.arrivals`, `events.buses`, `events.signal` | procesy SimPy | stub |
 | Motor | `engine` | propojení SimPy ↔ automat, jeden běh | stub |
 | Měření | `metrics` | doba průjezdu, kolona, propustnost, zastavení | stub |
 | Experimenty | `experiments` | 30 replikací, 95% IS, souhrny | stub |
-| Výstupy | `export`, `viz.*` | soubory běhu, grafy, MP4; vstup pro 3D přehrávač | rozhraní |
-| Rozhraní | `cli` | `i43 run / batch / plot / export / validate` | stub (validate hotovo) |
+| Výstupy | `export`, `viz.*` | soubory běhu, grafy, MP4; vstup pro 3D přehrávač | `viz.fundamental`, `viz.spacetime`, `viz.style` hotovo; zbytek rozhraní |
+| Rozhraní | `cli` | `i43 run / batch / plot / export / ring / validate` | `ring` a `validate` hotovo, zbytek stub |
 
 ## 2. Datový tok
 
@@ -183,7 +184,7 @@ Pravidla pro 3D přehrávač:
 
 | Krok | Obsah | Moduly | Kontrola (test) |
 |---|---|---|---|
-| 2 Základní automat | 1 pruh, jedna v_max, uzavřený okruh | `ca.nasch` (`step_ring`), `viz.fundamental` | zachování počtu vozidel; při p = 0 a nízké hustotě q = ρ·v_max; tvar q(ρ) a maximum; časoprostorový diagram ukáže kolony „z ničeho“ |
+| 2 Základní automat ✅ | 1 pruh, jedna v_max, uzavřený okruh | `ca.nasch` (`step_ring`), `ring`, `viz.fundamental`, `viz.spacetime` | hotovo, viz oddíl 8 |
 | 3 Otevřená silnice | Poissonovy příjezdy, výstup, limity po úsecích | `road.*`, `events.arrivals`, `vehicles.fleet`, `engine`, `ca.nasch.step_open` | mapa buněk = referenční `cell_maps` z `usek.json`; průměrný počet příjezdů za 15 min odpovídá profilu (χ²) |
 | 4 Dva pruhy a spojení | přejíždění, konec levého pruhu, zip × předčasné | `ca.lanes` | žádné kolize; za P4 nikdo v levém pruhu; symetrie pravidel |
 | 5 Kamiony | délka 2–3 buňky (7,5 m), rychlost ve stoupání | `vehicles.types`, `ca.grade` | volná jízda soupravy ≈ profil `heavy_vehicles_on_grade` |
@@ -192,3 +193,35 @@ Pravidla pro 3D přehrávač:
 | 8 Experimenty | S0–S7, 30 běhů, 95% IS | `experiments`, `cli batch` | reprodukovatelnost: stejný seed dá stejný výsledek |
 | 9 Vizualizace | časoprostorový diagram, animace shora, grafy scénářů; 3D přehrávač | `viz.*`, `export`, `viewer3d/` | snapshot testy grafů, validace `meta.json` |
 | 10 Zpráva | zpráva a prezentace | `docs/` | – |
+
+## 8. Výsledky kroku 2: NaSch na okruhu
+
+Spuštění: `uv run i43 ring` (výstupy v `outputs/ring/`: `fundamental.png`, `fundamental.csv`,
+`summary.json`, `spacetime_vmax3.png`, `spacetime_vmax3.npz`). Hodnoty v_max se odvozují
+z limitů v `usek.json` (50 → 2 buňky/s, 90 → 3 buňky/s při 7,5 m), p = 0,2 pro auta
+z `default.yaml`, seed z `experiment.base_seed`.
+
+Nastavení: okruh 1 000 buněk, hustota po 0,01 voz/buňka, 1 000 zahřívacích a 2 000
+měřených kroků na hustotu. Časoprostorový diagram: okruh 365 buněk (délka modelu),
+rovnoměrný start s v = v_max při ρ = 0,2 (pod kritickou hustotou 1/(v_max+1) = 0,25).
+
+| v_max | p | max. intenzita (simulace) | při hustotě | p = 0 analyticky |
+|---|---|---|---|---|
+| 2 buňky/s (54 km/h) | 0,2 | 1 505 voz/h | 41 voz/km | 2 400 voz/h |
+| 3 buňky/s (81 km/h) | 0,2 | 1 778 voz/h | 28 voz/km | 2 700 voz/h |
+
+Ověřeno testy (`tests/test_nasch.py`, `tests/test_ring_experiment.py`):
+
+* jednotlivá pravidla (zrychlení, mezera, přibrzdění s četností p, pohyb),
+* invarianty okruhu: stálý počet vozidel, žádné kolize, rychlost ≤ mezera, nikdo nepředjíždí,
+* reprodukovatelnost: stejný seed dá stejný výsledek,
+* p = 0: tok přesně q = min(ρ·v_max, 1 − ρ),
+* v_max = 1: shoda s přesným řešením q = ½[1 − √(1 − 4(1 − p)ρ(1 − ρ))]
+  (Schadschneider & Schreckenberg 1993) na ±0,005 voz/krok,
+* p > 0: tvar diagramu (volná a kongestní větev, jediné maximum, pokles kapacity proti p = 0),
+* kolony „z ničeho“: homogenní volný tok pod kritickou hustotou se při p = 0,2 rozpadne
+  na zastavující vlny, při p = 0 ne.
+
+Srovnání s kapacitou jednoho pruhu: hodnotu z literatury či TP pro I/43 je třeba **doplnit
+se zdrojem** (TODO doplnit). Kapacita okruhu závisí na p, které se kalibruje v kroku 7
+podle naměřených dob průjezdu, takže dnešní čísla jsou ověřením automatu, ne kalibrací.
