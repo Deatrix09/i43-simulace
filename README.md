@@ -16,6 +16,10 @@ autobusů, zipového zařazování, rychlostního limitu a intenzity dopravy.
 > červené, doby průjezdu, počet aut po 5 min). Výchozí buňka 7,5 m odpovídá kapacitě
 > naměřené v Lipůvce (DP Londin 2022) lépe než 2,5 m – viz `docs/architektura.md`, oddíl 12.
 >
+> **Výchozí simulace** běží 6–10 h s poptávkou ve špičce 6:45–8:15 ×1,8 a podílem kamionů
+> 13 %. Obsahuje chodce na přechodu se semaforem i na zebře, parkoviště naproti zastávce,
+> vedlejší silnice (II/379, místní komunikace) s odbočováním a pouštěním (oddíl 14).
+>
 > **3D přehrávač** (`viewer3d/`, Three.js) přehraje libovolný běh po `uv run i43 export`
 > na skutečné ose silnice z OSM s výškami z DMR 5G. Návod je ve `viewer3d/README.md`.
 

@@ -616,3 +616,79 @@ bez II/379, špička 60 stisků/h, bez stisků z autobusů):
   a za ní se navíc zařazuje ~170 voz/h z II/379, které za přechodem soupeří o stejný pruh.
 * Pouštění z II/379 je vzácné (~10 za 2 h), protože vozidlo ho nabídne jen, když je
   nejblíž zaústění a fronta na II/379 čeká. Každé pouštění ale znamená zastavení na zelenou.
+
+## 14. Výchozí simulace 6–10 h, chodci, parkoviště a vedlejší silnice (11/2026)
+
+### Výchozí nastavení (S0 a všechny scénáře, které ho nepřepisují)
+
+| parametr | hodnota | zdroj |
+|---|---|---|
+| okno | zahřívání 5:45–6:00, měří se **6:00–10:00** (4 h) | zadavatel |
+| podíl kamionů (`demand.heavy_share`) | **0,13** | zadavatel |
+| časový násobek poptávky (`demand.scale_profile`) | 5:45–6:45 ×1,4; **6:45–8:15 ×1,8**; 8:15–9:00 ×1,3; 9:00–10:00 ×1,0 | 1,8 a „nejméně 9–10, nejvíc 6:45–8:15“ zadal zadavatel; ostatní hodnoty předpoklad |
+| poptávka po 8:45 | hodinové hodnoty `vstupy.demand.hourly` (TP 189), stejné ve 4 čtvrthodinách | kvartálový profil v datech končí 8:45 |
+
+Výsledná poptávka je 641 voz/h v 6:00, 1 037–1 140 voz/h v 6:45–8:15, ~815 voz/h v 8:15–9:00
+a 605 voz/h v 9:00–10:00. Test `test_demand_time_factors_and_extension_to_10` hlídá, že
+špička je nejvyšší a 9–10 h nejnižší.
+
+### Vedlejší silnice, parkoviště a odbočení (`events.accesses`)
+
+| vjezd / odbočka | poloha | strana | odbočuje | přijíždí | zdroj polohy |
+|---|---|---|---|---|---|
+| II/379 od Tišnova | P7 (2 502,5 m) | vpravo | – | 14,3 % hlavního proudu (CSD 2025) | usek.json |
+| parkoviště naproti zastávce | P6 − 10 m (2 479,9 m) | vlevo | 3 % aut a dodávek | – | zadavatel („10 m před semaforem“) |
+| místní komunikace u přechodu | ZEBRA_LIP (2 329,2 m) | vlevo | 1 % | 1 % hlavního proudu | zadavatel |
+
+Podíly odbočení a přítoku vlevo jsou předpoklady („extrémně malý podíl“ = 1 %).
+
+* **Odbočení vlevo** zastaví vozidlo v buňce odbočky. Odbočí, až v protisměru bude mezera
+  aspoň 4,1 s (HCM 6th ed., Exhibit 20-11, levé odbočení z hlavní komunikace). Do té doby
+  stojí v jediném pruhu a zdržuje vozidla za sebou. Protisměr se nesimuluje po buňkách. Je to
+  virtuální Poissonův proud s intenzitou (1 − 0,6) / 0,6 × poptávka našeho směru (směrové
+  podíly ve `vstupy.json`) a vlastním proudem náhody `oncoming`.
+* **Vyjíždění zleva** potřebuje mezeru v našem pruhu (`side_entry_ok`) i v protisměru,
+  aspoň 7,1 s (HCM, levé odbočení z vedlejší komunikace). Z II/379 vpravo stačí mezera
+  v našem pruhu.
+* **Pouštění** funguje na všech vjezdech. Nejbližší vozidlo do 45 m před vjezdem, které je
+  ochotné (kamion nebo autobus 0,45, ostatní 0,12, předpoklad) a stihne zastavit, zastaví
+  a pustí jedno vozidlo, i na zelenou. Proti verzi z oddílu 13 je pouštění častější
+  (zadavatel: „auta úplně nepouští“).
+* **Parkoviště**: odbočující vozidlo zaparkuje (`parked` v časové řadě). S pravděpodobností
+  0,8 jde řidič za 30–90 s k přechodu se semaforem a přejde na zastávku (předpoklad P+R).
+
+### Chodci (`events.pedestrians`)
+
+Chodci jsou skupiny po 1–3 lidech (předpoklad) s rychlostí 1,0–1,5 m/s. Přecházejí vozovku
+širokou 7 m. Každá skupina se zaznamená do `pedestrians.parquet` (příchod, začátek a konec
+přecházení, směr, původ) a přehrávač ji vykreslí.
+
+* **Přechod se semaforem (P6):** skupina, která přijde na zelenou pro auta, stiskne tlačítko
+  a čeká. Na červenou pro auta smí vyjít během zelené chodců (7 s, DP Londin 2022, s. 81).
+  Kdo přijde později, počká a stiskne znovu. Četnost: 30 skupin/h, ve špičce 6:45–8:15
+  120/h (předpoklad), k tomu cestující z autobusů v Lipůvce a řidiči z parkoviště.
+* **Zebra v Lipůvce (ZEBRA_LIP):** auta dávají přednost. Skupina vyjde, když na přechodu
+  nestojí vozidlo a nejbližší přijíždějící vozidlo stihne zastavit (mezera ≥ rychlost).
+  Dokud jsou lidé na vozovce, buňka přechodu je pro náš pruh blokovaná. Další lidé se
+  přidají k těm, kdo už přecházejí. Četnost 15 skupin/h, ve špičce 60/h (předpoklad).
+* Test ověřuje, že na semaforu nikdo nevyjde mimo zelenou chodců a přes zebru neprojede
+  žádné vozidlo, dokud jsou na ní lidé.
+
+### Výsledek výchozího běhu S0 (průměr seedů 43–45, buňka 7,5 m)
+
+| veličina | hodnota |
+|---|---|
+| průměrná doba průjezdu Lažany → vyústění II/379 | **549 s** (≈ 9 min) |
+| propustnost koridoru (bez vozidel z vedlejších silnic) | 819 voz/h |
+| nejdelší kolona / nejvíc aut před vstupem do modelu | 1 490 m / 163 aut (kolona sahá **před Lažany**) |
+| kolona způsobená semaforem dosahuje až po | s ≈ 168 m (začátek Lažan) |
+| červená pro auta | 23,5 % času, 199 stisků za 4 h, 13 od cestujících z autobusů |
+| chodci P6 / zebra | 694 / 258 lidí; čekání 14,4 s / 3,4 s |
+| z II/379 a místní komunikace | 509 vozidel, čekání 3,6 s, pouštění 40× |
+| odbočení na parkoviště / do ulice | 92 / 32, čekání na mezeru v protisměru 2,2 s |
+| vřezávání před zipem | 153 |
+
+S časovým násobkem poptávky (1,8 ve špičce) už výchozí simulace ukazuje pondělní obraz:
+kolona od semaforu přes stoupání do Lažan a fronta před vstupem do modelu. Délka kolony je
+citlivá na předpoklady o poptávce a chodcích. Kalibrace podle vlastních počtů (oddíl 12) je
+proto dál nejdůležitější další krok.

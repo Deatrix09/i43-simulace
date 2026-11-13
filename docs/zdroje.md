@@ -27,6 +27,8 @@ Původní podklady jsou uložené v `data/raw/`:
 
 ## Literatura
 
+* Transportation Research Board: Highway Capacity Manual, 6th ed. (2016), kap. 20 (TWSC), Exhibit 20-11 – základní kritické odstupy: levé odbočení z hlavní 4,1 s, levé odbočení z vedlejší 7,1 s (dvoupruhová hlavní komunikace); rychlost chůze 1,07–1,2 m/s.
+
 * K. Nagel, M. Schreckenberg: *A cellular automaton model for freeway traffic*, J. Phys. I France 2 (1992), původní model
 * M. Rickert, K. Nagel, M. Schreckenberg, A. Latour: *Two lane traffic simulations using cellular automata*, Physica A 231 (1996) 534–550, arXiv:cond-mat/9512119 – pravidla přejíždění T1–T4, l = l_o = v + 1, l_o,back = v_max, p_change 1 / 0,5, asymetrická varianta „drž se vpravo“
 * K. Nagel, D. E. Wolf, P. Wagner, P. Simon: *Two-lane traffic rules for cellular automata: A systematic approach*, Phys. Rev. E 58 (1998), arXiv:cond-mat/9712196 – bezpečnostní a podnětové kritérium, evropská asymetrická pravidla, pomalá vozidla (10 % kamionů)
@@ -50,6 +52,7 @@ Původní podklady jsou uložené v `data/raw/`:
 * Vlastní pozorování (11/2026): zastávky Lažany, rozcestí Újezd (na znamení), Lažany a Lipůvka jsou v zálivu; v Lipůvce malý záliv u křižovatky hned za semaforem, při více autobusech druhý zasahuje do vozovky; tlačítko na přechodu se nejvíc mačká 7:00–8:30 (zastávka, škola); kolona v pondělí (někdy v úterý) začíná v půlce Lažan, někdy už před nimi, a táhne se do Lipůvky – proměnlivé podle dne a týdne.
 
 * Vlastní pozorování (11/2026, model v `docs/architektura.md`, oddíl 13): někteří řidiči se zprava „vřezávají“ už před zipem; kamiony i autobusy jezdí levým stoupacím pruhem a zařazují se až na konci; tlačítko se nejčastěji mačká 6:45–8:00 (děti do školy, nejvíc autobusů); z vedlejší silnice zprava u semaforu (II/379) přijíždějí auta a hlavně kamioňáci a autobusáci je pouštějí i na zelenou.
+* Zadavatel (11/2026, model v oddílu 14): naproti zastávce Lipůvka je parkoviště s odbočkou doleva asi 10 m před semaforem; u prvního přechodu v Lipůvce je místní komunikace vlevo (velmi málo aut odbočuje i vyjíždí, část řidičů je pouští); chodci přecházejí na obou přechodech, nejvíc 6:45–8:15; simulovat 6–10 h, podíl kamionů 13 %, poptávka ve špičce 6:45–8:15 ×1,8, nejnižší 9–10 h.
 * Vlastní pozorování z 13. 11. 2026 (podklady §6): nejhorší provoz 6:30–8:30, Po/Út horší, zpoždění autobusu Lysice → Brno.
 * K doměření: doba průjezdu od cedule Lažany k přechodu v Lipůvce, konec kolony při příjezdu,
   stisky tlačítka a délka červené, počty aut a kamionů za 5 minut.
