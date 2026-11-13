@@ -22,12 +22,14 @@ import typer
 
 from i43sim.config import (
     OUTPUT_DIR,
+    Variant,
     list_scenarios,
     load_inputs,
     load_road_data,
     load_scenario,
     scenario_variants,
 )
+from i43sim.schemas import InputsData, RoadData
 
 
 def _robust_stdio() -> None:
@@ -54,18 +56,14 @@ SeedOpt = Annotated[int | None, typer.Option("--seed", help="Seed běhu (výchoz
 
 
 def _not_implemented(what: str) -> None:
-    typer.secho(
-        f"{what}: zatím není implementováno (fáze 1 – kostra projektu).",
-        fg=typer.colors.YELLOW,
-        err=True,
-    )
+    typer.secho(f"{what}: zatím není implementováno.", fg=typer.colors.YELLOW, err=True)
     raise typer.Exit(code=2)
 
 
-def _prepare(scenario: str) -> None:
-    """Load and validate scenario + data; print the variants that would run."""
+def _prepare(scenario: str) -> tuple[RoadData, InputsData, list[Variant]]:
+    """Load and validate scenario + data; return the variants to run."""
     road = load_road_data()
-    load_inputs()
+    inputs = load_inputs()
     sc = load_scenario(scenario)
     try:
         variants = scenario_variants(sc)
@@ -74,14 +72,83 @@ def _prepare(scenario: str) -> None:
         raise typer.Exit(code=1) from exc
     for v in variants:
         v.config.check_against(road)
-        typer.echo(f"  variant {v.label}")
+    return road, inputs, variants
+
+
+SPACETIME_MARKERS = ("P1", "P2", "P4", "P5", "P6")
 
 
 @app.command()
-def run(scenario: ScenarioOpt = "S0", seed: SeedOpt = None) -> None:
+def run(
+    scenario: ScenarioOpt = "S0",
+    seed: SeedOpt = None,
+    out: Annotated[Path, typer.Option("--out", help="Kořen výstupů.")] = OUTPUT_DIR,
+    no_export: Annotated[bool, typer.Option("--no-export", help="Neukládat soubory běhu.")] = False,
+    cell_length: Annotated[
+        float | None,
+        typer.Option("--cell-length", help="Přepíše délku buňky [m]: 7.5 nebo 2.5 (jemná)."),
+    ] = None,
+) -> None:
     """Jeden běh scénáře (všech jeho variant) s daným seedem."""
-    _prepare(scenario)
-    _not_implemented("run")
+    import time
+
+    from i43sim.engine import N_LANES, SimulationEngine
+    from i43sim.export import TrajectoryRecorder
+    from i43sim.road.loader import build_road
+    from i43sim.viz.spacetime import plot_spacetime_from_run
+
+    road, inputs, variants = _prepare(scenario)
+    if cell_length is not None:
+        variants = [
+            Variant(
+                scenario_id=v.scenario_id,
+                label=f"{v.label}@{cell_length:g}m",
+                config=v.config.model_validate(
+                    {**v.config.model_dump(), "grid": {**v.config.grid.model_dump(),
+                                                       "cell_length_m": cell_length}}
+                ),
+            )
+            for v in variants
+        ]  # fmt: skip
+    warned = False
+    for v in variants:
+        cfg = v.config
+        run_seed = cfg.experiment.base_seed if seed is None else seed
+        recorder = None
+        if cfg.output.record_trajectories and not no_export:
+            n_cells = build_road(road, cfg.grid.cell_length_m).n_cells
+            every = max(1, round(cfg.output.record_every_s / cfg.grid.time_step_s))
+            recorder = TrajectoryRecorder(
+                n_cells, N_LANES, cfg.grid.cell_length_m, cfg.grid.time_step_s, every
+            )
+        engine = SimulationEngine(
+            cfg, road, inputs, run_seed, label=v.label, recorder=recorder,
+            scenario_id=v.scenario_id,
+        )  # fmt: skip
+        t0 = time.perf_counter()
+        result = engine.run(None if no_export else out)
+        elapsed = time.perf_counter() - t0
+        if not warned and result.features_not_modelled:
+            typer.secho("Zatím se nemodeluje (výsledky je nezahrnují):", fg=typer.colors.YELLOW)
+            for feat in result.features_not_modelled:
+                typer.secho(f"  - {feat}", fg=typer.colors.YELLOW)
+            warned = True
+        m = result.metrics
+        typer.echo(
+            f"\n{v.label}  seed {run_seed}  ({elapsed:.1f} s)\n"
+            f"  příjezdy / průjezdy:   {m.n_arrivals} / {m.n_vehicles} voz\n"
+            f"  propustnost na konci:  {m.throughput_vph:.0f} voz/h\n"
+            f"  průměrná doba průjezdu: {m.mean_travel_time_s:.0f} s "
+            f"(z toho na silnici {m.mean_travel_time_road_s:.0f} s)\n"
+            f"  max. kolona:           {m.max_queue_length_m:.0f} m "
+            f"(čelo u s = {m.queue_head_s_m:.0f} m)\n"
+            f"  zastavení na vozidlo:  {m.stops_per_vehicle:.2f}\n"
+            f"  max. fronta před vstupem: {m.max_entry_queue_veh} voz"
+        )
+        if result.output_dir:
+            fig = plot_spacetime_from_run(Path(result.output_dir), markers=SPACETIME_MARKERS)
+            fig.savefig(Path(result.output_dir) / "spacetime.png")
+            typer.echo(f"  výstupy: {result.output_dir}")
 
 
 @app.command()
@@ -104,7 +171,16 @@ def plot(
     ] = "spacetime",
 ) -> None:
     """Grafy: časoprostorový diagram, fundamentální diagram, srovnání scénářů, MP4."""
-    _not_implemented("plot")
+    if kind != "spacetime":
+        _not_implemented(f"plot --kind {kind}")
+    from i43sim.viz.spacetime import plot_spacetime_from_run
+
+    if not (run_dir / "meta.json").exists():
+        typer.secho(f"{run_dir} není adresář běhu (chybí meta.json)", fg=typer.colors.RED)
+        raise typer.Exit(code=1)
+    target = run_dir / "spacetime.png"
+    plot_spacetime_from_run(run_dir, markers=SPACETIME_MARKERS).savefig(target)
+    typer.echo(f"Uloženo: {target}")
 
 
 @app.command()
