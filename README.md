@@ -13,7 +13,8 @@ autobusů, zipového zařazování, rychlostního limitu a intenzity dopravy.
 > stoupacím pruhem, přejížděním podle Rickerta et al. (1996), spojením zip / předčasně,
 > pomalými kamiony ve stoupání, semaforem pro chodce na výzvu a autobusy podle GTFS
 > (`i43 run`). Další krok je kalibrace podle vlastního měření (četnost stisků, délka
-> červené, doby průjezdu). Pro kamiony ve stoupání doporučujeme `--cell-length 2.5`.
+> červené, doby průjezdu, počet aut po 5 min). Výchozí buňka 7,5 m odpovídá kapacitě
+> naměřené v Lipůvce (DP Londin 2022) lépe než 2,5 m – viz `docs/architektura.md`, oddíl 12.
 
 ## Úsek
 

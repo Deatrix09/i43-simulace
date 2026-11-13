@@ -43,7 +43,7 @@ Původní podklady jsou uložené v `data/raw/`:
 
 ## Vlastní měření
 
-* Vlastní pozorování (11/2026): zastávky Lažany a Lipůvka jsou v zálivu; v Lipůvce malý záliv u křižovatky hned za semaforem, při více autobusech druhý zasahuje do vozovky; tlačítko na přechodu se nejvíc mačká 7:00–8:30 (zastávka, škola).
+* Vlastní pozorování (11/2026): zastávky Lažany, rozcestí Újezd (na znamení), Lažany a Lipůvka jsou v zálivu; v Lipůvce malý záliv u křižovatky hned za semaforem, při více autobusech druhý zasahuje do vozovky; tlačítko na přechodu se nejvíc mačká 7:00–8:30 (zastávka, škola); kolona v pondělí (někdy v úterý) začíná v půlce Lažan, někdy už před nimi, a táhne se do Lipůvky – proměnlivé podle dne a týdne.
 
 * Vlastní pozorování z 13. 11. 2026 (podklady §6): nejhorší provoz 6:30–8:30, Po/Út horší, zpoždění autobusu Lysice → Brno.
 * K doměření: doba průjezdu od cedule Lažany k přechodu v Lipůvce, konec kolony při příjezdu,

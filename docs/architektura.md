@@ -179,7 +179,7 @@ Pravidla pro 3D přehrávač:
 | S4 Odstup zelených | sweep `signal.min_green_gap_s` ∈ {60, 90, 120} | 3 |
 | S5 Podíl kamionů | sweep `demand.heavy_share` ∈ {0,05; 0,15; 0,25} | 3 |
 | S6 Rychlostní limit | sweep `speed_limits.climb_limit_kmh` ∈ {70, 90} | 2 |
-| S7 Rostoucí intenzita | `demand.profile: constant`, rozsah 600–1800 voz/h, **krok TODO** | – |
+| S7 Rostoucí intenzita | `demand.profile: constant`, 600–1800 voz/h po 100 (krok = volba rozlišení) | 13 |
 | S8 Četnost stisků (rozšíření, otázka 2) | sweep `signal.pedestrian_rate_per_h` ∈ {15, 30, 60, 120} | 4 |
 
 ## 7. Roadmapa (kroky 2–10 ze zadání)
@@ -398,13 +398,15 @@ Spoje IDS JMK z GTFS vjíždějí podle jízdního řádu: linka 301 na začátk
 (s ≈ 158) a 152 od ZŠ Lipůvka (s ≈ 2 431) z boční silnice, když jsou buňky volné a vozidlo
 za nimi nemusí brzdit. Na každé zastávce za vjezdem stojí U(15; 40) s.
 
-* **Zastávky Lažany a Lipůvka jsou v zálivu** (vlastní pozorování 11/2026). Autobus zastaví
+* **Všechny tři zastávky (Lažany, rozcestí Újezd; Lažany; Lipůvka) jsou v zálivu** (vlastní
+  pozorování 11/2026). Autobus zastaví
   v pruhu u zastávky, zajede do zálivu (zmizí z vozovky) a po stání vyjede zpět. Řidiči ho
   pouštějí (Londin 2022, s. 27), takže mu stačí volné buňky.
 * **Záliv v Lipůvce je malý** (u křižovatky hned za semaforem) a vejde se do něj jeden autobus.
   Druhý autobus zastaví v pruhu a blokuje provoz (pozorování; Londin 2022, s. 27 a 48: „druhý
   autobus … zasahuje do vozovky“). Kapacita zálivu v Lažanech (1) je předpoklad.
-* „Lažany, rozcestí Újezd“ (na znamení) – typ zastávky neověřen, model: stání v pruhu.
+* „Lažany, rozcestí Újezd“ je zastávka na znamení, také v zálivu (pozorování). Autobus v modelu
+  staví vždy, protože počet cestujících neznáme.
 
 ### Kde kolona vzniká (metrika)
 
@@ -458,3 +460,39 @@ poptávka 2 000 voz/h nad kapacitou, bez autobusů, 3 seedy, 1 h; s červenou 17
   * kapacitu snižuje něco, co model nemá: zpětné vzdutí od Kuřimi a okružní křižovatky
     (zadání ho vylučuje), odbočování a připojování u II/379 (P7) a chodci na neřízené zebře
     v Lipůvce (s = 2 329) a v Lažanech (s = 809).
+
+### Kdy vznikne kolona až do Lažan (S7, otázka 5)
+
+Validační cíl (vlastní pozorování 11/2026): v pondělí, někdy v úterý, začíná kolona v půlce
+Lažan, někdy už před nimi, a táhne se až do Lipůvky. Je to proměnlivé podle dne a týdne.
+Podle DP Londin 2022 (tab. 3) je v pondělí 7:00–8:00 omezený provoz v délce 4,5–5,9 km
+a zdržení 5–7 min.
+
+S7, konstantní poptávka 600–1 800 voz/h po 100 voz/h (krok je volba rozlišení), seed 43:
+
+| poptávka [voz/h] | 600 | 900 | 1 100 | 1 200 | 1 300 | 1 500 | 1 800 |
+|---|---|---|---|---|---|---|---|
+| 7,5 m: propustnost [voz/h] | 584 | 889 | 1 083 | 1 177 | 1 212 | 1 220 | 1 211 |
+| 7,5 m: doba průjezdu [s] | 196 | 208 | 221 | 251 | 450 | 923 | 1 518 |
+| 7,5 m: kolona od semaforu sahá až po s [m] | 1 942 | 1 935 | 1 860 | 1 710 | **352** | 562 | 720 |
+| 2,5 m: propustnost [voz/h] | 584 | 891 | 1 076 | 1 072 | 1 083 | 1 074 | 1 083 |
+| 2,5 m: doba průjezdu [s] | 179 | 186 | 255 | 616 | 878 | 1 390 | 1 894 |
+| 2,5 m: kolona od semaforu sahá až po s [m] | 2 332 | 2 272 | 1 855 | 2 172 | 1 950 | 1 992 | 1 942 |
+
+* **Buňka 7,5 m** má s 17 s červenou kapacitu ~1 215 voz/h, blízko ~1 300 voz/h naměřeným
+  v Lipůvce (DP Londin 2022, s. 60–62). Od ~1 300 voz/h se kolona od semaforu vzdouvá přes
+  stoupání **až do Lažan**, jak to pozorujeme v pondělí ráno.
+* **Buňka 2,5 m** má s p = 0,2 kapacitu jen ~1 075 voz/h, takže kolona vzniká už na
+  vstupu a k semaforu se nedostane. To je špatné místo. Pro vrstvy 5–6 jsem dříve doporučoval
+  2,5 m kvůli kamionům, ale proti naměřené kapacitě odpovídá lépe **7,5 m (výchozí ze
+  zadání)**. 2,5 m by potřebovala kalibraci p.
+* Poptávka podle `vstupy.json` (CSD 2025 × TP 189, průměr Po–Čt) je ~620–630 voz/h. Aby
+  model vytvořil pozorovanou kolonu, potřebuje ~1 300 voz/h, tedy dvojnásobek, ale blízko
+  odhadu zadání (~1 200 voz/h). Možná vysvětlení: profil TP 189 podceňuje ranní špičku na
+  dojížďkové trase; sčítání měří průjezd, ne poptávku; podíl směru 60 % je předpoklad;
+  pondělí je silnější než průměr. **Pro kalibraci je nejdůležitější vlastní počítání aut
+  směrem na Brno po 5 min** (ideálně v pondělí, před Lažany nebo na začátku Lažan, kde je
+  ještě volný tok).
+* Úsek „Lažany“ ukazuje dosah 0 m vždy. Vozidla tam vjíždějí z fronty před vstupem pomalu,
+  takže na samotném vstupu vzniká krátká „kolona“. Pro otázku 1 se proto používají úseky
+  spojení a semafor.
