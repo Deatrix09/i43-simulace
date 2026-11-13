@@ -180,7 +180,8 @@ def test_bus_passengers_press_after_walking_back() -> None:
     assert len(presses) >= expected - 1  # walks still under way at the end may be cut off
     for _, p in presses.iterrows():
         dt = p["t_s"] - stops[stops["ref"] == p["ref"]]["t_s"]
-        assert ((dt >= 20 - 1e-6) & (dt <= 30 + 1e-6)).any()
+        # stop events carry the end of the tick, the walk starts in its middle (±0.5 s)
+        assert ((dt >= 20 - 0.5 - 1e-3) & (dt <= 30 + 1e-3)).any()
     assert set(presses["t_s"]).issubset(set(np.round(e.signal.presses, 4)) | set(presses["t_s"]))
     off = config(signal={"bus_press_probability": 0.0})
     e0, _ = run(off)

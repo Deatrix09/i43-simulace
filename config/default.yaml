@@ -169,15 +169,18 @@ demand:
   profile: quarter_hourly         # vstupy.demand.quarter_hourly (odhad TP 189 × CSD 2025)
   scale: 1.0                      # vstupy.demand.scenario_factors.s0_base
   constant_vph: null              # jen pro profile: constant (S7)
-  heavy_share: 0.13               # zadavatel (11/2026): podíl kamionů 13 %; S5 přepisuje
+  heavy_share: null               # null = podíly typů ze sčítání (CSD 2025 × TP 189, ráno ~8 %
+                                  # těžkých: ~6 % souprav, ~2 % sólo); zadavatel 11/2026: 13 % bylo
+                                  # moc, vráceno na data. S5 přepisuje.
   mix: profile                    # podíly typů z čtvrthodinového profilu
   # Časový násobek poptávky navíc ke `scale` (profil TP 189 × CSD podceňuje ranní špičku na
   # dojížďkové trase; kolona do Lažan vzniká až při ~1 200–1 300 voz/h, viz oddíl 12).
-  # Špička 1,8 zadal zadavatel (11/2026); ostatní hodnoty jsou PŘEDPOKLAD tak, aby
-  # nejnižší poptávka byla 9–10 h a nejvyšší 6:45–8:15.
+  # Špička: zadavatel (11/2026) chce ~1 200 voz/h jako S7 1 200 – základ 6:45–8:15 je v průměru
+  # ~613 voz/h, ×1,95 → 1 120–1 235 voz/h (průměr ~1 200). Ostatní hodnoty jsou PŘEDPOKLAD tak,
+  # aby nejnižší poptávka byla 9–10 h a nejvyšší 6:45–8:15.
   scale_profile:
     - ["05:45", "06:45", 1.4]
-    - ["06:45", "08:15", 1.8]
+    - ["06:45", "08:15", 1.95]
     - ["08:15", "09:00", 1.3]
     - ["09:00", "10:00", 1.0]
 

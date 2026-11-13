@@ -27,7 +27,7 @@ npm run lint       # ESLint + Prettier
 npm test           # Vitest: loader, hodiny, semafor, geometrie pruhů, interpolace vozidel
 ```
 
-V gitu je jen malý ukázkový běh `public/runs/sample_S0/` (S0, seed 43, výřez 7:00–7:40, 4,8 MB).
+V gitu je jen malý ukázkový běh `public/runs/sample_S0/` (S0, seed 43, výřez 7:00–7:30).
 Ostatní běhy a `index.json` git ignoruje. Bez `index.json` se nabídne jen ukázka.
 
 Parametry URL: `?run=<id>`, `&t=7:30` (čas), `&view=overview|lazany|climb|merge|signal`,

@@ -624,11 +624,11 @@ bez II/379, špička 60 stisků/h, bez stisků z autobusů):
 | parametr | hodnota | zdroj |
 |---|---|---|
 | okno | zahřívání 5:45–6:00, měří se **6:00–10:00** (4 h) | zadavatel |
-| podíl kamionů (`demand.heavy_share`) | **0,13** | zadavatel |
-| časový násobek poptávky (`demand.scale_profile`) | 5:45–6:45 ×1,4; **6:45–8:15 ×1,8**; 8:15–9:00 ×1,3; 9:00–10:00 ×1,0 | 1,8 a „nejméně 9–10, nejvíc 6:45–8:15“ zadal zadavatel; ostatní hodnoty předpoklad |
+| podíl kamionů (`demand.heavy_share`) | ze sčítání (null): ráno ~8 % těžkých (~5,6 % souprav, ~2,3 % sólo), ~82 % osobních aut | CSD 2025 × TP 189; 13 % bylo podle zadavatele moc |
+| časový násobek poptávky (`demand.scale_profile`) | 5:45–6:45 ×1,4; **6:45–8:15 ×1,95**; 8:15–9:00 ×1,3; 9:00–10:00 ×1,0 | špička ~1 200 voz/h jako S7 1 200 a „nejméně 9–10, nejvíc 6:45–8:15“ zadal zadavatel; ostatní hodnoty předpoklad |
 | poptávka po 8:45 | hodinové hodnoty `vstupy.demand.hourly` (TP 189), stejné ve 4 čtvrthodinách | kvartálový profil v datech končí 8:45 |
 
-Výsledná poptávka je 641 voz/h v 6:00, 1 037–1 140 voz/h v 6:45–8:15, ~815 voz/h v 8:15–9:00
+Výsledná poptávka je 641 voz/h v 6:00, 1 123–1 235 voz/h v 6:45–8:15 (průměr ~1 200), ~815 voz/h v 8:15–9:00
 a 605 voz/h v 9:00–10:00. Test `test_demand_time_factors_and_extension_to_10` hlídá, že
 špička je nejvyšší a 9–10 h nejnižší.
 
@@ -674,7 +674,7 @@ přecházení, směr, původ) a přehrávač ji vykreslí.
 * Test ověřuje, že na semaforu nikdo nevyjde mimo zelenou chodců a přes zebru neprojede
   žádné vozidlo, dokud jsou na ní lidé.
 
-### Výsledek výchozího běhu S0 (průměr seedů 43–45, buňka 7,5 m)
+### Výsledek výchozího běhu S0 (průměr seedů 43–45, buňka 7,5 m; při špičce ×1,8 a 13 % kamionů – aktuální hodnoty v oddílu 15)
 
 | veličina | hodnota |
 |---|---|
