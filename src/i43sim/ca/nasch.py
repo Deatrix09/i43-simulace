@@ -287,14 +287,45 @@ def exact_flow_vmax1(density: FloatArray, p_slowdown: float) -> FloatArray:
 # --------------------------------------------------------------------------------- open
 
 
+#: Gap of the first vehicle when nothing is ahead (open road end) [cells].
+FREE_GAP = 1_000_000
+
+
+def gaps_open(x: IntArray, length_cells: IntArray, blocked_cells: IntArray) -> IntArray:
+    """Free cells in front of each vehicle on an open lane.
+
+    The gap is limited by the rear of the leader (``x[i+1] - L[i+1] - x[i]``) and by the
+    next blocked cell downstream (``b - x[i] - 1``); the most downstream vehicle with no
+    obstacle ahead gets :data:`FREE_GAP` (it simply leaves the road).
+
+    Args:
+        x: Head cells, sorted ascending [cells].
+        length_cells: Occupied cells per vehicle [cells].
+        blocked_cells: Sorted indices of cells acting as obstacles [cells].
+    """
+    n = x.size
+    gap = np.full(n, FREE_GAP, dtype=np.int64)
+    if n == 0:
+        return gap
+    if n > 1:
+        gap[:-1] = x[1:] - length_cells[1:] - x[:-1]
+    if blocked_cells.size:
+        idx = np.searchsorted(blocked_cells, x, side="right")
+        has = idx < blocked_cells.size
+        to_block = blocked_cells[np.minimum(idx, blocked_cells.size - 1)] - x - 1
+        gap = np.where(has, np.minimum(gap, to_block), gap)
+    if np.any(gap < 0):
+        raise RuntimeError("overlapping vehicles detected (negative gap)")
+    return gap
+
+
 def step_open(
     x: IntArray,
     v: IntArray,
     length_cells: IntArray,
-    vmax_per_cell: IntArray,
-    vmax_per_vehicle: IntArray,
+    vmax: IntArray,
     p: FloatArray,
-    blocked: NDArray[np.bool_],
+    blocked_cells: IntArray,
     rng: np.random.Generator,
 ) -> tuple[IntArray, IntArray]:
     """One NaSch update of a single open lane (layer 3).
@@ -303,14 +334,18 @@ def step_open(
         x: Head cell of each vehicle, sorted ascending [cells].
         v: Speeds [cells/step].
         length_cells: Occupied cells per vehicle [cells].
-        vmax_per_cell: Speed limit map of the lane [cells/step].
-        vmax_per_vehicle: Vehicle cap (legal limit, grade) [cells/step].
+        vmax: v_max of each vehicle at its head cell – road limit, legal cap and (later)
+            grade combined by the caller [cells/step].
         p: Slowdown probability per vehicle [-].
-        blocked: Cells that act as an obstacle (red signal, lane end) [bool per cell].
+        blocked_cells: Sorted indices of cells acting as obstacles (red signal, lane end)
+            [cells].
         rng: Random generator of this run.
 
     Returns:
         New positions (may exceed the road end – the caller removes exited vehicles)
         and speeds.
     """
-    raise NotImplementedError
+    v = accelerate(v, vmax)
+    v = brake_to_gap(v, gaps_open(x, length_cells, blocked_cells))
+    v = randomize(v, p, rng)
+    return move(x, v), v
