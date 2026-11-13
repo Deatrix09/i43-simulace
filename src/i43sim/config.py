@@ -101,15 +101,20 @@ class LaneConfig(_Cfg):
     second_lane_start_point: str = Field(description="point code where lane 2 starts")
     second_lane_end_point: str = Field(description="point code where lane 2 ends (merge)")
     trucks_keep_right: bool
-    gap_ahead_cells: int | None = Field(default=None, ge=0)
-    gap_behind_cells: int | None = Field(default=None, ge=0)
-    p_change: float | None = Field(default=None, ge=0, le=1)
+    rule_set: Literal["asymmetric", "symmetric"] = Field(
+        description="Rickert et al. 1996: asymmetric = keep right (return whenever safe)"
+    )
+    lookahead_extra_cells: int = Field(ge=0, description="l = l_o = v + this [cells]")
+    p_change: float = Field(ge=0, le=1, description="probability of a voluntary change [-]")
 
 
 class MergeConfig(_Cfg):
     """Behaviour at the end of the climbing lane (zip vs. early merge)."""
 
     strategy: Literal["zip", "early"]
+    zip_zone_points: tuple[str, str] = Field(
+        description="points whose distance gives the zip merge zone before the lane end"
+    )
     early_merge_distance_m: float | None = Field(default=None, gt=0)
 
 
@@ -201,6 +206,7 @@ class SimulationConfig(_Cfg):
             self.lanes.second_lane_start_point,
             self.lanes.second_lane_end_point,
             self.signal.point,
+            *self.merge.zip_zone_points,
         ):
             road.point(code)
         for seg in self.speed_limits.climb_segments:

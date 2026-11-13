@@ -31,13 +31,23 @@ lanes:
   second_lane_start_point: P2     # usek.json: začátek stoupacího pruhu
   second_lane_end_point: P4       # usek.json: konec stoupacího pruhu (spojení 2→1)
   trucks_keep_right: true         # zadání: kamiony se drží vpravo
-  gap_ahead_cells: null           # TODO doplnit: volné buňky vpředu v cílovém pruhu (zdroj: doplnit)
-  gap_behind_cells: null          # TODO doplnit: volné buňky vzadu v cílovém pruhu (zdroj: doplnit)
-  p_change: null                  # TODO doplnit: pravděpodobnost přejetí, je-li možné (zdroj: doplnit)
+  # Pravidla přejíždění: Rickert, Nagel, Schreckenberg & Latour (1996), Physica A 231, 534–550.
+  # Změna pruhu, když: gap < l (podnět), gap_o > l_o, gap_o,back > l_o,back, rand < p_change;
+  # l = l_o = v + 1, l_o,back = v_max (v_max nejrychlejšího typu v dané buňce).
+  rule_set: asymmetric            # Rickert 1996: „vrátit se vpravo, kdykoli je to bezpečné“
+                                  # = jízda vpravo, předjíždění vlevo (zákon 361/2000 Sb.)
+  lookahead_extra_cells: 1        # Rickert 1996: l = l_o = v + 1
+  p_change: 0.5                   # Rickert 1996 testují 1 a 0,5; 0,5 tlumí „ping-pong“ ~5×
+                                  # a tok skoro nemění. Kalibrovat (krok 7).
 
 merge:
-  strategy: zip                   # TODO doplnit: skutečné chování ověřit pozorováním (S3 porovná obě)
-  early_merge_distance_m: null    # TODO doplnit: zadání říká jen „stovky metrů předem“ (zdroj: doplnit)
+  strategy: zip                   # zadání: zip = střídání až na konci pruhu; S3 porovná obě.
+                                  # Skutečné chování v Lipůvce ověřit pozorováním.
+  zip_zone_points: [P3, P4]       # usek.json: vyznačené spojení (turn:lanes merge_to_right),
+                                  # 157,8 m před koncem pruhu = zóna povinného zařazení u zipu
+  early_merge_distance_m: 402.3   # InTrans/Iowa State (2015), Modeling Merging Behavior at
+                                  # Lane Drops, s. 29: early merge = zákaz vjezdu do končícího
+                                  # pruhu ¼ míle (402 m) před koncem. Zadání: „stovky metrů“.
 
 signal:
   enabled: true
