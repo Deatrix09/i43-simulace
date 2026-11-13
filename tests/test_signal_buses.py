@@ -167,7 +167,7 @@ def test_nobody_crosses_on_red_and_gap_is_kept() -> None:
     starts = np.array([s for s, _ in sig.red_intervals])
     ends = np.array([b for _, b in sig.red_intervals])
     assert (starts[1:] - ends[:-1] >= 30 - 1e-9).all()
-    assert np.allclose(ends - starts, 10)
+    assert np.allclose(ends - starts, cfg.signal.red_duration_s)
     # crossing moves: head before the signal cell in step k-1, at/after it in step k
     t = traj.sort_values(["vehicle_id", "step"])
     prev = t.groupby("vehicle_id")["head_cell"].shift(1)
@@ -195,7 +195,11 @@ def test_signal_creates_queue_in_signal_zone() -> None:
 
 
 def test_buses_serve_all_stops_and_leave() -> None:
-    e, traj = run_recorded(config(signal={"enabled": False}), seed=4)
+    """Stops without bays: the bus dwells in the lane."""
+    e, traj = run_recorded(
+        config(signal={"enabled": False}, buses={"bay_capacity": {"Lažany": 0, "Lipůvka": 0}}),
+        seed=4,
+    )
     ev = e.events_table()
     exited = set(ev.loc[ev["event"] == "bus_exit", "ref"])
     trips = {t.trip_id: t for t in e.bus_trips}
@@ -213,6 +217,49 @@ def test_buses_serve_all_stops_and_leave() -> None:
     assert m.n_buses > 0 and m.bus_travel_time_s > 0 and m.bus_lost_time_s >= 0
     # buses are not counted among the demand vehicles
     assert m.n_vehicles + m.n_buses <= e.n_exited
+
+
+def test_bays_take_buses_off_the_lane_and_overflow_stays_in_lane() -> None:
+    # long dwells make buses meet at Lipůvka: the bay holds one, the next one waits in the lane
+    cfg = config(signal={"enabled": False}, buses={"dwell_time_s": [600, 600]})
+    e, traj = run_recorded(cfg, seed=4)
+    ev = e.events_table()
+    lip = ev[ev["s_m"].round(1).eq(2530.0) | ev["event"].eq("bus_bay_out")]
+    bay_in = ev[ev["event"].eq("bus_bay_in") & ev["s_m"].round(1).eq(2530.0)]
+    stops = ev[ev["event"].eq("bus_stop_start") & ev["s_m"].round(1).eq(2530.0)]
+    assert len(bay_in) >= 1
+    assert len(stops) > len(bay_in)  # some bus found the bay full and stopped in the lane
+    # bay occupancy never exceeds its capacity (1)
+    cell_s = (e.road.cell_of(2530.0) + 1) * e.cell_m
+    occ = 0
+    for _, row in lip.sort_values("t_s", kind="stable").iterrows():
+        if row["event"] == "bus_bay_in":
+            occ += 1
+        elif row["event"] == "bus_bay_out" and abs(row["s_m"] - cell_s) < 1e-6:
+            occ -= 1
+        assert 0 <= occ <= 1
+    # a bus in the bay is not on the carriageway: its id is missing from the trajectories
+    first = bay_in.iloc[0]
+    vid = e.bus_vid[first["ref"]]
+    t_in = first["t_s"]
+    rows = traj[(traj["vehicle_id"] == vid) & (traj["t_s"] > t_in) & (traj["t_s"] < t_in + 590)]
+    assert rows.empty
+
+
+def test_peak_window_raises_press_rate() -> None:
+    p = SignalParams(17, 3, 30, 10.0, peak_rate_per_h=100.0, peak_window_s=(1000.0, 2000.0))
+    assert p.rate_per_h_at(999) == 10.0 and p.rate_per_h_at(1500) == 100.0
+    assert p.rate_per_h_at(2000) == 10.0 and p.max_rate_per_h == 100.0
+    env = simpy.Environment()
+    sig = PedestrianSignal(cell=0, params=SignalParams(
+        17, 3, 30, 30.0, peak_rate_per_h=300.0, peak_window_s=(0.0, 36_000.0)))  # fmt: skip
+    env.process(pedestrian_process(env, sig, np.random.default_rng(3)))
+    env.run(until=72_000)
+    t = np.array(sig.presses)
+    assert (t < 36_000).sum() == pytest.approx(3000, rel=0.06)
+    assert (t >= 36_000).sum() == pytest.approx(300, rel=0.2)
+    with pytest.raises(ValueError):
+        SignalParams(17, 3, 30, 10.0, peak_rate_per_h=100.0)
 
 
 def test_default_run_reproducible_with_signal_and_buses() -> None:
