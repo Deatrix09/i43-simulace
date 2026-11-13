@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -22,6 +22,9 @@ from i43sim.config import DemandConfig, VehicleConfig
 from i43sim.schemas import InputsData
 from i43sim.vehicles.fleet import VehicleMix
 from i43sim.vehicles.types import VehicleKind
+
+if TYPE_CHECKING:
+    from i43sim.events.buses import BusTrip
 
 #: Length of one demand interval of the quarter-hourly profile [s].
 QUARTER_S = 900.0
@@ -71,6 +74,7 @@ class Arrival:
 
     t_s: float
     kind: VehicleKind
+    trip: BusTrip | None = None  # set for timetable buses entering at s = 0
 
 
 def build_demand(
