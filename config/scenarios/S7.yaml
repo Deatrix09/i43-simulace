@@ -12,4 +12,4 @@ sweep:
   range:
     start: 600    # zadání / vstupy.demand.scenario_factors.s7_range_vph
     stop: 1800
-    step: null    # TODO doplnit: krok intenzity (zdroj: doplnit)
+    step: 100     # volba rozlišení (zadání dává jen rozsah 600–1 800 voz/h)

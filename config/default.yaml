@@ -88,10 +88,11 @@ buses:
   enabled: true
   dwell_time_s: [15, 40]          # vstupy.buses.dwell_time_s: návrh – doměřit
   bay_capacity:                   # zastávky v zálivu (vlastní pozorování 11/2026), počet autobusů
+    "Lažany, rozcestí Újezd": 1   # zastávka na znamení v zálivu (pozorování); kapacita: předpoklad
     "Lažany": 1                   # záliv – kapacita 1 autobus: předpoklad
     "Lipůvka": 1                  # malý záliv u křižovatky hned za semaforem; druhý autobus
                                   # zasahuje do vozovky (pozorování; Londin 2022, s. 27 a 48)
-  # „Lažany, rozcestí Újezd“ (na znamení) – typ neověřen, model: stání v jízdním pruhu
+  # Zastávka na znamení: autobus v modelu staví vždy (počet výstupů/nástupů neznáme).
   bay_exit_priority: true         # řidiči autobus ze zastávky pouštějí (Londin 2022, s. 27)
 
 demand:
