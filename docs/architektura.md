@@ -222,6 +222,15 @@ Pravidla přehrávače (`viewer3d/src/scene/vehicles.ts`):
   šířka pruhu (3,5 m) a tvar zálivu jsou jen vizuální, v datech nejsou.
 * Semafor svítí červeně přesně v intervalech `signal.red` [od, do).
 
+**Spouštění simulací z přehrávače.** V `npm run dev` má přehrávač panel „Simulace“.
+Plugin dev serveru `viewer3d/sim-api.ts` nabízí `GET /api/scenarios`
+(`uv run i43 scenarios --json`: scénáře, varianty a hodnoty parametrů) a `POST /api/run`.
+Ten spustí `uv run i43 export --scenario … --variant … --seed … --set klíč=hodnota` a
+vrátí id běhu, který se pak načte. Měnitelné parametry definuje `src/i43sim/catalog.py`
+(`EDITABLE_PARAMS`). Dev server pustí jen tyto klíče s hodnotou deklarovaného typu a rozsahu,
+proces spouští bez shellu a nanejvýš jeden najednou. Sloučenou konfiguraci znovu validuje
+pydantic a `check_against`. Statický build zůstává čistý přehrávač.
+
 Ověření (`npm run check-page` + `uv run python scripts/check_viewer.py`): vykreslené polohy
 promítnuté zpět na osu se v 13 časech liší od `trajectories.parquet` nejvýš o 0,01 m (limit
 ± 1 buňka). Autobusy v zálivu sedí s intervaly `bus_bay_in/out`. Lampa semaforu v 1 016

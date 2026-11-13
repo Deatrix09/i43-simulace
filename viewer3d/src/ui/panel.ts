@@ -39,7 +39,12 @@ export class Panel {
   private recCtrl: Controller;
   private runCtrl: Controller;
 
-  constructor(runs: RunIndexEntry[], current: string, a: PanelActions) {
+  constructor(
+    runs: RunIndexEntry[],
+    current: string,
+    private readonly actions: PanelActions,
+  ) {
+    const a = actions;
     this.gui = new GUI({ title: 'I/43 přehrávač' });
     this.state = {
       run: current,
@@ -52,12 +57,9 @@ export class Panel {
       camera: 'orbit',
     };
     const s = this.state;
-    const options = Object.fromEntries(
-      runs.map((r) => [`${r.id} (${r.label}, seed ${r.seed})`, r.id]),
-    );
     const fRun = this.gui.addFolder('Běh');
     this.runCtrl = fRun
-      .add(s, 'run', options)
+      .add(s, 'run', Panel.runOptions(runs))
       .name('běh (public/runs)')
       .onChange((id: string) => a.selectRun(id));
 
@@ -80,7 +82,7 @@ export class Panel {
     fPlay.add(s, 'jump').name('skok na čas (H:MM)');
     fPlay.add(btn, 'jumpTo').name('⤳ skočit');
 
-    const fView = this.gui.addFolder('Zobrazení');
+    const fView = this.gui.addFolder('Zobrazení').close();
     fView
       .add(s, 'color', { 'podle typu': 'kind', 'podle rychlosti': 'speed' })
       .name('barva vozidel')
@@ -107,7 +109,7 @@ export class Panel {
       fCam.add(presets, p).name(`◎ ${PRESET_LABELS[p]}`);
     }
 
-    const fCap = this.gui.addFolder('Export');
+    const fCap = this.gui.addFolder('Export').close();
     const cap = { png: () => a.snapshot(), rec: () => a.toggleRecording() };
     fCap.add(cap, 'png').name('📷 snímek PNG');
     this.recCtrl = fCap.add(cap, 'rec').name('⏺ nahrávat WebM');
@@ -128,6 +130,24 @@ export class Panel {
 
   setRecording(rec: boolean): void {
     this.recCtrl.name(rec ? '⏹ zastavit nahrávání' : '⏺ nahrávat WebM');
+  }
+
+  static runOptions(runs: RunIndexEntry[]): Record<string, string> {
+    return Object.fromEntries(
+      runs.map((r) => [
+        r.id === 'sample_S0' ? `ukázka S0 · seed ${r.seed}` : `${r.label} · seed ${r.seed}`,
+        r.id,
+      ]),
+    );
+  }
+
+  /** Replace the list of runs (after a new simulation) and select `current`. */
+  setRuns(runs: RunIndexEntry[], current: string): void {
+    this.state.run = current;
+    this.runCtrl = this.runCtrl
+      .options(Panel.runOptions(runs))
+      .name('běh (public/runs)')
+      .onChange((id: string) => this.actions.selectRun(id));
   }
 
   setRun(id: string): void {

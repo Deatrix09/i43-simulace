@@ -165,3 +165,38 @@ export interface RunData {
   vehicles: VehicleTable;
   series: Series;
 }
+
+// ------------------------------------------------------------------ simulation catalogue
+// (`uv run i43 scenarios --json`, served by the dev server at /api/scenarios)
+
+export type SimValue = number | string | boolean | null;
+
+export interface SimParam {
+  key: string;
+  label: string;
+  kind: 'number' | 'bool' | 'select';
+  min?: number;
+  max?: number;
+  step?: number;
+  nullable?: boolean;
+  options?: SimValue[];
+}
+
+export interface SimVariant {
+  label: string;
+  params: Record<string, SimValue>;
+  seed: number;
+}
+
+export interface SimScenario {
+  id: string;
+  name: string;
+  description: string;
+  variants: SimVariant[];
+  error?: string;
+}
+
+export interface SimCatalog {
+  params: SimParam[];
+  scenarios: SimScenario[];
+}

@@ -12,6 +12,7 @@ import { buildTerrain } from './scene/terrain';
 import { KIND_LABELS, VehicleLayer, VehicleSampler, type ColorMode } from './scene/vehicles';
 import { Hud } from './ui/hud';
 import { Panel } from './ui/panel';
+import { fetchCatalog, SimPanel } from './ui/simPanel';
 
 const RUNS_BASE = './runs/';
 
@@ -118,6 +119,9 @@ class App {
       snapshot: () => void this.savePng(),
       toggleRecording: () => void this.toggleRecording(),
     });
+    void fetchCatalog().then(
+      (cat) => new SimPanel(this.panel.gui, cat, (id) => this.reloadRuns(id), entry.scenario_id),
+    );
     if (params.has('nogui')) this.panel.gui.hide();
     if (params.has('nohud')) this.hud.visible = false;
     await this.selectRun(entry.id);
@@ -129,6 +133,13 @@ class App {
     this.rig.preset(view ?? 'overview');
     this.ready = true;
     requestAnimationFrame((t) => this.loop(t));
+  }
+
+  /** Reload index.json (a new run was exported) and show run `id`. */
+  async reloadRuns(id: string): Promise<void> {
+    this.runs = await loadIndex(this.fetcher);
+    this.panel.setRuns(this.runs, id);
+    await this.selectRun(id);
   }
 
   async selectRun(id: string): Promise<void> {
@@ -540,6 +551,8 @@ const api = {
     };
   },
   fps: () => app.fps,
+  /** Manifest of the run shown now (checks after a simulation from the panel). */
+  manifest: () => app.world!.run.manifest,
 };
 
 declare global {

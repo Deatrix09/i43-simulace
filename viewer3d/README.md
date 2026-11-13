@@ -1,8 +1,12 @@
 # viewer3d – 3D přehrávač simulace I/43
 
-Statická webová aplikace (Vite + TypeScript + Three.js) přehrává jeden běh simulace ve 3D.
+Webová aplikace (Vite + TypeScript + Three.js) přehrává jeden běh simulace ve 3D.
 Simulace se v prohlížeči nepočítá. Přehrávač čte soubory, které vyexportuje Python
-(`uv run i43 export`), a běží bez backendu a offline (žádné mapové API ani klíče).
+(`uv run i43 export`), a běží offline (žádné mapové API ani klíče).
+
+Při `npm run dev` jde novou simulaci spustit přímo z přehrávače (panel **Simulace**). Dev
+server na pozadí zavolá `uv run i43 export` a hotový běh se sám načte. Statický build
+(`npm run build`) je jen přehrávač bez backendu.
 
 ## Spuštění
 
@@ -17,7 +21,7 @@ uv run i43 export --scenario S7 --variant 1800 --from 07:00 --to 08:00          
 # 2) přehrávač
 cd viewer3d
 npm install
-npm run dev        # http://localhost:5173  (výběr běhu z public/runs/index.json)
+npm run dev        # http://localhost:5173  (výběr běhu, spouštění simulací z panelu)
 npm run build      # typová kontrola + dist/ (statický web, otevře se přes npm run preview)
 npm run lint       # ESLint + Prettier
 npm test           # Vitest: loader, hodiny, semafor, geometrie pruhů, interpolace vozidel
@@ -52,6 +56,28 @@ HUD ukazuje:
 - délku kolony před spojením a před semaforem (`queue_spojeni_m`, `queue_semafor_m` ze simulace),
 - časoprostorový diagram celého běhu s kurzorem.
 
+## Spouštění simulací z přehrávače (panel „Simulace“, jen `npm run dev`)
+
+1. Vyber scénář S0–S8, u S3, S4, S5, S6, S7 a S8 i variantu, a seed.
+2. V části „Parametry“ uprav hodnoty. Výchozí jsou hodnoty zvolené varianty, „↺“ je vrátí.
+   Měnit jde:
+   - násobek poptávky, konstantní poptávka (S7), podíl kamionů a délka buňky,
+   - semafor (zapnutý, délka červené, min. odstup červených, četnost stisků mimo špičku a ve špičce),
+   - zip × předčasné zařazení a konec stoupacího pruhu (P4, nebo P6 = bez spojení),
+   - limit mimo obec, autobusy a pomalé kamiony ve stoupání.
+3. „▶ Spustit simulaci“ spustí celý běh (06:15–08:30). S0 trvá asi 5 s, zahlcený S7 déle.
+   Stav ukazuje uplynulý čas. Hotový běh se přidá do seznamu „Běh“ a hned se načte.
+
+Seznam parametrů je jediný a je v `src/i43sim/catalog.py`. Dev server (`sim-api.ts`)
+pošle do `i43 export --set` jen klíče z tohoto seznamu s hodnotou správného typu a rozsahu,
+proces spouští bez shellu a vždy jen jednu simulaci najednou. Stejné nastavení dává stejné
+id běhu (`S0_seed43_<hash>`), takže se jen přepíše. Totéž z příkazové řádky:
+
+```powershell
+uv run i43 scenarios                                         # scénáře, varianty, parametry
+uv run i43 export -s S0 --seed 7 --set signal.red_duration_s=25 --set demand.scale=1.5
+```
+
 ## Nahrávání a kontroly (`npm run record`)
 
 Skript `scripts/record.mjs` spustí Vite server a ovládá stránku přes Playwright
@@ -64,6 +90,7 @@ npm run record -- --mode png   --run sample_S0 --from 7:30 --to 7:31 --fps 10   
 npm run record -- --mode webm  --run sample_S0 --from 7:21 --seconds 60 --speed 1 --view signal
 npm run record -- --mode fps   --run sample_S0 --at 7:30 --speed 10 [--stress 500]
 npm run check-page -- --run sample_S0                                  # konzole, semafor, staničení, polohy
+npm run record -- --mode ui-sim --red 25        # přes panel Simulace změní červenou, spustí S0, ověří načtený běh
 uv run python ../scripts/check_viewer.py captures/check_sample_S0.json    # polohy vs. trajectories.parquet
 ```
 

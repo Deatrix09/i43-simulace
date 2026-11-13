@@ -129,6 +129,35 @@ async function main() {
         `fps: ${r.fps.toFixed(1)} (${r.frames} snímků za 10 s, max. ${r.maxDrawn} vozidel, ` +
           `CPU na snímek průměr ${r.cpuMeanMs.toFixed(2)} ms, max. ${r.cpuMaxMs.toFixed(2)} ms)`,
       );
+    } else if (args.mode === 'ui-sim') {
+      // end-to-end: change „červená [s]“ in the Simulace panel, run S0, check the loaded run
+      const red = Number(args.red ?? 25);
+      const row = page.locator('.lil-gui .lil-controller', { hasText: 'červená [s]' }).first();
+      await row.waitFor({ timeout: 60000 });
+      const input = row.locator('input').first();
+      await input.fill(String(red));
+      await input.press('Enter');
+      await page.locator('.lil-gui button', { hasText: 'Spustit simulaci' }).first().click();
+      const status = page.locator('.lil-gui .lil-controller', { hasText: 'stav' }).locator('input');
+      await page.waitForFunction(
+        (el) => /hotovo|chyba/.test(el.value),
+        await status.elementHandle(),
+        { timeout: 600000, polling: 500 },
+      );
+      const text = await status.inputValue();
+      const loaded = await page.evaluate(() => window.__i43.manifest());
+      const reds = loaded.signal.red.slice(0, -1).map(([a, b]) => b - a);
+      const ok = /hotovo/.test(text) && reds.every((d) => Math.abs(d - red) < 1e-3); // float32 event times;
+      await page.evaluate(() => window.__i43.preset('signal'));
+      await page.waitForTimeout(500);
+      const file = join(args.out, `ui-sim_${loaded.run.id}.png`);
+      await page.screenshot({ path: file });
+      console.log(`stav: ${text}`);
+      console.log(
+        `načtený běh: ${loaded.run.id} (${loaded.run.label}), červené ${reds.length}× po ${[...new Set(reds.map((d) => d.toFixed(2)))].join(', ')} s`,
+      );
+      console.log(`snímek: ${file}`);
+      if (!ok) process.exitCode = 1;
     } else if (args.mode === 'check') {
       const manifest = JSON.parse(
         await readFile(join(ROOT, 'public', 'runs', args.run, 'manifest.json'), 'utf8'),

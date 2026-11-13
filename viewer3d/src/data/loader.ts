@@ -41,7 +41,7 @@ export type Fetcher = (path: string) => Promise<ArrayBuffer>;
 /** Browser fetcher relative to `base` (e.g. "./runs/"). */
 export function httpFetcher(base: string): Fetcher {
   return async (path) => {
-    const res = await fetch(base + path);
+    const res = await fetch(base + path, { cache: 'no-cache' }); // runs can be re-exported
     if (!res.ok) throw new Error(`${base + path}: HTTP ${res.status}`);
     return res.arrayBuffer();
   };
