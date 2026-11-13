@@ -47,7 +47,7 @@ def test_module_imports_and_is_documented(name: str) -> None:
 
 
 def test_stubs_raise_not_implemented() -> None:
-    from i43sim.ca import nasch
+    from i43sim.ca import lanes
 
     with pytest.raises(NotImplementedError):
-        nasch.step_open(*([None] * 8))  # type: ignore[arg-type]
+        lanes.lane_change_step(None, None, None, None)  # type: ignore[arg-type]
