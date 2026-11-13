@@ -47,7 +47,7 @@ def test_module_imports_and_is_documented(name: str) -> None:
 
 
 def test_stubs_raise_not_implemented() -> None:
-    from i43sim.events import signal
+    from i43sim import experiments
 
     with pytest.raises(NotImplementedError):
-        signal.signal_controller(None, None)  # type: ignore[arg-type]
+        experiments.run_seeds(1, 2)

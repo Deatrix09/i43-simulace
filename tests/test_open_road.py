@@ -17,7 +17,13 @@ from i43sim.config import (
 )
 from i43sim.engine import N_LANES, RandomStreams, SimulationEngine
 from i43sim.events.arrivals import DemandProfile, arrival_times, build_demand
-from i43sim.export import TrajectoryRecorder, read_meta, read_occupancy, read_trajectories
+from i43sim.export import (
+    TrajectoryRecorder,
+    read_events,
+    read_meta,
+    read_occupancy,
+    read_trajectories,
+)
 from i43sim.road.loader import build_road
 from i43sim.vehicles.fleet import Fleet, VehicleMix
 from i43sim.vehicles.types import VehicleKind, build_vehicle_types, vmax_map_for
@@ -186,14 +192,16 @@ def test_engine_conservation_and_reproducibility() -> None:
     e1 = SimulationEngine(cfg, road, inputs, seed=7)
     r1 = e1.run()
     # every arrival is either still waiting, on the road, or has left: nothing is lost
-    assert e1.n_arrived == len(e1.entry_queue) + e1.fleet.size + e1.n_exited
+    assert e1.n_arrived == (
+        len(e1.entry_queue) + len(e1.pending_buses) + e1.fleet.size + e1.n_exited
+    )
     assert e1.next_vid == e1.fleet.size + e1.n_exited
     assert e1.n_exited > 0
     r2 = SimulationEngine(cfg, road, inputs, seed=7).run()
     assert r1.metrics == r2.metrics
     r3 = SimulationEngine(cfg, road, inputs, seed=8).run()
     assert r1.metrics != r3.metrics
-    assert "semafor pro chodce – vrstva 6" in r1.features_not_modelled
+    assert r1.features_not_modelled == ()
 
 
 def test_engine_free_flow_travel_time() -> None:
@@ -201,6 +209,8 @@ def test_engine_free_flow_travel_time() -> None:
     cfg = short_config(
         demand={"profile": "constant", "constant_vph": 30, "mix": "daily"},
         grade={"enabled": False},  # climb cap tested in test_grade.py
+        signal={"enabled": False},  # signal and buses tested in test_signal_buses.py
+        buses={"enabled": False},
         vehicles={"p_slowdown": dict.fromkeys(
             ("auto", "dodavka", "lehke_nakladni", "nakladni_solo", "souprava", "autobus"), 0.0
         )},
@@ -252,7 +262,9 @@ def test_export_roundtrip(tmp_path: Path) -> None:
     assert d.name == "run_5" and d.parent.name == "T_x=1"
     meta = read_meta(d)
     assert meta.n_steps == 1500 and meta.n_cells == 365 and meta.seed == 5
-    assert meta.features_not_modelled
+    assert meta.features_not_modelled == []
+    events = read_events(d)
+    assert set(events["event"]) >= {"button_press", "red_start", "red_end"}
     traj = read_trajectories(d)
     assert list(traj.columns)[:3] == ["step", "t_s", "vehicle_id"]
     assert (traj["s_m"] == (traj["head_cell"] + 1) * 7.5).all()

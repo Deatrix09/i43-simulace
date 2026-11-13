@@ -1,4 +1,4 @@
-"""config/default.yaml and all scenarios S0–S7 load and validate."""
+"""config/default.yaml and all scenarios S0–S8 load and validate."""
 
 import pytest
 
@@ -13,7 +13,7 @@ from i43sim.config import (
     set_dotted,
 )
 
-ALL = [f"S{i}" for i in range(8)]
+ALL = [f"S{i}" for i in range(9)]
 
 
 def test_default_config() -> None:
@@ -50,7 +50,7 @@ def test_scenario_variants_validate(sid: str) -> None:
 
 def test_expected_variant_counts() -> None:
     counts = {sid: len(scenario_variants(load_scenario(sid))) for sid in ALL if sid != "S7"}
-    assert counts == {"S0": 1, "S1": 1, "S2": 1, "S3": 2, "S4": 3, "S5": 3, "S6": 2}
+    assert counts == {"S0": 1, "S1": 1, "S2": 1, "S3": 2, "S4": 3, "S5": 3, "S6": 2, "S8": 4}
 
 
 def test_scenario_overrides_applied() -> None:

@@ -158,6 +158,8 @@ def lone_trucks(cell: float, rounding: str, enabled: bool = True) -> SimulationC
                 "window": {"start_clock": "07:00", "warmup_s": 300, "duration_s": 3600},
                 "vehicles": {"p_slowdown": no_p, "heavy_types": ["souprava"]},
                 "demand": {"profile": "constant", "constant_vph": 30, "heavy_share": 1.0},
+                "signal": {"enabled": False},
+                "buses": {"enabled": False},
                 "grade": {
                     "enabled": enabled,
                     "loaded_share": 1.0,
