@@ -6,4 +6,4 @@ research_questions: [3]
 sweep:
   parameter: merge.strategy
   values: [zip, early]
-# Pozn.: varianta early potřebuje merge.early_merge_distance_m (TODO doplnit, default.yaml).
+# Vzdálenost předčasného zařazení: merge.early_merge_distance_m v default.yaml (InTrans 2015).

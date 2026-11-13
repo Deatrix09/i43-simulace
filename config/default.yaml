@@ -66,10 +66,17 @@ merge:
 signal:
   enabled: true
   point: P6                       # usek.json: přechod se semaforem na výzvu, s = 2489,9 m
-  red_duration_s: 10              # zadání: „cca 10 s“ červená pro auta – NEOVĚŘENO, doměřit
-  request_delay_s: null           # TODO doplnit: prodleva po stisku tlačítka (měření na místě)
-  min_green_gap_s: null           # TODO doplnit: min. odstup zelených pro auta (měření; S4 60/90/120)
-  pedestrian_rate_per_h: null     # TODO doplnit: četnost stisků/chodců ráno (měření na místě)
+  # Řízení jako izolovaný přechod na výzvu podle TP 81 (MD ČR, III. vyd. 2015), vzor:
+  # SSZ Psáry PS.02, DIP Marek 2017 – „chodci jen na výzvu, jinak trvale zelená pro vozidla;
+  # výzva po uplynutí min. délky hlavní fáze se realizuje ihned“. Vše pro Lipůvku NEOVĚŘENO.
+  red_duration_s: 10              # zadání: „cca 10 s“ červená pro auta – doměřit
+  request_delay_s: 3              # žlutá 3 s před červenou (SSZ Psáry, příloha 3.e; TP 81);
+                                  # vozidla během ní ještě jedou – doměřit
+  min_green_gap_s: 30             # min. délka fáze vozidel před fází chodců N2 = 30 s
+                                  # (SSZ Psáry, příloha 3.4); S4 zkouší 60 / 90 / 120 s – doměřit
+  pedestrian_rate_per_h: 30       # PŘEDPOKLAD MODELU bez podkladu (1 stisk za 2 min v průměru);
+                                  # zadání: „jak často chodci tisknou tlačítko“ – doměřit.
+                                  # Závislost na četnosti zkoumá S8 (otázka 2).
 
 buses:
   enabled: true
@@ -97,6 +104,11 @@ metrics:
   # Vozidlo je v koloně, jede-li nejvýše touto rychlostí; mezery uvnitř kolony nejvýše queue_max_gap_m.
   queue_max_speed_kmh: 10       # při buňce 7,5 m = jen stojící vozidla (v = 0)
   queue_max_gap_m: 15           # = 2 buňky po 7,5 m
+  queue_zones:                  # kolona patří úseku (od, do], kde bylo její čelo, když vznikla
+    lazany: [P0, P2]            # průjezd Lažany (zastávky autobusů, vstup)
+    spojeni: [P2, P5]           # stoupací pruh a spojení pruhů (usek.json)
+    semafor: [P5, P6]           # Lipůvka od cedule po přechod se semaforem
+    za_prechodem: [P6, P8]      # zastávka Lipůvka (bez zálivu) a vyústění II/379
 
 output:
   dir: outputs

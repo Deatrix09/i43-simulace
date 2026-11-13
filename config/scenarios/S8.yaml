@@ -1,0 +1,10 @@
+# S8 – četnost stisků tlačítka na přechodu (zadání: otázka 2 „jak to závisí na četnosti
+# stisků tlačítka“). Rozšíření nad S0–S7 ze zadání; hodnoty jsou rozsah citlivostní analýzy,
+# ne měření – skutečnou četnost je třeba doměřit na místě.
+id: S8
+name: Četnost stisků
+description: Počet stisků tlačítka pro chodce za hodinu (Poissonův proces).
+research_questions: [2]
+sweep:
+  parameter: signal.pedestrian_rate_per_h
+  values: [15, 30, 60, 120]   # citlivostní analýza (předpoklad), S1 = bez semaforu
