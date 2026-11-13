@@ -12,6 +12,7 @@ Layers (bottom-up, each testable on its own):
     engine     – SimPy environment stepping the CA every time step
     metrics    – travel time, queue length, throughput, stops
     experiments– replications, confidence intervals
+    ring       – layer 2 verification on a closed ring (fundamental diagram)
     export     – trajectory files for analysis and the 3D viewer
     viz        – space-time diagram, fundamental diagram, 2D animation
 """

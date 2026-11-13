@@ -121,6 +121,55 @@ def export(
 
 
 @app.command()
+def ring(
+    out: Annotated[Path, typer.Option("--out", help="Výstupní adresář.")] = OUTPUT_DIR / "ring",
+    p: Annotated[
+        float | None, typer.Option("--p", min=0.0, max=1.0, help="p přibrzdění (výchozí: auto).")
+    ] = None,
+    cells: Annotated[int, typer.Option("--cells", min=10, help="Délka okruhu pro FD.")] = 1000,
+    steps: Annotated[int, typer.Option("--steps", min=1, help="Měřené kroky na hustotu.")] = 2000,
+    warmup: Annotated[int, typer.Option("--warmup", min=0, help="Zahřívací kroky.")] = 1000,
+    density_step: Annotated[float, typer.Option("--density-step", min=0.001, max=0.5)] = 0.01,
+    st_density: Annotated[float, typer.Option("--st-density", min=0.0, max=1.0)] = 0.2,
+    st_steps: Annotated[int, typer.Option("--st-steps", min=1)] = 600,
+    seed: SeedOpt = None,
+) -> None:
+    """Krok 2: NaSch na okruhu – fundamentální a časoprostorový diagram."""
+    from i43sim import units
+    from i43sim.config import load_default_config
+    from i43sim.ring import RingExperiment, run_ring_experiment
+
+    cfg = load_default_config()
+    road = load_road_data()
+    dt, cell = cfg.grid.time_step_s, cfg.grid.cell_length_m
+    # v_max of the town (50 km/h) and rural (90 km/h) limits from usek.json
+    limits = sorted({seg.speed_limit_kmh for seg in road.segments})
+    vmax_values = tuple(sorted({units.vmax_cells(v, cell, dt) for v in limits}))
+    experiment = RingExperiment(
+        vmax_values=vmax_values,
+        p_slowdown=cfg.vehicles.p_slowdown["auto"] if p is None else p,
+        cell_length_m=cell,
+        time_step_s=dt,
+        fd_road_cells=cells,
+        fd_steps=steps,
+        fd_warmup_steps=warmup,
+        fd_density_step=density_step,
+        st_road_cells=road.cell_maps["7.5" if cell == 7.5 else "2.5"].n_cells,
+        st_density=st_density,
+        st_steps=st_steps,
+        seed=cfg.experiment.base_seed if seed is None else seed,
+    )
+    typer.echo(f"v_max {vmax_values} buněk/s z limitů {limits} km/h, p = {experiment.p_slowdown}")
+    for s in run_ring_experiment(experiment, out):
+        typer.echo(
+            f"v_max {s.vmax} ({s.vmax_kmh:.0f} km/h): max {s.capacity_vph:.0f} voz/h "
+            f"při {s.critical_density_veh_per_km:.1f} voz/km "
+            f"(p = 0 analyticky {s.deterministic_capacity_vph:.0f} voz/h)"
+        )
+    typer.echo(f"Výstupy: {out}")
+
+
+@app.command()
 def validate() -> None:
     """Zkontroluje data/*.json a všechny scénáře S0–S7."""
     road = load_road_data()
