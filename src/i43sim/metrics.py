@@ -9,7 +9,15 @@ the measured period (after warm-up) and aggregate them into :class:`RunMetrics`:
 * throughput at the end of the section [veh/h],
 * number of stops per vehicle [-],
 * mean speed on the climb of vehicles slowed by the grade and of the others [km/h]
-  (check of layer 5 against the climb speeds in ``config/default.yaml``).
+  (check of layer 5 against the climb speeds in ``config/default.yaml``),
+* queue length per bottleneck zone (research question 1): a queue belongs to the zone
+  where it *formed* (its downstream end when it first appeared, ``metrics.queue_zones``)
+  and keeps that cause while it lives – queues are tracked tick to tick through their
+  vehicles. Otherwise a discharging queue, whose front recedes upstream, would be
+  attributed to the zone upstream of its real cause (e.g. a bus at the stop behind the
+  signal). Maximum and time mean of the longest queue per zone over the measured period,
+* signal: button presses, red phases and red time; buses: travel time and time lost
+  standing outside stops (buses are excluded from the per-vehicle metrics above).
 
 A queue is a chain of vehicles at or below ``max_speed_cells`` whose bumper-to-bumper gaps
 are at most ``max_gap_cells`` (:class:`QueueDefinition`, set in ``config/default.yaml``).
@@ -17,7 +25,8 @@ are at most ``max_gap_cells`` (:class:`QueueDefinition`, set in ``config/default
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -46,6 +55,14 @@ class RunMetrics:
         climb_speed_other_kmh: Mean speed on the climb of the other vehicles [km/h].
         n_vehicles: Vehicles that left the section during the measured period [-].
         n_arrivals: Vehicles that arrived at the entry during the measured period [-].
+        queue_zone_max_m: Max. queue length per bottleneck zone [m].
+        queue_zone_mean_m: Time-mean queue length per bottleneck zone [m].
+        n_button_presses: Button presses in the measured period [-].
+        n_red_phases: Red phases for cars starting in the measured period [-].
+        red_time_share: Share of the measured period with red for cars [-].
+        n_buses: Buses that left the section in the measured period [-].
+        bus_travel_time_s: Mean bus travel time entry → exit incl. dwells [s].
+        bus_lost_time_s: Mean time a bus stood still outside its stops [s].
     """
 
     mean_travel_time_s: float
@@ -61,8 +78,16 @@ class RunMetrics:
     climb_speed_other_kmh: float
     n_vehicles: int
     n_arrivals: int
+    queue_zone_max_m: dict[str, float] = field(default_factory=dict)
+    queue_zone_mean_m: dict[str, float] = field(default_factory=dict)
+    n_button_presses: int = 0
+    n_red_phases: int = 0
+    red_time_share: float = 0.0
+    n_buses: int = 0
+    bus_travel_time_s: float = float("nan")
+    bus_lost_time_s: float = float("nan")
 
-    def to_dict(self) -> dict[str, float]:
+    def to_dict(self) -> dict[str, Any]:
         """Plain dict (for JSON)."""
         return asdict(self)
 
@@ -80,6 +105,32 @@ class QueueDefinition:
     max_gap_cells: int
 
 
+def queue_ranges(
+    head_cell: IntArray,
+    speed: IntArray,
+    length_cells: IntArray,
+    definition: QueueDefinition,
+) -> list[tuple[int, int]]:
+    """Queues in one lane at one tick as ``(first, last)`` vehicle index ranges.
+
+    Vehicles must be sorted by ``head_cell`` ascending; ``last`` is the queue front.
+    """
+    queued = np.flatnonzero(speed <= definition.max_speed_cells)
+    out: list[tuple[int, int]] = []
+    if queued.size == 0:
+        return out
+    start = int(queued[0])
+    prev = int(queued[0])
+    for i in (int(q) for q in queued[1:]):
+        gap = int(head_cell[i] - length_cells[i] - head_cell[prev])
+        if i != prev + 1 or gap > definition.max_gap_cells:
+            out.append((start, prev))
+            start = i
+        prev = i
+    out.append((start, prev))
+    return out
+
+
 def queue_lengths_m(
     head_cell: IntArray,
     speed: IntArray,
@@ -91,20 +142,10 @@ def queue_lengths_m(
 
     Vehicles must be sorted by ``head_cell`` ascending.
     """
-    queued = np.flatnonzero(speed <= definition.max_speed_cells)
-    out: list[tuple[float, float]] = []
-    if queued.size == 0:
-        return out
-    start = queued[0]
-    prev = queued[0]
-    for i in queued[1:]:
-        gap = int(head_cell[i] - length_cells[i] - head_cell[prev])
-        if i != prev + 1 or gap > definition.max_gap_cells:
-            out.append(_queue_extent(start, prev, head_cell, length_cells, cell_length_m))
-            start = i
-        prev = i
-    out.append(_queue_extent(start, prev, head_cell, length_cells, cell_length_m))
-    return out
+    return [
+        _queue_extent(a, b, head_cell, length_cells, cell_length_m)
+        for a, b in queue_ranges(head_cell, speed, length_cells, definition)
+    ]
 
 
 def _queue_extent(
@@ -124,8 +165,21 @@ class MetricsCollector:
         queue_definition: QueueDefinition,
         cell_length_m: float,
         time_step_s: float = 1.0,
+        queue_zones_m: dict[str, tuple[float, float]] | None = None,
     ):
-        """Create a collector ignoring everything before ``warmup_s`` [s]."""
+        """Create a collector ignoring everything before ``warmup_s`` [s].
+
+        ``queue_zones_m`` maps a zone name to ``(s_from, s_to]`` [m] of queue heads.
+        """
+        self.queue_zones_m = dict(queue_zones_m or {})
+        self._zone_max = dict.fromkeys(self.queue_zones_m, 0.0)
+        self._zone_sum = dict.fromkeys(self.queue_zones_m, 0.0)
+        self._zone_ticks = 0
+        self._zone_of_vid: dict[int, str] = {}  # cause of the queue each queued vehicle is in
+        self.series_zone_m: dict[str, list[float]] = {z: [] for z in self.queue_zones_m}
+        self._bus_travel: list[float] = []
+        self._bus_lost: list[float] = []
+        self._signal = (0, 0, 0.0)  # presses, red phases, red seconds (measured period)
         self.warmup_s = warmup_s
         self.queue_definition = queue_definition
         self.cell_length_m = cell_length_m
@@ -154,27 +208,49 @@ class MetricsCollector:
     def on_tick(self, t_s: float, fleet: Fleet, entry_queue: int) -> None:
         """Observe the CA state after a tick (queues, occupancy)."""
         best = (0.0, float("nan"))
+        zone_now = dict.fromkeys(self.queue_zones_m, 0.0)
+        zone_of_vid: dict[int, str] = {}
         for lane in np.unique(fleet.lane):
             m = fleet.lane == lane
-            for head_s, length in queue_lengths_m(
-                fleet.head_cell[m],
-                fleet.speed[m],
-                fleet.length_cells[m],
-                self.queue_definition,
-                self.cell_length_m,
-            ):
+            head, length_c, vid = fleet.head_cell[m], fleet.length_cells[m], fleet.vid[m]
+            for first, last in queue_ranges(head, fleet.speed[m], length_c, self.queue_definition):
+                head_s, length = _queue_extent(first, last, head, length_c, self.cell_length_m)
                 if length > best[0]:
                     best = (length, head_s)
+                members = [int(v) for v in vid[first : last + 1]]
+                zone = self._queue_cause(members, head_s)
+                for v in members:
+                    zone_of_vid[v] = zone
+                if zone in zone_now and length > zone_now[zone]:
+                    zone_now[zone] = length
+        self._zone_of_vid = zone_of_vid
         self.series_t_s.append(t_s)
         self.series_on_road.append(fleet.size)
         self.series_entry_queue.append(entry_queue)
         self.series_queue_m.append(best[0])
         self.series_queue_head_s_m.append(best[1])
+        for z, length in zone_now.items():
+            self.series_zone_m[z].append(length)
         if t_s < self.warmup_s:
             return
+        self._zone_ticks += 1
+        for z, length in zone_now.items():
+            self._zone_max[z] = max(self._zone_max[z], length)
+            self._zone_sum[z] += length
         if best[0] > self._max_queue[0]:
             self._max_queue = best
         self._max_entry = max(self._max_entry, entry_queue)
+
+    def _queue_cause(self, members: list[int], head_s: float) -> str:
+        """Zone of a queue: inherited from its most downstream member, else where it is."""
+        for v in reversed(members):
+            zone = self._zone_of_vid.get(v)
+            if zone is not None:
+                return zone
+        for z, (a, b) in self.queue_zones_m.items():
+            if a < head_s <= b:
+                return z
+        return ""
 
     def on_lane_changes(self, t_s: float, n_changes: int, n_mandatory: int) -> None:
         """Observe the lane changes of one tick."""
@@ -196,6 +272,17 @@ class MetricsCollector:
         if n == 0:
             return float("nan")
         return units.cells_per_step_to_kmh(total / n, self.cell_length_m, self.time_step_s)
+
+    def on_bus_exit(self, t_s: float, t_enter_s: float, lost_s: float) -> None:
+        """Observe a bus leaving the section (``lost_s`` = standing outside stops)."""
+        if t_s < self.warmup_s:
+            return
+        self._bus_travel.append(t_s - t_enter_s)
+        self._bus_lost.append(lost_s)
+
+    def set_signal(self, presses: int, red_phases: int, red_s: float) -> None:
+        """Store signal totals of the measured period."""
+        self._signal = (presses, red_phases, red_s)
 
     def on_exit(self, t_s: float, t_arrival_s: float, t_enter_s: float, n_stops: int) -> None:
         """Observe a vehicle leaving the section."""
@@ -223,6 +310,17 @@ class MetricsCollector:
             climb_speed_other_kmh=self._climb_kmh(1),
             n_vehicles=n,
             n_arrivals=self._arrivals,
+            queue_zone_max_m=dict(self._zone_max),
+            queue_zone_mean_m={
+                z: (s / self._zone_ticks if self._zone_ticks else nan)
+                for z, s in self._zone_sum.items()
+            },
+            n_button_presses=self._signal[0],
+            n_red_phases=self._signal[1],
+            red_time_share=self._signal[2] / measured_duration_s,
+            n_buses=len(self._bus_travel),
+            bus_travel_time_s=float(np.mean(self._bus_travel)) if self._bus_travel else nan,
+            bus_lost_time_s=float(np.mean(self._bus_lost)) if self._bus_lost else nan,
         )
 
     def timeseries(self) -> dict[str, NDArray[np.float64]]:
@@ -233,4 +331,8 @@ class MetricsCollector:
             "entry_queue": np.asarray(self.series_entry_queue, dtype=np.float64),
             "queue_m": np.asarray(self.series_queue_m, dtype=np.float64),
             "queue_head_s_m": np.asarray(self.series_queue_head_s_m, dtype=np.float64),
+            **{
+                f"queue_{z}_m": np.asarray(v, dtype=np.float64)
+                for z, v in self.series_zone_m.items()
+            },
         }

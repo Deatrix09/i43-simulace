@@ -22,9 +22,9 @@ for arrivals, CA, pedestrians and buses are spawned with ``SeedSequence.spawn`` 
 changing one process does not shift the random numbers of the others.
 
 Implemented layers: 3 (open road, Poisson arrivals, speed limits per cell, vehicle lengths
-and legal speed caps), 4 (climbing lane, lane changes, zip / early merge) and 5 (climb
-speed of heavy vehicles). Layer 6 (signal, buses) is listed in
-:attr:`SimulationEngine.features_not_modelled` and ignored until implemented.
+and legal speed caps), 4 (climbing lane, lane changes, zip / early merge), 5 (climb
+speed of heavy vehicles) and 6 (pedestrian push-button signal, timetable buses with stops
+on the carriageway).
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import numpy as np
+import pandas as pd
 import simpy
 
 import i43sim
@@ -47,14 +48,28 @@ from i43sim.ca.lanes import LaneChangeParams, MergeParams, MergeStrategy, lane_c
 from i43sim.ca.nasch import FREE_GAP, step_open
 from i43sim.config import SimulationConfig
 from i43sim.events.arrivals import Arrival, arrival_process, build_demand
+from i43sim.events.buses import (
+    BusState,
+    BusTrip,
+    bus_dispatcher,
+    draw_dwell_time_s,
+    side_entry_ok,
+    trips_from_data,
+)
+from i43sim.events.signal import (
+    PedestrianSignal,
+    SignalParams,
+    pedestrian_process,
+    signal_controller,
+)
 from i43sim.export import (
+    EVENT_COLUMNS,
     FILES,
     ExportMeta,
     PolylinePoint,
     SegmentMeta,
     TrajectoryRecorder,
     VehicleTypeMeta,
-    empty_events,
     run_dir,
     write_run,
 )
@@ -159,13 +174,7 @@ class SimulationEngine:
     @property
     def features_not_modelled(self) -> list[str]:
         """Enabled config features that the implemented layers do not model yet."""
-        cfg = self.config
-        out = []
-        if cfg.signal.enabled:
-            out.append("semafor pro chodce – vrstva 6")
-        if cfg.buses.enabled:
-            out.append("autobusy podle jízdního řádu – vrstva 6")
-        return out
+        return []
 
     def setup(self) -> None:
         """Build road, vehicle types, demand, SimPy environment and processes."""
@@ -236,6 +245,30 @@ class SimulationEngine:
             self.inputs, cfg.demand, cfg.vehicles, cfg.window.start_clock
         )
         self.streams = RandomStreams.from_seed(self.seed)
+        self.t_end_s = cfg.window.warmup_s + cfg.window.duration_s
+        self.signal: PedestrianSignal | None = None
+        if cfg.signal.enabled:
+            sc = cfg.signal
+            timing = (sc.red_duration_s, sc.request_delay_s, sc.min_green_gap_s,
+                      sc.pedestrian_rate_per_h)  # fmt: skip
+            if any(v is None for v in timing):
+                raise ValueError("signal: nedoplněné parametry (TODO) v config/default.yaml")
+            red, delay, gap, rate = (float(v) for v in timing if v is not None)
+            self.signal = PedestrianSignal(
+                cell=self.road.cell_of_point(sc.point),
+                params=SignalParams(red, delay, gap, rate),
+            )
+        self.bus_states: dict[int, BusState] = {}
+        self.pending_buses: list[BusTrip] = []
+        self.bus_trips: list[BusTrip] = []
+        self.events: list[tuple[float, str, float, str]] = []
+        if cfg.buses.enabled:
+            if cfg.buses.dwell_time_s is None:
+                raise ValueError("buses: nedoplněná doba stání (TODO) v config/default.yaml")
+            self.bus_trips = trips_from_data(
+                self.inputs.buses.arrivals, cfg.window.start_clock, self.t_end_s
+            )
+        pts = self.road.points_s_m
         self.metrics = MetricsCollector(
             cfg.window.warmup_s,
             QueueDefinition(
@@ -249,13 +282,13 @@ class SimulationEngine:
             ),
             self.cell_m,
             self.dt,
+            {z: (pts[a], pts[b]) for z, (a, b) in cfg.metrics.queue_zones.items()},
         )
         self.fleet = Fleet()
         self.entry_queue: deque[Arrival] = deque()
         self.next_vid = 0
         self.n_arrived = 0
         self.n_exited = 0
-        self.t_end_s = cfg.window.warmup_s + cfg.window.duration_s
         self.n_ticks = round(self.t_end_s / self.dt)
         self.env = simpy.Environment()
         self.env.process(
@@ -263,6 +296,11 @@ class SimulationEngine:
                 self.env, self.profile, self.mix.sample, self._on_arrival, self.streams.arrivals
             )
         )
+        if self.signal is not None:
+            self.env.process(signal_controller(self.env, self.signal))
+            self.env.process(pedestrian_process(self.env, self.signal, self.streams.pedestrians))
+        if self.bus_trips:
+            self.env.process(bus_dispatcher(self.env, self.bus_trips, self._on_bus))
         self.env.process(self.ca_process(self.env))
         self._ready = True
 
@@ -270,6 +308,16 @@ class SimulationEngine:
         self.entry_queue.append(arrival)
         self.n_arrived += 1
         self.metrics.on_arrival(arrival.t_s)
+
+    def _on_bus(self, trip: BusTrip) -> None:
+        """A timetable bus reaches its entry (s = 0 → entry queue, else side road)."""
+        self.n_arrived += 1  # counted for conservation, not in the demand metrics
+        if self.road.cell_of(trip.entry_s_m) == 0:
+            self.entry_queue.append(
+                Arrival(t_s=trip.entry_t_s, kind=VehicleKind.AUTOBUS, trip=trip)
+            )
+        else:
+            self.pending_buses.append(trip)
 
     # ------------------------------------------------------------------------- ticks
 
@@ -299,15 +347,23 @@ class SimulationEngine:
                 apply_climb_cap(vmax, f.head_cell, f.climb_cap, self.grade, self.streams.heavy)
                 c0, c1 = self.grade.climb_cells
                 on_climb = (f.head_cell >= c0) & (f.head_cell < c1)
+            for i in self._bus_indices(f):
+                cap = self.bus_states[int(f.vid[i])].speed_cap(int(f.head_cell[i]), t_s)
+                if cap is not None:
+                    vmax[i] = min(int(vmax[i]), cap)
+            red = self.signal is not None and self.signal.is_red
             x_new = f.head_cell.copy()
             v_new = f.speed.copy()
             for lane in (0, 1):
                 m = f.lane == lane
                 if not m.any():
                     continue
-                blocked = np.empty(0, dtype=np.int64)  # signal: layer 6
+                cells = []
+                if red and self.signal is not None:
+                    cells.append(self.signal.cell)
                 if lane == 1 and self.merge is not None:
-                    blocked = np.array([self.merge.lane_end_cell], dtype=np.int64)
+                    cells.append(self.merge.lane_end_cell)
+                blocked = np.unique(np.array(cells, dtype=np.int64))
                 x_new[m], v_new[m] = step_open(
                     f.head_cell[m], f.speed[m], f.length_cells[m], vmax[m], f.p_slowdown[m],
                     blocked, self.streams.ca,
@@ -319,11 +375,25 @@ class SimulationEngine:
             order = np.argsort(f.head_cell, kind="stable")
             if np.any(order != np.arange(f.size)):
                 f = self.fleet = f.select(order)
+            for i in self._bus_indices(f):
+                st = self.bus_states[int(f.vid[i])]
+                stop = st.next_stop
+                if st.after_move(int(f.head_cell[i]), int(f.speed[i]), t_s, self.dt,
+                                 self._draw_dwell):  # fmt: skip
+                    self.events.append(
+                        (t_s, "bus_stop_start", st.trip.stop_s_m[stop], st.trip.trip_id)
+                    )
             exited = f.head_cell >= self.n_cells
             if exited.any():
-                for i in np.flatnonzero(exited):
+                for j in np.flatnonzero(exited):
+                    st_exit = self.bus_states.pop(int(f.vid[j]), None)
+                    if st_exit is not None:
+                        self.metrics.on_bus_exit(t_s, st_exit.t_enter_s, st_exit.stopped_s)
+                        self.events.append((t_s, "bus_exit", self.road.length_m,
+                                            st_exit.trip.trip_id))  # fmt: skip
+                        continue
                     self.metrics.on_exit(
-                        t_s, float(f.t_arrival_s[i]), float(f.t_enter_s[i]), int(f.n_stops[i])
+                        t_s, float(f.t_arrival_s[j]), float(f.t_enter_s[j]), int(f.n_stops[j])
                     )
                 self.n_exited += int(exited.sum())
                 self.fleet = f.remove(exited)
@@ -331,8 +401,49 @@ class SimulationEngine:
         if self.recorder is not None:
             self.recorder.record(k, t_s, self.fleet)
 
+    def _bus_indices(self, f: Fleet) -> list[int]:
+        """Fleet indices of timetable buses."""
+        if not self.bus_states:
+            return []
+        return [int(i) for i in np.flatnonzero(f.kind == int(VehicleKind.AUTOBUS))
+                if int(f.vid[i]) in self.bus_states]  # fmt: skip
+
+    def _draw_dwell(self) -> float:
+        dwell = self.config.buses.dwell_time_s
+        assert dwell is not None
+        return draw_dwell_time_s(dwell, self.streams.buses)
+
+    def _spawn(
+        self, kind: VehicleKind, head: int, speed: int, t_s: float, t_arrival_s: float,
+        trip: BusTrip | None,
+    ) -> None:  # fmt: skip
+        """Put a vehicle on the right lane (climb speed draw, bus state)."""
+        vt = self.types[kind]
+        cap = math.inf
+        if self.grade is not None:
+            climb_kmh = draw_climb_speed_kmh(kind, self.grade, self.streams.heavy)
+            cap = climb_cap_cells(climb_kmh, self.cell_m, self.dt)
+        self.fleet.spawn(vt, lane=0, head_cell=head, speed=speed, t_s=t_s, vid=self.next_vid,
+                         t_arrival_s=t_arrival_s, climb_cap=cap)  # fmt: skip
+        if trip is not None:
+            self.bus_states[self.next_vid] = BusState(
+                trip=trip,
+                stop_cells=tuple(self.road.cell_of(s) for s in trip.stop_s_m),
+                t_enter_s=t_s,
+            )
+            self.events.append((t_s, "bus_enter", trip.entry_s_m, trip.trip_id))
+        self.next_vid += 1
+
     def _insert(self, t_s: float) -> None:
-        """Insert the first waiting vehicle if the entry cells are free (one per tick)."""
+        """Insert waiting vehicles: side-road buses, then the first one at s = 0."""
+        for trip in list(self.pending_buses):
+            f = self.fleet
+            head = self.road.cell_of(trip.entry_s_m)
+            r = f.lane == 0
+            length = self.types[VehicleKind.AUTOBUS].length_cells
+            if side_entry_ok(head, length, f.head_cell[r], f.length_cells[r], f.speed[r]):
+                self._spawn(VehicleKind.AUTOBUS, head, 0, t_s, trip.entry_t_s, trip)
+                self.pending_buses.remove(trip)
         if not self.entry_queue:
             return
         arrival = self.entry_queue[0]
@@ -347,13 +458,7 @@ class SimulationEngine:
             return
         head = length - 1
         speed = int(min(self.vmax_table[int(arrival.kind), head], rear_first - head - 1))
-        cap = math.inf
-        if self.grade is not None:
-            climb_kmh = draw_climb_speed_kmh(arrival.kind, self.grade, self.streams.heavy)
-            cap = climb_cap_cells(climb_kmh, self.cell_m, self.dt)
-        f.spawn(vt, lane=0, head_cell=head, speed=speed, t_s=t_s, vid=self.next_vid,
-                t_arrival_s=arrival.t_s, climb_cap=cap)  # fmt: skip
-        self.next_vid += 1
+        self._spawn(arrival.kind, head, speed, t_s, arrival.t_s, arrival.trip)
         self.entry_queue.popleft()
 
     # --------------------------------------------------------------------------- run
@@ -363,6 +468,14 @@ class SimulationEngine:
         if not self._ready:
             self.setup()
         self.env.run(until=self.t_end_s + self.dt)
+        t0, t1 = self.config.window.warmup_s, self.t_end_s
+        if self.signal is not None:
+            sig = self.signal
+            self.metrics.set_signal(
+                presses=sum(t0 <= t < t1 for t in sig.presses),
+                red_phases=sum(t0 <= a < t1 for a, _ in sig.red_intervals),
+                red_s=sig.red_seconds_between(t0, t1),
+            )
         metrics = self.metrics.result(self.config.window.duration_s)
         out_dir = None
         if output_root is not None and isinstance(self.recorder, TrajectoryRecorder):
@@ -371,7 +484,7 @@ class SimulationEngine:
                 directory,
                 self._meta(),
                 self.recorder.trajectories(),
-                empty_events(),
+                self.events_table(),
                 self.recorder.occupancy(),
                 self.metrics.timeseries(),
                 metrics.to_dict(),
@@ -384,6 +497,18 @@ class SimulationEngine:
             output_dir=out_dir,
             features_not_modelled=tuple(self.features_not_modelled),
         )
+
+    def events_table(self) -> pd.DataFrame:
+        """Signal and bus events of the run (``events.parquet``, EVENT_COLUMNS)."""
+        rows = list(self.events)
+        if self.signal is not None:
+            s_sig = self.road.points_s_m[self.config.signal.point]
+            rows += [(t, "button_press", s_sig, "") for t in self.signal.presses]
+            for a, b in self.signal.red_intervals:
+                rows += [(a, "red_start", s_sig, ""), (b, "red_end", s_sig, "")]
+        df = pd.DataFrame(rows, columns=list(EVENT_COLUMNS))
+        df = df.sort_values("t_s", kind="stable").reset_index(drop=True)
+        return df.astype(EVENT_COLUMNS)
 
     def _meta(self) -> ExportMeta:
         cfg = self.config

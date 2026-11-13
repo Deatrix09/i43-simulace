@@ -197,6 +197,11 @@ class MetricsConfig(_Cfg):
 
     queue_max_speed_kmh: float = Field(ge=0, description="queued at or below this speed [km/h]")
     queue_max_gap_m: float = Field(ge=0, description="max. gap inside one queue [m]")
+    queue_zones: dict[str, tuple[str, str]] = Field(
+        default_factory=dict,
+        description="bottleneck zone → (from point, to point]; a queue belongs to the zone "
+        "containing its downstream end",
+    )
 
 
 class OutputConfig(_Cfg):
@@ -238,6 +243,9 @@ class SimulationConfig(_Cfg):
             road.point(code)
         for seg in self.speed_limits.climb_segments:
             road.segment(seg)
+        for a, b in self.metrics.queue_zones.values():
+            road.point(a)
+            road.point(b)
 
 
 # ----------------------------------------------------------------------------- scenarios

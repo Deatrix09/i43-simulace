@@ -255,6 +255,11 @@ def read_trajectories(directory: Path) -> pd.DataFrame:
     return pd.read_parquet(directory / FILES["trajectories"])
 
 
+def read_events(directory: Path) -> pd.DataFrame:
+    """Read ``events.parquet`` (signal and bus events)."""
+    return pd.read_parquet(directory / FILES["events"])
+
+
 def read_occupancy(directory: Path) -> dict[str, NDArray[Any]]:
     """Read ``occupancy.npz``."""
     with np.load(directory / FILES["occupancy"]) as data:

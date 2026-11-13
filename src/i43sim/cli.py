@@ -164,6 +164,21 @@ def run(
             f"ostatní {m.climb_speed_other_kmh:.0f} km/h\n"
             f"  max. fronta před vstupem: {m.max_entry_queue_veh} voz"
         )
+        for zone in m.queue_zone_max_m:
+            typer.echo(
+                f"  kolona – {zone + ':':14s} max. {m.queue_zone_max_m[zone]:.0f} m, "
+                f"průměr {m.queue_zone_mean_m[zone]:.1f} m"
+            )
+        if cfg.signal.enabled:
+            typer.echo(
+                f"  semafor:               {m.n_button_presses} stisků, {m.n_red_phases} "
+                f"červených, červená {100 * m.red_time_share:.1f} % času"
+            )
+        if cfg.buses.enabled:
+            typer.echo(
+                f"  autobusy:              {m.n_buses} spojů, průjezd {m.bus_travel_time_s:.0f} s, "
+                f"stání mimo zastávky {m.bus_lost_time_s:.0f} s"
+            )
         if result.output_dir:
             run_path = Path(result.output_dir)
             fig = plot_spacetime_from_run(run_path, markers=SPACETIME_MARKERS)
