@@ -568,3 +568,51 @@ S7, konstantní poptávka 600–1 800 voz/h po 100 voz/h (krok je volba rozliše
 * Úsek „Lažany“ ukazuje dosah 0 m vždy. Vozidla tam vjíždějí z fronty před vstupem pomalu,
   takže na samotném vstupu vzniká krátká „kolona“. Pro otázku 1 se proto používají úseky
   spojení a semafor.
+
+## 13. Chování řidičů a přítok z II/379 (vlastní pozorování 11/2026)
+
+Model doplňuje čtyři jevy, které jsme na úseku pozorovali. Podíly a pravděpodobnosti nikdo
+neměřil. Jsou to **předpoklady**, v `config/default.yaml` jsou tak označené a jdou měnit
+i v panelu „Simulace“ přehrávače.
+
+| jev | implementace | parametr (výchozí) | zdroj |
+|---|---|---|---|
+| řidiči se „vřezávají“ zprava už před zipem | `ca.lanes`: řidič s `TRAIT_CUT_IN` se od `cut_in_distance_m` před zónou zipu (P3) zařazuje jako při povinném zařazení. Stačí mu volné buňky a vozidlo za ním musí stihnout zabrzdit (`gap ≥ v_back`), takže brzdí to za ním. | `merge.cut_in_share` 0,15; `cut_in_distance_m` 150 m | pozorování; podíl předpoklad |
+| kamiony a autobusy jedou levým stoupacím pruhem a zařadí se až na konci | `TRAIT_LEFT_HEAVY`: těžké vozidlo nebo autobus smí přes `trucks_keep_right` vlevo (předjíždí pomalejší kamion) a dobrovolně se nevrací, zařadí se až v zóně zipu | `lanes.heavy_left_share` 0,25 | pozorování; podíl předpoklad |
+| semafor je v 6:45–8:00 častější (škola, autobusy) | špička stisků 6:45–8:00 se 120 stisky/h. K tomu cestující, kteří vystoupí z autobusu na zastávce Lipůvka (40 m za přechodem), dojdou zpět a s pravděpodobností 0,7 stisknou tlačítko 15–45 s po zastavení. | `signal.pedestrian_peak_*`, `bus_press_*` | pozorování; četnosti předpoklad |
+| auta z vedlejší silnice zprava (II/379 od Tišnova, P7) a ochota je pouštět | samostatný Poissonův proud ve frontě u STOP. Vozidlo vjede, když jsou buňky volné a vozidlo za ním nemusí brzdit (`side_entry_ok`). Nejbližší vozidlo před zaústěním (do 30 m), které může zastavit a má `TRAIT_COURTEOUS`, zastaví a pustí jedno auto i na zelenou. | `side_road.*`: kamion/bus 0,3, ostatní 0,03 | intenzita z dat, ochota předpoklad |
+
+**Intenzita přítoku z II/379 je z dat.** Úsek CSD 2025 6-0360 (mezi zaústěním II/379 od
+Tišnova a vyústěním II/379) má SV 18 290 voz/den, úsek 6-0370 (Lažany) 16 007 voz/den.
+Rozdíl 2 283 voz/den připadá na II/379. Přítok je tedy 14,3 % poptávky hlavního proudu se
+stejným ranním průběhem a podílem směru. Shodný průběh je předpoklad. Podle OSM je zaústění
+12,6 m **za** přechodem se semaforem (P6 2 489,9 m, P7 2 502,5 m). Kdyby šlo o jinou
+silnici před semaforem, stačí změnit `side_road.point`.
+
+Vozidla z II/379 mají `TRAIT_SIDE_ROAD` a do metrik koridoru (doba průjezdu, propustnost)
+se nepočítají. Hlásí se zvlášť: `n_side_vehicles`, čekání u STOP (`side_wait_*`) a počet
+pouštění (`n_courtesy`). Vřezávání počítá `n_cut_ins` a stisky od cestujících
+`n_bus_presses`. Fronta na II/379 je v `timeseries.side_queue` a přehrávač ji ukazuje.
+Chování každého vozidla (`trait`) je ve `vehicles.parquet` a v kartě vozidla v přehrávači.
+Náhoda pro chování má vlastní proud `RandomStreams.behavior` a přítok proud `side`. Ostatní
+proudy se tím nemění.
+
+**Dopad** (průměr 3 seedů 43–45, buňka 7,5 m; „bez“ = vřezávání 0, kamiony vlevo 0,
+bez II/379, špička 60 stisků/h, bez stisků z autobusů):
+
+| běh | doba průjezdu | propustnost koridoru | červená | průměrná kolona semafor / spojení | vřezání | z II/379 (čekání, pouštění) |
+|---|---|---|---|---|---|---|
+| S0 bez | 197 s | 603 voz/h | 17,2 % | 0,2 / 0,1 m | 0 | – |
+| S0 s novým chováním | 199 s | 604 voz/h | 23,1 % | 0,5 / 0,2 m | 52 | 169 (1,8 s; 2) |
+| S7 1 200 voz/h bez | 254 s | 1 201 voz/h | 17,2 % | 7,4 / 5,9 m | 0 | – |
+| S7 1 200 voz/h s novým chováním | **662 s** | 1 077 voz/h | 23,1 % | 21,2 / 20,5 m | 66 | 318 (4,1 s; 10) |
+| S7 1 300 voz/h bez | 483 s | 1 230 voz/h | 17,2 % | 8,1 / 7,8 m | 0 | – |
+| S7 1 300 voz/h s novým chováním | **991 s** | 1 066 voz/h | 23,3 % | 22,7 / 22,6 m | 38 | 346 (3,5 s; 10) |
+
+* Při dnešní poptávce (~600 voz/h) se doba průjezdu skoro nemění. Silnice má rezervu
+  a mezery na II/379 jsou dost velké.
+* U nasycené silnice nové chování posune kapacitu koridoru z ~1 215 na ~1 070 voz/h
+  (−12 %). Kolona do Lažan proto vznikne už při ~1 200 voz/h, ne až při 1 300. Pod červenou
+  a za ní se navíc zařazuje ~170 voz/h z II/379, které za přechodem soupeří o stejný pruh.
+* Pouštění z II/379 je vzácné (~10 za 2 h), protože vozidlo ho nabídne jen, když je
+  nejblíž zaústění a fronta na II/379 čeká. Každé pouštění ale znamená zastavení na zelenou.
