@@ -22,9 +22,23 @@ vehicles:
     souprava: 0.3
     autobus: 0.2
   heavy_types: [nakladni_solo, souprava]  # podklady §4: SN+TN + soupravy = 9,8 % (S5)
-  loaded_semitrailer_share: 0.5           # podklady §7: čistý předpoklad – NEOVĚŘENO
-  loaded_semitrailer_climb_kmh: [37, 45]  # podklady §7: návrh (výpočet + AASHTO)
-  other_heavy_climb_kmh: [50, 60]         # podklady §7: návrh
+
+grade:
+  # Vrstva 5: udržitelná rychlost těžkých vozidel ve stoupání (podklady §7,
+  # vstupy.heavy_vehicles_on_grade). Každé vozidlo si při vjezdu vylosuje jednu rychlost.
+  enabled: true
+  climb_start_point: P2           # usek.json: stoupací pruh P2–P4, průměrný sklon 5,54 %
+  climb_end_point: P4             # (vstupy: „rychlost soupravy ve stoupacím pruhu s 1247,7–1939,5“)
+  climb_types: [nakladni_solo, souprava, autobus]  # výkonový model: zpomalí pod 60 km/h;
+                                  # dodávka a lehké nákladní vystoupají na 90 km/h → bez omezení
+  loaded_types: [souprava]
+  loaded_share: 0.5               # podklady §7: podíl plně naložených souprav – NEOVĚŘENO
+  loaded_climb_kmh: [37, 45]      # podklady §7: 40 t / 330 kW min. 38,9, průměr 43,1 km/h;
+                                  # AASHTO 120 kg/kW: 5–6 % → 43–37 km/h
+  other_climb_kmh: [50, 60]       # podklady §7: souprava 25 t, sólo 18 t, autobus 15 t
+                                  # min. 51,6–52, průměr 56,8–59,3 km/h
+  vmax_rounding: stochastic       # 37–45 km/h = 1,4–1,7 buňky/s při 7,5 m → náhodné
+                                  # zaokrouhlení v každém kroku zachová průměr (viz ca/grade.py)
 
 lanes:
   two_lanes_enabled: true

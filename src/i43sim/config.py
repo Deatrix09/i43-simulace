@@ -79,9 +79,6 @@ class VehicleConfig(_Cfg):
         description="NaSch random slowdown probability per vehicle type [-]"
     )
     heavy_types: list[str] = Field(description="types counted as 'kamion' (S5 share)")
-    loaded_semitrailer_share: float = Field(ge=0, le=1)
-    loaded_semitrailer_climb_kmh: tuple[float, float]
-    other_heavy_climb_kmh: tuple[float, float]
 
     @model_validator(mode="after")
     def _known_types(self) -> Self:
@@ -91,6 +88,33 @@ class VehicleConfig(_Cfg):
             raise ValueError(f"unknown vehicle types {sorted(unknown)}")
         if any(not 0.0 <= p <= 1.0 for p in self.p_slowdown.values()):
             raise ValueError("p_slowdown must be in [0, 1]")
+        return self
+
+
+class GradeConfig(_Cfg):
+    """Climb speed of heavy vehicles (layer 5, :mod:`i43sim.ca.grade`)."""
+
+    enabled: bool
+    climb_start_point: str = Field(description="point code where the climb cap starts")
+    climb_end_point: str = Field(description="point code where the climb cap ends")
+    climb_types: list[str] = Field(description="vehicle types slowed by the grade")
+    loaded_types: list[str] = Field(description="climb types that can be fully loaded")
+    loaded_share: float = Field(ge=0, le=1, description="share of fully loaded vehicles [-]")
+    loaded_climb_kmh: tuple[float, float] = Field(description="climb speed, loaded [km/h]")
+    other_climb_kmh: tuple[float, float] = Field(description="climb speed, others [km/h]")
+    vmax_rounding: Literal["stochastic", "nearest"]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        known = {*RANDOM_VEHICLE_TYPES, "autobus"}
+        unknown = (set(self.climb_types) | set(self.loaded_types)) - known
+        if unknown:
+            raise ValueError(f"unknown vehicle types {sorted(unknown)}")
+        if not set(self.loaded_types) <= set(self.climb_types):
+            raise ValueError("grade.loaded_types must be a subset of grade.climb_types")
+        for lo, hi in (self.loaded_climb_kmh, self.other_climb_kmh):
+            if not 0 < lo <= hi:
+                raise ValueError("climb speed range must satisfy 0 < low <= high")
         return self
 
 
@@ -190,6 +214,7 @@ class SimulationConfig(_Cfg):
     grid: GridConfig
     window: WindowConfig
     vehicles: VehicleConfig
+    grade: GradeConfig
     lanes: LaneConfig
     merge: MergeConfig
     signal: SignalConfig
@@ -207,6 +232,8 @@ class SimulationConfig(_Cfg):
             self.lanes.second_lane_end_point,
             self.signal.point,
             *self.merge.zip_zone_points,
+            self.grade.climb_start_point,
+            self.grade.climb_end_point,
         ):
             road.point(code)
         for seg in self.speed_limits.climb_segments:
