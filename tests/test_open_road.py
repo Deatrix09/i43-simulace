@@ -142,7 +142,10 @@ def test_vehicle_mix_sampling_and_heavy_share() -> None:
 
 
 def test_build_demand_alignment_and_units() -> None:
-    cfg = load_default_config()
+    base = load_default_config()
+    cfg = base.model_copy(
+        update={"demand": base.demand.model_copy(update={"heavy_share": None, "scale_profile": []})}
+    )
     inputs = load_inputs()
     profile, mix = build_demand(inputs, cfg.demand, cfg.vehicles, "06:15")
     q = {x.start: x for x in inputs.demand.quarter_hourly}
@@ -154,6 +157,23 @@ def test_build_demand_alignment_and_units() -> None:
     )
     share = mix.shares_at(4.5 * 900)[VehicleKind.SOUPRAVA]
     assert share == pytest.approx(q["07:15"].by_type_vph["souprava"] / q["07:15"].total_vph)
+
+
+def test_demand_time_factors_and_extension_to_10() -> None:
+    cfg = load_default_config()
+    inputs = load_inputs()
+    profile, _ = build_demand(inputs, cfg.demand, cfg.vehicles, "05:45")
+    q = {x.start: x.total_vph for x in inputs.demand.quarter_hourly}
+    h9 = next(h.total_vph for h in inputs.demand.hourly if h.start == "09:00")
+    at = lambda clock: profile.rate_vph(units.clock_to_s(clock) - units.clock_to_s("05:45"))  # noqa: E731
+    assert at("05:45") == pytest.approx(q["05:45"] * 1.4)
+    assert at("07:30") == pytest.approx(q["07:30"] * 1.8)
+    assert at("08:30") == pytest.approx(q["08:30"] * 1.3)
+    assert at("09:30") == pytest.approx(h9)  # beyond the quarter-hourly data: hourly TP 189
+    peak = [at(c) for c in ("06:45", "07:00", "07:30", "08:00")]
+    rest = [at(c) for c in ("06:00", "08:15", "08:45", "09:00", "09:45")]
+    assert min(peak) > max(rest)
+    assert min(at(c) for c in ("06:00", "08:30", "09:00", "09:30")) == at("09:30")
 
 
 def test_poisson_counts_match_profile() -> None:
@@ -216,6 +236,9 @@ def test_engine_free_flow_travel_time() -> None:
         grade={"enabled": False},  # climb cap tested in test_grade.py
         signal={"enabled": False},  # signal and buses tested in test_signal_buses.py
         buses={"enabled": False},
+        side_road={"enabled": False},  # accesses / pedestrians tested in test_accesses.py
+        accesses=[],
+        pedestrians={"enabled": False},
         vehicles={"p_slowdown": dict.fromkeys(
             ("auto", "dodavka", "lehke_nakladni", "nakladni_solo", "souprava", "autobus"), 0.0
         )},

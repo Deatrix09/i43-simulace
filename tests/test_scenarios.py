@@ -21,7 +21,9 @@ def test_default_config() -> None:
     assert cfg.grid.cell_length_m == 7.5
     assert cfg.grid.time_step_s == 1.0
     assert cfg.window.warmup_s == 900
-    assert cfg.window.duration_s == 7200
+    assert cfg.window.duration_s == 14400  # 6:00–10:00
+    assert cfg.window.start_clock == "05:45"
+    assert cfg.demand.heavy_share == 0.13
     assert cfg.experiment.runs == 30
     assert cfg.vehicles.p_slowdown["auto"] == 0.2
     assert cfg.vehicles.p_slowdown["souprava"] == 0.3

@@ -37,7 +37,7 @@ from pydantic import BaseModel, ConfigDict
 from i43sim.vehicles.fleet import Fleet
 
 FORMAT_NAME: Final = "i43sim-run"
-FORMAT_VERSION: Final = 2  # 2: vehicles.parquet, point kinds
+FORMAT_VERSION: Final = 3  # 2: vehicles.parquet, point kinds; 3: pedestrians, accesses
 
 #: Columns of ``trajectories.parquet`` → Arrow/NumPy dtype.
 TRAJECTORY_COLUMNS: Final[dict[str, str]] = {
@@ -69,6 +69,20 @@ VEHICLE_COLUMNS: Final[dict[str, str]] = {
     "t_exit_s": "float32",  # last recorded tick on the road [s]; nan = still on the road
     "trip": "string",  # bus trip id (GTFS), "" for other vehicles
     "trait": "uint8",  # driver behaviour flags at entry (vehicles.fleet.TRAIT_*)
+    "origin": "int8",  # access index it joined from, −1 = model entry / bus
+    "exit_idx": "int8",  # access index it turns into, −1 = drives through
+}
+
+#: Columns of ``pedestrians.parquet`` (one row per group).
+PEDESTRIAN_COLUMNS: Final[dict[str, str]] = {
+    "crossing": "string",  # point code (P6, ZEBRA_LIP, …)
+    "s_m": "float32",
+    "t_arrive_s": "float32",
+    "t_start_s": "float32",  # nan = still waiting at the end of the run
+    "t_end_s": "float32",
+    "size": "int8",
+    "direction": "int8",  # +1 from the right edge (bus-stop side) to the left, −1 back
+    "source": "string",  # walk | bus | parking
 }
 
 #: Arrays in ``occupancy.npz`` (shape: ticks × lanes × cells).
@@ -92,6 +106,25 @@ class PolylinePoint(_Meta):
     lon: float
     z_m: float
     kind: str = ""  # usek.json point kind (model_start, bus_stop, signalized_crossing, …)
+
+
+class AccessMeta(_Meta):
+    """Side road / parking / local street joining the modelled road."""
+
+    name: str
+    label: str
+    side: str
+    s_m: float
+    parking: bool = False
+
+
+class CrossingMeta(_Meta):
+    """Pedestrian crossing with simulated pedestrians."""
+
+    code: str
+    kind: str
+    s_m: float
+    width_m: float
 
 
 class SegmentMeta(_Meta):
@@ -140,6 +173,8 @@ class ExportMeta(_Meta):
     features_not_modelled: list[str]
     files: dict[str, str]
     config: dict[str, Any]
+    accesses: list[AccessMeta] = []
+    crossings: list[CrossingMeta] = []
 
 
 FILES: Final[dict[str, str]] = {
@@ -149,6 +184,7 @@ FILES: Final[dict[str, str]] = {
     "timeseries": "timeseries.parquet",
     "metrics": "metrics.json",
     "vehicles": "vehicles.parquet",
+    "pedestrians": "pedestrians.parquet",
 }
 
 
@@ -170,7 +206,7 @@ class TrajectoryRecorder:
         self._speed: list[NDArray[np.int8]] = []
         self._kind: list[NDArray[np.int8]] = []
         self._t: list[float] = []
-        # vehicle id → [kind, t_arrival, first t, last t, trait at entry]
+        # vehicle id → [kind, t_arrival, first t, last t, trait, origin, exit]
         self._veh: dict[int, list[float]] = {}
 
     def record(self, step: int, t_s: float, state: Fleet) -> None:
@@ -204,12 +240,13 @@ class TrajectoryRecorder:
         self._kind.append(kind)
         self._t.append(t_s)
         veh = self._veh
-        for vid, knd, t_arr, trait in zip(
-            f.vid.tolist(), f.kind.tolist(), f.t_arrival_s.tolist(), f.trait.tolist(), strict=True
-        ):
+        for vid, knd, t_arr, trait, orig, ex in zip(
+            f.vid.tolist(), f.kind.tolist(), f.t_arrival_s.tolist(), f.trait.tolist(),
+            f.origin.tolist(), f.exit_idx.tolist(), strict=True,
+        ):  # fmt: skip
             row = veh.get(vid)
             if row is None:
-                veh[vid] = [knd, t_arr, t_s, t_s, trait]
+                veh[vid] = [knd, t_arr, t_s, t_s, trait, orig, ex]
             else:
                 row[3] = t_s
 
@@ -244,6 +281,8 @@ class TrajectoryRecorder:
                 "t_exit_s": [float("nan") if r[3] == last_t else r[3] for r in rows],
                 "trip": [trip_of.get(v, "") for v in ids],
                 "trait": [int(r[4]) for r in rows],
+                "origin": [int(r[5]) for r in rows],
+                "exit_idx": [int(r[6]) for r in rows],
             }
         )
         return df.astype(VEHICLE_COLUMNS)
@@ -282,6 +321,7 @@ def write_run(
     timeseries: dict[str, NDArray[np.float64]],
     metrics: dict[str, float],
     vehicles: pd.DataFrame | None = None,
+    pedestrians: pd.DataFrame | None = None,
 ) -> None:
     """Write all files of one run (Parquet via pyarrow, NPZ compressed, JSON)."""
     directory.mkdir(parents=True, exist_ok=True)
@@ -292,6 +332,8 @@ def write_run(
     pd.DataFrame(timeseries).to_parquet(directory / FILES["timeseries"], index=False)
     if vehicles is not None:
         vehicles.to_parquet(directory / FILES["vehicles"], index=False)
+    if pedestrians is not None:
+        pedestrians.to_parquet(directory / FILES["pedestrians"], index=False)
     (directory / FILES["metrics"]).write_text(
         json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=True) + "\n",
         encoding="utf-8",
@@ -311,6 +353,14 @@ def read_trajectories(directory: Path) -> pd.DataFrame:
 def read_vehicles(directory: Path) -> pd.DataFrame:
     """Read ``vehicles.parquet`` (format version ≥ 2)."""
     return pd.read_parquet(directory / FILES["vehicles"])
+
+
+def read_pedestrians(directory: Path) -> pd.DataFrame:
+    """Read ``pedestrians.parquet`` (format version ≥ 3; empty table before)."""
+    path = directory / FILES["pedestrians"]
+    if not path.exists():
+        return pd.DataFrame({c: pd.Series(dtype=t) for c, t in PEDESTRIAN_COLUMNS.items()})
+    return pd.read_parquet(path)
 
 
 def read_timeseries(directory: Path) -> pd.DataFrame:

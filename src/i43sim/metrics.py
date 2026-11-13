@@ -71,6 +71,11 @@ class RunMetrics:
         side_wait_max_s: Longest wait of a side-road vehicle [s].
         n_courtesy: Side-road vehicles let in by a main-road driver who stopped [-].
         n_bus_presses: Button presses by passengers alighting from buses [-].
+        access_turn_offs: Vehicles that turned into each access (parking, street) [-].
+        left_turn_wait_mean_s: Mean wait of turning vehicles at the turn cell [s].
+        ped_groups: Pedestrian groups that crossed, per crossing (point code) [-].
+        ped_people: People that crossed, per crossing [-].
+        ped_wait_mean_s: Mean wait of a group before stepping on the road, per crossing [s].
     """
 
     mean_travel_time_s: float
@@ -101,6 +106,11 @@ class RunMetrics:
     side_wait_max_s: float = float("nan")
     n_courtesy: int = 0
     n_bus_presses: int = 0
+    access_turn_offs: dict[str, int] = field(default_factory=dict)
+    left_turn_wait_mean_s: float = float("nan")
+    ped_groups: dict[str, int] = field(default_factory=dict)
+    ped_people: dict[str, int] = field(default_factory=dict)
+    ped_wait_mean_s: dict[str, float] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         """Plain dict (for JSON)."""
@@ -214,7 +224,10 @@ class MetricsCollector:
         self._side_wait: list[float] = []
         self._courtesy = 0
         self._bus_presses = 0
-        self.series_side_queue: list[int] = []
+        self.series_extra: dict[str, list[float]] = {}
+        self._turn_offs: dict[str, int] = {}
+        self._turn_wait: list[float] = []
+        self._ped: dict[str, tuple[int, int, float]] = {}
         self.series_t_s: list[float] = []
         self.series_on_road: list[int] = []
         self.series_entry_queue: list[int] = []
@@ -300,9 +313,19 @@ class MetricsCollector:
         if t_s >= self.warmup_s:
             self._bus_presses += 1
 
-    def on_side_queue(self, n: int) -> None:
-        """Length of the side-road queue after the current tick (time series)."""
-        self.series_side_queue.append(n)
+    def on_series(self, name: str, value: float) -> None:
+        """Extra per-tick series (side-road queues, parked cars, pedestrians)."""
+        self.series_extra.setdefault(name, []).append(float(value))
+
+    def on_turn_off(self, t_s: float, access: str, wait_s: float) -> None:
+        """A vehicle turned into an access after waiting ``wait_s`` at the turn cell."""
+        if t_s >= self.warmup_s:
+            self._turn_offs[access] = self._turn_offs.get(access, 0) + 1
+            self._turn_wait.append(wait_s)
+
+    def set_pedestrians(self, per_crossing: dict[str, tuple[int, int, float]]) -> None:
+        """Store (groups, people, mean wait [s]) per crossing for the measured period."""
+        self._ped = dict(per_crossing)
 
     def on_climb(
         self, t_s: float, speed: IntArray, on_climb: NDArray[np.bool_], slowed: NDArray[np.bool_]
@@ -374,6 +397,11 @@ class MetricsCollector:
             side_wait_max_s=float(np.max(self._side_wait)) if self._side_wait else nan,
             n_courtesy=self._courtesy,
             n_bus_presses=self._bus_presses,
+            access_turn_offs=dict(self._turn_offs),
+            left_turn_wait_mean_s=float(np.mean(self._turn_wait)) if self._turn_wait else nan,
+            ped_groups={k: v[0] for k, v in self._ped.items()},
+            ped_people={k: v[1] for k, v in self._ped.items()},
+            ped_wait_mean_s={k: v[2] for k, v in self._ped.items()},
         )
 
     def timeseries(self) -> dict[str, NDArray[np.float64]]:
@@ -388,9 +416,9 @@ class MetricsCollector:
                 f"queue_{z}_m": np.asarray(v, dtype=np.float64)
                 for z, v in self.series_zone_m.items()
             },
-            **(
-                {"side_queue": np.asarray(self.series_side_queue, dtype=np.float64)}
-                if len(self.series_side_queue) == len(self.series_t_s)
-                else {}
-            ),
+            **{
+                k: np.asarray(v, dtype=np.float64)
+                for k, v in self.series_extra.items()
+                if len(v) == len(self.series_t_s)
+            },
         }

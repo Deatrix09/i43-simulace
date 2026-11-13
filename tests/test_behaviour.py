@@ -139,7 +139,8 @@ def test_side_road_vehicles_start_at_the_junction() -> None:
     e.run()
     traj = rec.trajectories()
     veh = rec.vehicles()
-    side_ids = veh.loc[(veh["trait"] & TRAIT_SIDE_ROAD) > 0, "vehicle_id"]
+    ii379 = next(i for i, acc in enumerate(e.accesses) if acc.name == "II/379")
+    side_ids = veh.loc[veh["origin"] == ii379, "vehicle_id"]
     first = (
         traj[traj["vehicle_id"].isin(side_ids)].sort_values("step").groupby("vehicle_id").first()
     )
@@ -163,7 +164,7 @@ def test_courtesy_lets_side_vehicles_in(p: float, expect: bool) -> None:
 
 
 def test_side_road_disabled() -> None:
-    e, veh = run(config(side_road={"enabled": False}))
+    e, veh = run(config(side_road={"enabled": False}, accesses=[]))
     assert e.side_cell == -1 and not ((veh["trait"] & TRAIT_SIDE_ROAD) > 0).any()
 
 
@@ -186,7 +187,7 @@ def test_bus_passengers_press_after_walking_back() -> None:
     assert not (e0.events_table()["event"] == "bus_press").any()
 
 
-def test_default_peak_window_is_645_to_800() -> None:
+def test_default_peak_window_is_645_to_815() -> None:
     sc = load_default_config().signal
-    assert sc.pedestrian_peak_window == ("06:45", "08:00")
+    assert sc.pedestrian_peak_window == ("06:45", "08:15")
     assert sc.pedestrian_peak_rate_per_h > sc.pedestrian_rate_per_h

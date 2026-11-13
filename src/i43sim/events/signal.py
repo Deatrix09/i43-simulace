@@ -111,6 +111,7 @@ class PedestrianSignal:
     presses: list[float] = field(default_factory=list)
     red_intervals: list[tuple[float, float]] = field(default_factory=list)
     last_red_end_s: float = -math.inf
+    red_since_s: float = math.nan  # start of the current / last red [s]
     request_t_s: float = math.nan
     _wakeup: Any = None  # simpy.Event the controller waits on
 
@@ -164,6 +165,7 @@ def signal_controller(env: Any, signal: PedestrianSignal) -> Generator[Any, Any]
         if start > env.now:
             yield env.timeout(start - env.now)
         signal.phase = SignalPhase.RED
+        signal.red_since_s = float(env.now)
         yield env.timeout(signal.params.red_duration_s)
         signal.phase = SignalPhase.GREEN
         signal.last_red_end_s = float(env.now)

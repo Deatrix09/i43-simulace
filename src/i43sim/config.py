@@ -215,6 +215,62 @@ class BusConfig(_Cfg):
     )
 
 
+class AccessConfig(_Cfg):
+    """A minor access on the LEFT or RIGHT of the modelled direction (turn-outs and entries)."""
+
+    name: str
+    label: str
+    point: str = Field(description="point code the access position is measured from")
+    offset_m: float = Field(default=0.0, description="position = point + offset [m]")
+    side: Literal["left", "right"]
+    turn_out_share: float = Field(
+        default=0.0, ge=0, le=1, description="share of main-road vehicles turning into it [-]"
+    )
+    inflow_share_of_main: float = Field(
+        default=0.0, ge=0, description="vehicles joining from it, share of the main demand [-]"
+    )
+    parking: bool = Field(
+        default=False, description="turning vehicles park; drivers may walk to the crossing"
+    )
+
+
+class TurnConfig(_Cfg):
+    """Gap acceptance for left turns across the (virtual) opposite stream."""
+
+    critical_gap_left_from_major_s: float = Field(default=4.1, gt=0)
+    critical_gap_left_from_minor_s: float = Field(default=7.1, gt=0)
+    opposite_share_of_main: float | None = Field(
+        default=None,
+        ge=0,
+        description="opposite-direction flow / modelled flow; null = from the direction "
+        "shares in vstupy.json (cars): (1 − p) / p",
+    )
+    park_and_ride_cross_probability: float = Field(default=0.0, ge=0, le=1)
+    park_walk_s: tuple[float, float] = (30.0, 90.0)
+
+
+class ZebraConfig(_Cfg):
+    """Unsignalised zebra crossing where drivers give way to pedestrians."""
+
+    point: str
+    rate_per_h: float = Field(ge=0, description="pedestrian groups per hour outside the peak")
+    peak_rate_per_h: float = Field(ge=0, description="groups per hour inside the peak window")
+
+
+class PedestrianConfig(_Cfg):
+    """Pedestrians (groups) at the signalised crossing and at zebras."""
+
+    enabled: bool = True
+    peak_window: tuple[str, str] = ("06:45", "08:15")
+    group_size: tuple[int, int] = Field(default=(1, 3), description="uniform integer range")
+    walk_speed_ms: tuple[float, float] = (1.0, 1.5)
+    crossing_width_m: float = Field(default=7.0, gt=0)
+    signal_green_s: float = Field(
+        default=7.0, gt=0, description="pedestrian green at the signal (start window) [s]"
+    )
+    zebras: list[ZebraConfig] = Field(default_factory=list)
+
+
 class SideRoadConfig(_Cfg):
     """Vehicles joining from a side road on the right (II/379 at P7) and courtesy."""
 
@@ -248,6 +304,11 @@ class DemandConfig(_Cfg):
     constant_vph: float | None = Field(default=None, gt=0)
     heavy_share: float | None = Field(default=None, ge=0, le=1)
     mix: Literal["profile", "morning_7_8", "daily"]
+    scale_profile: list[tuple[str, str, float]] = Field(
+        default_factory=list,
+        description="time-of-day multipliers [(from HH:MM, to HH:MM, factor)] applied to the "
+        "quarter-hourly profile on top of `scale`; 1 outside the listed periods",
+    )
 
     @model_validator(mode="after")
     def _constant_needs_value(self) -> Self:
@@ -304,6 +365,9 @@ class SimulationConfig(_Cfg):
     signal: SignalConfig
     buses: BusConfig
     side_road: SideRoadConfig = Field(default_factory=SideRoadConfig)
+    accesses: list[AccessConfig] = Field(default_factory=list)
+    turns: TurnConfig = Field(default_factory=TurnConfig)
+    pedestrians: PedestrianConfig = Field(default_factory=PedestrianConfig)
     demand: DemandConfig
     speed_limits: SpeedLimitConfig
     experiment: ExperimentConfig
@@ -320,6 +384,8 @@ class SimulationConfig(_Cfg):
             self.grade.climb_start_point,
             self.grade.climb_end_point,
             self.side_road.point,
+            *(a.point for a in self.accesses),
+            *(z.point for z in self.pedestrians.zebras),
         ):
             road.point(code)
         for seg in self.speed_limits.climb_segments:

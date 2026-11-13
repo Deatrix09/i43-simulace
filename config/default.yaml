@@ -8,10 +8,10 @@ grid:
   time_step_s: 1.0            # zadání
 
 window:
-  start_clock: "06:15"        # začátek zahřívání; měří se 06:30–08:30
-                              # (vlastní pozorování: nejhorší provoz ~6:30–8:30, podklady §6)
+  start_clock: "05:45"        # začátek zahřívání; měří se 06:00–10:00 (zadavatel 11/2026:
+                              # simulace 6–10 h, nejhorší provoz 6:45–8:15)
   warmup_s: 900               # zadání: zahřívací doba 15 min
-  duration_s: 7200            # zadání: 2 h ranní špičky
+  duration_s: 14400           # 4 h (6:00–10:00)
 
 vehicles:
   p_slowdown:                 # zadání: 0,2 auta / 0,3 kamiony; vstupy.vehicle_types.p_slowdown
@@ -91,8 +91,8 @@ signal:
   pedestrian_peak_rate_per_h: 120 # ve špičce – PŘEDPOKLAD (vlastní pozorování 11/2026: v době
                                   # cesty do školy a příjezdů autobusů se mačká „mnohem častěji“;
                                   # 2 stisky/min), doměřit počty stisků po 15 min
-  pedestrian_peak_window: ["06:45", "08:00"]  # vlastní pozorování (11/2026): děti do školy,
-                                  # nejvíc autobusů
+  pedestrian_peak_window: ["06:45", "08:15"]  # vlastní pozorování (11/2026): děti do školy,
+                                  # nejvíc autobusů, nejvyšší poptávka
   bus_press_stops: ["Lipůvka"]    # zastávka hned za přechodem: vystupující jdou zpět k přechodu
   bus_press_probability: 0.7      # PŘEDPOKLAD: aspoň jeden vystupující přechází – doměřit
   bus_press_delay_s: [15, 45]     # chůze ~40 m od zastávky k tlačítku (1,0–2,7 m/s) – odhad
@@ -119,16 +119,67 @@ side_road:
   count_section_before: "6-0370"
   courtesy_kinds: [nakladni_solo, souprava, autobus]  # vlastní pozorování (11/2026): pouštějí
                                   # nejčastěji kamioňáci a autobusáci, i na zelenou
-  courtesy_probability_listed: 0.3   # PŘEDPOKLAD – neměřeno, doměřit
-  courtesy_probability_other: 0.03   # PŘEDPOKLAD – neměřeno
-  courtesy_lookahead_m: 30        # rozhoduje se řidič do 30 m před zaústěním (odhad)
+  courtesy_probability_listed: 0.45  # PŘEDPOKLAD – neměřeno, doměřit (zadavatel: pouštějí
+  courtesy_probability_other: 0.12   # hlavně kamioňáci a autobusáci, ale i auta)
+  courtesy_lookahead_m: 45        # rozhoduje se řidič do 45 m před zaústěním (odhad)
+
+# Odbočky a vjezdy vlevo (zadavatel 11/2026). Poloha je od bodu z usek.json; podíly jsou
+# PŘEDPOKLAD – doměřit. Odbočení vlevo čeká na mezeru v protisměru a do té doby stojí v pruhu.
+accesses:
+  - name: parkoviste
+    label: "Parkoviště naproti zastávce Lipůvka"
+    point: P6
+    offset_m: -10                 # odbočka „asi 10 m před semaforem“ (zadavatel)
+    side: left
+    turn_out_share: 0.03          # PŘEDPOKLAD: P+R ráno – parkují a jdou na autobus
+    inflow_share_of_main: 0.0     # ráno se z parkoviště téměř neodjíždí (předpoklad)
+    parking: true
+  - name: ulice_u_prechodu
+    label: "Místní komunikace u přechodu v Lipůvce"
+    point: ZEBRA_LIP
+    offset_m: 0
+    side: left
+    turn_out_share: 0.01          # „extrémně malý podíl“ (zadavatel) – předpoklad 1 %
+    inflow_share_of_main: 0.01    # vyjíždějící auta zleva – předpoklad 1 % hlavního proudu
+
+turns:
+  critical_gap_left_from_major_s: 4.1   # HCM 6th ed. (2016), Exhibit 20-11: levé odbočení
+                                        # z hlavní komunikace, základní kritický odstup 4,1 s
+  critical_gap_left_from_minor_s: 7.1   # HCM 6th ed., Exhibit 20-11: levé odbočení z vedlejší
+                                        # na dvoupruhovou hlavní, 7,1 s
+  opposite_share_of_main: null    # null = z vstupy.json: protisměr / náš směr = 0,4 / 0,6
+  park_and_ride_cross_probability: 0.8   # PŘEDPOKLAD: řidič z parkoviště jde přes přechod
+  park_walk_s: [30, 90]           # chůze z parkoviště k přechodu se semaforem (odhad)
+
+# Chodci jako skupiny (1–3 lidé). Na přechodu se semaforem každá skupina na zelenou pro
+# auta zmáčkne tlačítko (= stisky výše), na zebře jim auta dávají přednost (zák. 361/2000 Sb.).
+pedestrians:
+  enabled: true
+  peak_window: ["06:45", "08:15"] # nejvíc chodců zároveň s nejvyšší poptávkou (zadavatel)
+  group_size: [1, 3]              # PŘEDPOKLAD
+  walk_speed_ms: [1.0, 1.5]       # běžná rychlost chůze; HCM 6th ed. počítá 1,07–1,2 m/s
+  crossing_width_m: 7.0           # šířka vozovky v Lipůvce (dva pruhy) – vizuální odhad
+  signal_green_s: 7               # DP Londin 2022, s. 81: zelená chodců 7 s
+  zebras:
+    - point: ZEBRA_LIP            # první přechod v Lipůvce (zebra bez semaforu)
+      rate_per_h: 15              # PŘEDPOKLAD – doměřit
+      peak_rate_per_h: 60         # PŘEDPOKLAD: škola, zastávka
 
 demand:
   profile: quarter_hourly         # vstupy.demand.quarter_hourly (odhad TP 189 × CSD 2025)
   scale: 1.0                      # vstupy.demand.scenario_factors.s0_base
   constant_vph: null              # jen pro profile: constant (S7)
-  heavy_share: null               # null = podíl z profilu; S5 přepisuje
+  heavy_share: 0.13               # zadavatel (11/2026): podíl kamionů 13 %; S5 přepisuje
   mix: profile                    # podíly typů z čtvrthodinového profilu
+  # Časový násobek poptávky navíc ke `scale` (profil TP 189 × CSD podceňuje ranní špičku na
+  # dojížďkové trase; kolona do Lažan vzniká až při ~1 200–1 300 voz/h, viz oddíl 12).
+  # Špička 1,8 zadal zadavatel (11/2026); ostatní hodnoty jsou PŘEDPOKLAD tak, aby
+  # nejnižší poptávka byla 9–10 h a nejvyšší 6:45–8:15.
+  scale_profile:
+    - ["05:45", "06:45", 1.4]
+    - ["06:45", "08:15", 1.8]
+    - ["08:15", "09:00", 1.3]
+    - ["09:00", "10:00", 1.0]
 
 speed_limits:
   climb_segments: [U2, U3, U4, U5]  # úseky mimo obec s neověřeným limitem 90 km/h

@@ -63,7 +63,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> tuple[SimulationEngine, Pat
 
 def test_vehicles_table_matches_trajectories(run: tuple[SimulationEngine, Path]) -> None:
     e, d = run
-    assert read_meta(d).format_version == FORMAT_VERSION == 2
+    assert read_meta(d).format_version == FORMAT_VERSION == 3
     veh = read_vehicles(d).set_index("vehicle_id")
     traj = read_trajectories(d)
     g = traj.groupby("vehicle_id")["t_s"]

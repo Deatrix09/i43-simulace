@@ -46,6 +46,7 @@ from i43sim.export import (
     read_events,
     read_meta,
     read_occupancy,
+    read_pedestrians,
     read_timeseries,
     read_trajectories,
     read_vehicles,
@@ -280,6 +281,15 @@ def export_for_viewer(
             "t_exit": veh["t_exit_s"].to_numpy(np.float32),
             "kind": veh["kind"].to_numpy(np.uint8),
             **({"trait": veh["trait"].to_numpy(np.uint8)} if "trait" in veh else {}),
+            # access indices shifted by one (0 = none) to fit an unsigned byte
+            **(
+                {
+                    "origin": (veh["origin"].to_numpy(np.int16) + 1).astype(np.uint8),
+                    "exit": (veh["exit_idx"].to_numpy(np.int16) + 1).astype(np.uint8),
+                }
+                if "origin" in veh
+                else {}
+            ),
         }
     )
     (out_dir / "vehicles.bin").write_bytes(vblob)
@@ -300,6 +310,50 @@ def export_for_viewer(
         for st in load_inputs().buses.stops
     ]
     desc = {pt.code: pt.description for pt in load_road_data().points}
+    accesses = [a.model_dump() for a in meta.accesses]
+    crossings = [c.model_dump() for c in meta.crossings]
+    # pedestrians: [crossing index, t_arrive, t_start, t_end, size, direction, source index]
+    peds = read_pedestrians(run_dir)
+    code_idx = {c["code"]: i for i, c in enumerate(crossings)}
+    sources = ["walk", "bus", "parking"]
+    ped_rows = []
+    for cr, ta, ts_, te, size, direction, src in zip(
+        peds["crossing"].astype(str),
+        peds["t_arrive_s"].to_numpy(np.float64),
+        peds["t_start_s"].to_numpy(np.float64),
+        peds["t_end_s"].to_numpy(np.float64),
+        peds["size"].to_numpy(np.int64),
+        peds["direction"].to_numpy(np.int64),
+        peds["source"].astype(str),
+        strict=True,
+    ):
+        t_a = float(ta)
+        t_st = float(ts_) if np.isfinite(ts_) else t1 + 3600.0
+        t_e = float(te) if np.isfinite(te) else t_st + 10.0
+        if t_e < t0 or t_a > t1 or cr not in code_idx:
+            continue
+        ped_rows.append(
+            [
+                code_idx[cr],
+                round(t_a, 2),
+                round(t_st, 2),
+                round(t_e, 2),
+                int(size),
+                int(direction),
+                sources.index(src) if src in sources else 0,
+            ]
+        )
+    # turn-offs into accesses: [vehicle id, t, access index]
+    acc_idx = {a["name"]: i for i, a in enumerate(accesses)}
+    turns = []
+    for t, ref in zip(
+        events.loc[events["event"] == "turn_off", "t_s"],
+        events.loc[events["event"] == "turn_off", "ref"],
+        strict=True,
+    ):
+        name, _, vid = str(ref).rpartition(":")
+        if t0 - 10 <= float(t) <= t1 and name in acc_idx:
+            turns.append([int(vid), round(float(t), 2), acc_idx[name]])
     metrics_file = run_dir / "metrics.json"
     manifest: dict[str, Any] = {
         "format": VIEWER_FORMAT,
@@ -351,6 +405,10 @@ def export_for_viewer(
             "presses_s": presses.tolist(),
         },
         "bays": bays,
+        "accesses": accesses,
+        "crossings": crossings,
+        "pedestrians": ped_rows,
+        "turns": turns,
         "queue_zones": cfg.get("metrics", {}).get("queue_zones", {}),
         "axis": _axis(),
         "metrics": _finite(json.loads(metrics_file.read_text(encoding="utf-8")))

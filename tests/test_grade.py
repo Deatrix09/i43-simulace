@@ -203,8 +203,10 @@ def test_engine_default_slows_heavy_vehicles() -> None:
     cfg = SimulationConfig.model_validate(
         deep_merge(
             load_default_config_dict(),
-            {"window": {"start_clock": "07:00", "warmup_s": 300, "duration_s": 1800}},
+            # base demand (no peak multiplier): free flow, so speeds reflect the grade only
+            {"window": {"start_clock": "07:00", "warmup_s": 300, "duration_s": 1800},
+             "demand": {"scale_profile": []}},
         )
-    )
+    )  # fmt: skip
     r = SimulationEngine(cfg, load_road_data(), load_inputs(), 9).run().metrics
     assert r.climb_speed_slowed_kmh < 50 < r.climb_speed_other_kmh

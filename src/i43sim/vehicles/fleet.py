@@ -125,6 +125,8 @@ class Fleet:
         n_stops: Number of times the vehicle came to a stop (v > 0 → v = 0).
         climb_cap: Fractional speed cap on the climb [cells/step]; ``inf`` = none.
         trait: Behaviour flags (``TRAIT_*`` bit mask).
+        origin: Index of the access it came from (−1 = model entry or timetable bus).
+        exit_idx: Index of the access it will turn into (−1 = drives through to the end).
     """
 
     vid: IntArray = field(default_factory=_ints)
@@ -139,6 +141,8 @@ class Fleet:
     n_stops: IntArray = field(default_factory=_ints)
     climb_cap: FloatArray = field(default_factory=_floats)
     trait: IntArray = field(default_factory=_ints)
+    origin: IntArray = field(default_factory=_ints)
+    exit_idx: IntArray = field(default_factory=_ints)
 
     @property
     def size(self) -> int:
@@ -156,6 +160,8 @@ class Fleet:
         t_arrival_s: float | None = None,
         climb_cap: float = math.inf,
         trait: int = 0,
+        origin: int = -1,
+        exit_idx: int = -1,
     ) -> None:
         """Insert a vehicle keeping the order by head cell; caller checks free cells."""
         i = int(np.searchsorted(self.head_cell, head_cell, side="left"))
@@ -172,6 +178,8 @@ class Fleet:
             "n_stops": 0,
             "climb_cap": climb_cap,
             "trait": trait,
+            "origin": origin,
+            "exit_idx": exit_idx,
         }
         for f in fields(self):
             arr = getattr(self, f.name)

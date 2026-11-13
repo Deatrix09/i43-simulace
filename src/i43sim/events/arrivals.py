@@ -77,6 +77,32 @@ class Arrival:
     trip: BusTrip | None = None  # set for timetable buses entering at s = 0
 
 
+def extended_quarters(inputs: InputsData) -> list[tuple[str, float, dict[str, float]]]:
+    """Quarter-hourly demand ``(start, total_vph, by_type_vph)``.
+
+    Hours after the last quarter of ``demand.quarter_hourly`` are filled from
+    ``demand.hourly`` (same rate in all four quarters of the hour).
+    """
+    out = [(q.start, q.total_vph, dict(q.by_type_vph)) for q in inputs.demand.quarter_hourly]
+    end = units.clock_to_s(out[-1][0]) + QUARTER_S
+    for h in inputs.demand.hourly:
+        h0 = units.clock_to_s(h.start)
+        for k in range(4):
+            t = h0 + k * QUARTER_S
+            if t >= end:
+                out.append((units.s_to_clock(t)[:5], h.total_vph, dict(h.by_type_vph)))
+    return out
+
+
+def time_factor(clock: str, periods: list[tuple[str, str, float]]) -> float:
+    """Multiplier of ``demand.scale_profile`` for the quarter starting at ``clock`` (1 if none)."""
+    t = units.clock_to_s(clock)
+    for a, b, f in periods:
+        if units.clock_to_s(a) <= t < units.clock_to_s(b):
+            return f
+    return 1.0
+
+
 def build_demand(
     inputs: InputsData,
     demand: DemandConfig,
@@ -91,16 +117,20 @@ def build_demand(
     * ``mix``: ``profile`` (per quarter), ``morning_7_8`` or ``daily`` shares.
     * ``heavy_share`` (S5) rescales the types in ``vehicles.heavy_types``.
     """
-    quarters = inputs.demand.quarter_hourly
+    quarters = extended_quarters(inputs)
     start_s = units.clock_to_s(start_clock)
     # profile aligned to the clock: interval of time t is the quarter containing the clock time
-    t0 = float(units.clock_to_s(quarters[0].start) - start_s)
+    t0 = float(units.clock_to_s(quarters[0][0]) - start_s)
     if demand.profile == "quarter_hourly":
         if t0 > 0:
             raise ValueError(
-                f"window starts at {start_clock}, before the demand profile ({quarters[0].start})"
+                f"window starts at {start_clock}, before the demand profile ({quarters[0][0]})"
             )
-        profile = DemandProfile(QUARTER_S, tuple(q.total_vph * demand.scale for q in quarters), t0)
+        rates = tuple(
+            total * demand.scale * time_factor(start, demand.scale_profile)
+            for start, total, _ in quarters
+        )
+        profile = DemandProfile(QUARTER_S, rates, t0)
     else:
         assert demand.constant_vph is not None  # guaranteed by DemandConfig
         profile = DemandProfile(QUARTER_S, (demand.constant_vph * demand.scale,), 0.0)
@@ -109,7 +139,7 @@ def build_demand(
         return {VehicleKind.from_data_name(k): v for k, v in shares.items()}
 
     if demand.mix == "profile":
-        mix = VehicleMix([to_kinds(q.by_type_vph) for q in quarters], QUARTER_S, t0)
+        mix = VehicleMix([to_kinds(by_type) for _, _, by_type in quarters], QUARTER_S, t0)
     elif demand.mix == "morning_7_8":
         mix = VehicleMix([to_kinds(inputs.vehicle_mix.morning_7_8_pct)], QUARTER_S)
     else:
