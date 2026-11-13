@@ -83,6 +83,18 @@ def vph_to_rate_per_s(q_vph: float) -> float:
     return q_vph / SECONDS_PER_HOUR
 
 
+def flow_per_step_to_vph(q_per_step: float, time_step_s: float) -> float:
+    """Convert a flow in vehicles per time step to vehicles per hour."""
+    _check_positive(time_step_s, "time_step_s")
+    return q_per_step * SECONDS_PER_HOUR / time_step_s
+
+
+def density_per_cell_to_veh_per_km(rho_per_cell: float, cell_length_m: float) -> float:
+    """Convert a density in vehicles per cell to vehicles per km."""
+    _check_positive(cell_length_m, "cell_length_m")
+    return rho_per_cell * 1000.0 / cell_length_m
+
+
 def density_to_veh_per_km(occupied_cells: int, n_cells: int, cell_length_m: float) -> float:
     """Convert occupancy (occupied/total cells) to density [veh/km] (1 vehicle = 1 cell)."""
     _check_positive(cell_length_m, "cell_length_m")

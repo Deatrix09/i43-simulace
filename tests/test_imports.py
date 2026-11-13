@@ -50,4 +50,4 @@ def test_stubs_raise_not_implemented() -> None:
     from i43sim.ca import nasch
 
     with pytest.raises(NotImplementedError):
-        nasch.move(None, None)  # type: ignore[arg-type]
+        nasch.step_open(*([None] * 8))  # type: ignore[arg-type]
