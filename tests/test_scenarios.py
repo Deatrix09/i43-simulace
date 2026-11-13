@@ -39,7 +39,7 @@ def test_scenario_loads(sid: str) -> None:
     assert sc.id == sid
 
 
-@pytest.mark.parametrize("sid", [s for s in ALL if s != "S7"])
+@pytest.mark.parametrize("sid", ALL)
 def test_scenario_variants_validate(sid: str) -> None:
     road = load_road_data()
     variants = scenario_variants(load_scenario(sid))
@@ -49,8 +49,18 @@ def test_scenario_variants_validate(sid: str) -> None:
 
 
 def test_expected_variant_counts() -> None:
-    counts = {sid: len(scenario_variants(load_scenario(sid))) for sid in ALL if sid != "S7"}
-    assert counts == {"S0": 1, "S1": 1, "S2": 1, "S3": 2, "S4": 3, "S5": 3, "S6": 2, "S8": 4}
+    counts = {sid: len(scenario_variants(load_scenario(sid))) for sid in ALL}
+    assert counts == {
+        "S0": 1,
+        "S1": 1,
+        "S2": 1,
+        "S3": 2,
+        "S4": 3,
+        "S5": 3,
+        "S6": 2,
+        "S7": 13,
+        "S8": 4,
+    }
 
 
 def test_scenario_overrides_applied() -> None:
@@ -62,12 +72,22 @@ def test_scenario_overrides_applied() -> None:
     assert [v.config.signal.min_green_gap_s for v in s4] == [60, 90, 120]
 
 
-def test_s7_requires_step_todo() -> None:
+def test_s7_range() -> None:
     sc = load_scenario("S7")
     assert sc.sweep is not None and sc.sweep.range is not None
     assert (sc.sweep.range.start, sc.sweep.range.stop) == (600, 1800)
+    values = [v.config.demand.constant_vph for v in scenario_variants(sc)]
+    assert values[0] == 600 and values[-1] == 1800 and len(values) == 13
     with pytest.raises(ValueError, match="TODO"):
-        scenario_variants(sc)
+        ScenarioConfig.model_validate(
+            {
+                **sc.model_dump(),
+                "sweep": {
+                    "parameter": "demand.constant_vph",
+                    "range": {"start": 600, "stop": 1800},
+                },
+            }
+        ).sweep.range.values()  # type: ignore[union-attr]
 
 
 def test_deep_merge_and_set_dotted() -> None:
