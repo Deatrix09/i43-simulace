@@ -69,19 +69,30 @@ signal:
   # Řízení jako izolovaný přechod na výzvu podle TP 81 (MD ČR, III. vyd. 2015), vzor:
   # SSZ Psáry PS.02, DIP Marek 2017 – „chodci jen na výzvu, jinak trvale zelená pro vozidla;
   # výzva po uplynutí min. délky hlavní fáze se realizuje ihned“. Vše pro Lipůvku NEOVĚŘENO.
-  red_duration_s: 10              # zadání: „cca 10 s“ červená pro auta – doměřit
+  red_duration_s: 17              # DP Londin 2022, s. 81: „dle dopravního průzkumu délka
+                                  # červeného signálu na přechodu 17 vteřin“ (zelená chodců 7 s);
+                                  # zadání uvádělo „cca 10 s“
   request_delay_s: 3              # žlutá 3 s před červenou (SSZ Psáry, příloha 3.e; TP 81);
                                   # vozidla během ní ještě jedou – doměřit
   min_green_gap_s: 30             # min. délka fáze vozidel před fází chodců N2 = 30 s
                                   # (SSZ Psáry, příloha 3.4); S4 zkouší 60 / 90 / 120 s – doměřit
-  pedestrian_rate_per_h: 30       # PŘEDPOKLAD MODELU bez podkladu (1 stisk za 2 min v průměru);
-                                  # zadání: „jak často chodci tisknou tlačítko“ – doměřit.
-                                  # Závislost na četnosti zkoumá S8 (otázka 2).
+  # Stisky tlačítka (Poissonův proces; jeden stisk = skupina chodců, kteří se u přechodu
+  # nakupí – Londin 2022, s. 80). Časový průběh: vlastní pozorování (11/2026) – nejvíc stisků
+  # 7:00–8:30 (cesta na zastávku, děti do školy). Četnosti samotné jsou PŘEDPOKLAD bez podkladu,
+  # kalibrovat podle zdržení (Londin 2022, tab. 3) a doměřit. Citlivost: S8 (otázka 2).
+  pedestrian_rate_per_h: 30       # mimo špičku – předpoklad (1 stisk za 2 min)
+  pedestrian_peak_rate_per_h: 60  # ve špičce – předpoklad (2× mimo špičku)
+  pedestrian_peak_window: ["07:00", "08:30"]  # vlastní pozorování
 
 buses:
   enabled: true
   dwell_time_s: [15, 40]          # vstupy.buses.dwell_time_s: návrh – doměřit
-  stop_in_lane: true              # podklady §5: zastávky bez zálivu (odhad z ortofota)
+  bay_capacity:                   # zastávky v zálivu (vlastní pozorování 11/2026), počet autobusů
+    "Lažany": 1                   # záliv – kapacita 1 autobus: předpoklad
+    "Lipůvka": 1                  # malý záliv u křižovatky hned za semaforem; druhý autobus
+                                  # zasahuje do vozovky (pozorování; Londin 2022, s. 27 a 48)
+  # „Lažany, rozcestí Újezd“ (na znamení) – typ neověřen, model: stání v jízdním pruhu
+  bay_exit_priority: true         # řidiči autobus ze zastávky pouštějí (Londin 2022, s. 27)
 
 demand:
   profile: quarter_hourly         # vstupy.demand.quarter_hourly (odhad TP 189 × CSD 2025)
