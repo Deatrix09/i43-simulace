@@ -288,17 +288,21 @@ def convert_demand(i: dict[str, Any]) -> dict[str, Any]:
                 "total_vph": row["celkem"],
             }
         )
+    # OPRAVA JEDNOTEK: hodnoty v "ctvrthodiny_voz_h" jsou počty vozidel ZA 15 MINUT, ne voz/h –
+    # čtyři čtvrthodiny dávají přesně hodinovou intenzitu (7–8 h: 148,6+154,7+157,9+158,3 =
+    # 619,5 = hodinove_voz_h["7-8"]). Pole "vozidel_za_15min" je jejich čtvrtina (chyba
+    # v podkladech) a nepoužívá se. Intenzita [voz/h] = 4 × hodnota za čtvrthodinu.
     quarters = []
     for row in i["ctvrthodiny_voz_h"]:
-        by_type = {
+        per_15 = {
             k: v for k, v in row.items() if k not in ("od", "celkem_bez_bus", "vozidel_za_15min")
         }
         quarters.append(
             {
                 "start": row["od"],
-                "by_type_vph": by_type,
-                "total_vph": row["celkem_bez_bus"],
-                "vehicles_per_15min": row["vozidel_za_15min"],
+                "by_type_vph": {k: round(4 * v, 2) for k, v in per_15.items()},
+                "total_vph": round(4 * row["celkem_bez_bus"], 2),
+                "vehicles_per_15min": row["celkem_bez_bus"],
             }
         )
     return {
@@ -327,7 +331,9 @@ def convert_demand(i: dict[str, Any]) -> dict[str, Any]:
             neoverene=["direction_share_to_brno", "quarter_hourly"],
             poznamka="podíl směru 0,60/0,50 je předpoklad; čtvrthodiny jsou interpolace "
             "(pozorovaný vrchol 6:45–7:45 je dřív než profil TP 189); sčítání = průjezd, "
-            "ne poptávka",
+            "ne poptávka. OPRAVA JEDNOTEK: zdrojové čtvrthodinové hodnoty jsou vozidla za "
+            "15 min (součet 4 čtvrthodin = hodinová intenzita), zde přepočteno ×4 na voz/h; "
+            "zdrojové pole vozidel_za_15min (= čtvrtina) se nepoužívá",
         ),
     }
 

@@ -270,194 +270,194 @@
       {
         "start": "05:00",
         "by_type_vph": {
-          "auto": 45.9,
-          "dodavka": 4.5,
-          "lehke_nakladni": 1.0,
-          "nakladni_solo": 1.5,
-          "souprava": 5.3
+          "auto": 183.6,
+          "dodavka": 18.0,
+          "lehke_nakladni": 4.0,
+          "nakladni_solo": 6.0,
+          "souprava": 21.2
         },
-        "total_vph": 58.1,
-        "vehicles_per_15min": 14.5
+        "total_vph": 232.4,
+        "vehicles_per_15min": 58.1
       },
       {
         "start": "05:15",
         "by_type_vph": {
-          "auto": 57.3,
-          "dodavka": 5.6,
-          "lehke_nakladni": 1.1,
-          "nakladni_solo": 1.7,
-          "souprava": 5.7
+          "auto": 229.2,
+          "dodavka": 22.4,
+          "lehke_nakladni": 4.4,
+          "nakladni_solo": 6.8,
+          "souprava": 22.8
         },
-        "total_vph": 71.4,
-        "vehicles_per_15min": 17.9
+        "total_vph": 285.6,
+        "vehicles_per_15min": 71.4
       },
       {
         "start": "05:30",
         "by_type_vph": {
-          "auto": 68.7,
-          "dodavka": 6.7,
-          "lehke_nakladni": 1.3,
-          "nakladni_solo": 1.9,
-          "souprava": 6.2
+          "auto": 274.8,
+          "dodavka": 26.8,
+          "lehke_nakladni": 5.2,
+          "nakladni_solo": 7.6,
+          "souprava": 24.8
         },
-        "total_vph": 84.8,
-        "vehicles_per_15min": 21.2
+        "total_vph": 339.2,
+        "vehicles_per_15min": 84.8
       },
       {
         "start": "05:45",
         "by_type_vph": {
-          "auto": 80.0,
-          "dodavka": 7.8,
-          "lehke_nakladni": 1.5,
-          "nakladni_solo": 2.1,
-          "souprava": 6.6
+          "auto": 320.0,
+          "dodavka": 31.2,
+          "lehke_nakladni": 6.0,
+          "nakladni_solo": 8.4,
+          "souprava": 26.4
         },
-        "total_vph": 98.0,
-        "vehicles_per_15min": 24.5
+        "total_vph": 392.0,
+        "vehicles_per_15min": 98.0
       },
       {
         "start": "06:00",
         "by_type_vph": {
-          "auto": 94.0,
-          "dodavka": 9.1,
-          "lehke_nakladni": 1.7,
-          "nakladni_solo": 2.5,
-          "souprava": 7.1
+          "auto": 376.0,
+          "dodavka": 36.4,
+          "lehke_nakladni": 6.8,
+          "nakladni_solo": 10.0,
+          "souprava": 28.4
         },
-        "total_vph": 114.4,
-        "vehicles_per_15min": 28.6
+        "total_vph": 457.6,
+        "vehicles_per_15min": 114.4
       },
       {
         "start": "06:15",
         "by_type_vph": {
-          "auto": 105.6,
-          "dodavka": 10.2,
-          "lehke_nakladni": 1.9,
-          "nakladni_solo": 2.7,
-          "souprava": 7.6
+          "auto": 422.4,
+          "dodavka": 40.8,
+          "lehke_nakladni": 7.6,
+          "nakladni_solo": 10.8,
+          "souprava": 30.4
         },
-        "total_vph": 128.1,
-        "vehicles_per_15min": 32.0
+        "total_vph": 512.4,
+        "vehicles_per_15min": 128.1
       },
       {
         "start": "06:30",
         "by_type_vph": {
-          "auto": 113.9,
-          "dodavka": 11.0,
-          "lehke_nakladni": 2.1,
-          "nakladni_solo": 3.0,
-          "souprava": 7.9
+          "auto": 455.6,
+          "dodavka": 44.0,
+          "lehke_nakladni": 8.4,
+          "nakladni_solo": 12.0,
+          "souprava": 31.6
         },
-        "total_vph": 137.9,
-        "vehicles_per_15min": 34.5
+        "total_vph": 551.6,
+        "vehicles_per_15min": 137.9
       },
       {
         "start": "06:45",
         "by_type_vph": {
-          "auto": 118.9,
-          "dodavka": 11.5,
-          "lehke_nakladni": 2.2,
-          "nakladni_solo": 3.2,
-          "souprava": 8.2
+          "auto": 475.6,
+          "dodavka": 46.0,
+          "lehke_nakladni": 8.8,
+          "nakladni_solo": 12.8,
+          "souprava": 32.8
         },
-        "total_vph": 144.0,
-        "vehicles_per_15min": 36.0
+        "total_vph": 576.0,
+        "vehicles_per_15min": 144.0
       },
       {
         "start": "07:00",
         "by_type_vph": {
-          "auto": 122.6,
-          "dodavka": 11.9,
-          "lehke_nakladni": 2.3,
-          "nakladni_solo": 3.4,
-          "souprava": 8.4
+          "auto": 490.4,
+          "dodavka": 47.6,
+          "lehke_nakladni": 9.2,
+          "nakladni_solo": 13.6,
+          "souprava": 33.6
         },
-        "total_vph": 148.6,
-        "vehicles_per_15min": 37.1
+        "total_vph": 594.4,
+        "vehicles_per_15min": 148.6
       },
       {
         "start": "07:15",
         "by_type_vph": {
-          "auto": 127.6,
-          "dodavka": 12.4,
-          "lehke_nakladni": 2.5,
-          "nakladni_solo": 3.6,
-          "souprava": 8.6
+          "auto": 510.4,
+          "dodavka": 49.6,
+          "lehke_nakladni": 10.0,
+          "nakladni_solo": 14.4,
+          "souprava": 34.4
         },
-        "total_vph": 154.7,
-        "vehicles_per_15min": 38.7
+        "total_vph": 618.8,
+        "vehicles_per_15min": 154.7
       },
       {
         "start": "07:30",
         "by_type_vph": {
-          "auto": 130.1,
-          "dodavka": 12.6,
-          "lehke_nakladni": 2.6,
-          "nakladni_solo": 3.7,
-          "souprava": 8.8
+          "auto": 520.4,
+          "dodavka": 50.4,
+          "lehke_nakladni": 10.4,
+          "nakladni_solo": 14.8,
+          "souprava": 35.2
         },
-        "total_vph": 157.9,
-        "vehicles_per_15min": 39.5
+        "total_vph": 631.6,
+        "vehicles_per_15min": 157.9
       },
       {
         "start": "07:45",
         "by_type_vph": {
-          "auto": 130.2,
-          "dodavka": 12.6,
-          "lehke_nakladni": 2.6,
-          "nakladni_solo": 3.8,
-          "souprava": 9.0
+          "auto": 520.8,
+          "dodavka": 50.4,
+          "lehke_nakladni": 10.4,
+          "nakladni_solo": 15.2,
+          "souprava": 36.0
         },
-        "total_vph": 158.3,
-        "vehicles_per_15min": 39.6
+        "total_vph": 633.2,
+        "vehicles_per_15min": 158.3
       },
       {
         "start": "08:00",
         "by_type_vph": {
-          "auto": 128.6,
-          "dodavka": 12.5,
-          "lehke_nakladni": 2.7,
-          "nakladni_solo": 3.9,
-          "souprava": 9.2
+          "auto": 514.4,
+          "dodavka": 50.0,
+          "lehke_nakladni": 10.8,
+          "nakladni_solo": 15.6,
+          "souprava": 36.8
         },
-        "total_vph": 156.8,
-        "vehicles_per_15min": 39.2
+        "total_vph": 627.2,
+        "vehicles_per_15min": 156.8
       },
       {
         "start": "08:15",
         "by_type_vph": {
-          "auto": 128.7,
-          "dodavka": 12.5,
-          "lehke_nakladni": 2.7,
-          "nakladni_solo": 3.9,
-          "souprava": 9.4
+          "auto": 514.8,
+          "dodavka": 50.0,
+          "lehke_nakladni": 10.8,
+          "nakladni_solo": 15.6,
+          "souprava": 37.6
         },
-        "total_vph": 157.2,
-        "vehicles_per_15min": 39.3
+        "total_vph": 628.8,
+        "vehicles_per_15min": 157.2
       },
       {
         "start": "08:30",
         "by_type_vph": {
-          "auto": 128.1,
-          "dodavka": 12.4,
-          "lehke_nakladni": 2.7,
-          "nakladni_solo": 4.0,
-          "souprava": 9.5
+          "auto": 512.4,
+          "dodavka": 49.6,
+          "lehke_nakladni": 10.8,
+          "nakladni_solo": 16.0,
+          "souprava": 38.0
         },
-        "total_vph": 156.8,
-        "vehicles_per_15min": 39.2
+        "total_vph": 627.2,
+        "vehicles_per_15min": 156.8
       },
       {
         "start": "08:45",
         "by_type_vph": {
-          "auto": 126.7,
-          "dodavka": 12.3,
-          "lehke_nakladni": 2.7,
-          "nakladni_solo": 4.0,
-          "souprava": 9.7
+          "auto": 506.8,
+          "dodavka": 49.2,
+          "lehke_nakladni": 10.8,
+          "nakladni_solo": 16.0,
+          "souprava": 38.8
         },
-        "total_vph": 155.4,
-        "vehicles_per_15min": 38.9
+        "total_vph": 621.6,
+        "vehicles_per_15min": 155.4
       }
     ],
     "checks_vph": {
@@ -480,7 +480,7 @@
         "direction_share_to_brno",
         "quarter_hourly"
       ],
-      "poznamka": "podíl směru 0,60/0,50 je předpoklad; čtvrthodiny jsou interpolace (pozorovaný vrchol 6:45–7:45 je dřív než profil TP 189); sčítání = průjezd, ne poptávka"
+      "poznamka": "podíl směru 0,60/0,50 je předpoklad; čtvrthodiny jsou interpolace (pozorovaný vrchol 6:45–7:45 je dřív než profil TP 189); sčítání = průjezd, ne poptávka. OPRAVA JEDNOTEK: zdrojové čtvrthodinové hodnoty jsou vozidla za 15 min (součet 4 čtvrthodin = hodinová intenzita), zde přepočteno ×4 na voz/h; zdrojové pole vozidel_za_15min (= čtvrtina) se nepoužívá"
     }
   },
   "vehicle_mix": {

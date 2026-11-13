@@ -89,9 +89,26 @@ def test_demand_profile(inputs: InputsData) -> None:
     q = inputs.demand.quarter_hourly
     assert q[0].start == "05:00" and q[-1].start == "08:45"
     assert len(q) == 16
-    # podklady str. 8: 7:30 → 39,5 vozidel / 15 min
-    assert next(x for x in q if x.start == "07:30").vehicles_per_15min == 39.5
+    # podklady str. 8 uvádějí pro 7:30 „158 ekv. voz/h“ a „39,5 voz/15 min“, ale čtyři
+    # čtvrthodiny 7–8 h dávají v součtu 619,5 = hodinovou intenzitu → 157,9 je počet vozidel
+    # za 15 min a skutečná intenzita je 4 × 157,9 = 631,6 voz/h (oprava jednotek)
+    q730 = next(x for x in q if x.start == "07:30")
+    assert q730.vehicles_per_15min == 157.9
+    assert q730.total_vph == pytest.approx(631.6)
+    hour_7 = next(h for h in inputs.demand.hourly if h.start == "07:00")
+    volume = sum(x.vehicles_per_15min for x in q if x.start.startswith("07:"))
+    assert volume == pytest.approx(hour_7.total_vph, abs=0.2)
     assert inputs.demand.provenance.overeno is False
+
+
+def test_quarter_hour_units_are_checked() -> None:
+    raw = json.loads((DATA_DIR / "vstupy.json").read_text(encoding="utf-8"))
+    for q in raw["demand"]["quarter_hourly"]:  # the original (wrong) reading: veh/h = value
+        q["vehicles_per_15min"] = round(q["total_vph"] / 16, 3)
+        q["total_vph"] = round(q["total_vph"] / 4, 3)
+        q["by_type_vph"] = {k: v / 4 for k, v in q["by_type_vph"].items()}
+    with pytest.raises(ValidationError, match="quarters carry"):
+        InputsData.model_validate(raw)
 
 
 def test_vehicle_mix_and_types(inputs: InputsData) -> None:

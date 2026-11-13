@@ -272,7 +272,7 @@ class QuarterHourDemand(_Strict):
     @model_validator(mode="after")
     def _sum(self) -> Self:
         _check_by_type_total(self.by_type_vph, self.total_vph, f"quarter {self.start}")
-        if not math.isclose(self.total_vph / 4, self.vehicles_per_15min, abs_tol=0.1):
+        if not math.isclose(self.total_vph / 4, self.vehicles_per_15min, abs_tol=0.01):
             raise ValueError(f"quarter {self.start}: total_vph/4 != vehicles_per_15min")
         return self
 
@@ -297,6 +297,21 @@ class Demand(_Strict):
         if any(b - a != 15 for a, b in itertools.pairwise(minutes)):
             raise ValueError("quarter_hourly must be contiguous 15-minute steps")
         return v
+
+    @model_validator(mode="after")
+    def _quarters_add_up_to_hours(self) -> Self:
+        """The four quarters of a full hour must carry the hourly volume (units check)."""
+        for hour in self.hourly:
+            qs = [q for q in self.quarter_hourly if q.start[:2] == hour.start[:2]]
+            if len(qs) != 4:
+                continue
+            volume = sum(q.vehicles_per_15min for q in qs)
+            if not math.isclose(volume, hour.total_vph, abs_tol=VPH_SUM_TOL):
+                raise ValueError(
+                    f"hour {hour.start}: quarters carry {volume:.1f} vehicles, "
+                    f"hourly intensity is {hour.total_vph} veh/h"
+                )
+        return self
 
 
 class VehicleMix(_Strict):
