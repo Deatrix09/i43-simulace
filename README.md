@@ -8,11 +8,12 @@ diskrétní simulace událostí (SimPy).
 Lipůvkou), nebo u semaforu pro chodce na výzvu v Lipůvce? Dále se zkoumá vliv kamionů,
 autobusů, zipového zařazování, rychlostního limitu a intenzity dopravy.
 
-> **Stav: krok 5 hotový.** Automat NaSch je ověřený na okruhu (`i43 ring`) a běží na
-> otevřené silnici s příjezdy po čtvrthodinách, limity po úsecích, stoupacím pruhem,
-> přejížděním podle Rickerta et al. (1996), spojením zip / předčasně a pomalými kamiony ve
-> stoupání (`i43 run`). Semafor pro chodce a autobusy (vrstva 6) se zatím nemodelují – běh
-> je vypíše. Pro kamiony ve stoupání doporučujeme `--cell-length 2.5`.
+> **Stav: krok 6 hotový – všechny vrstvy modelu.** Automat NaSch je ověřený na okruhu
+> (`i43 ring`) a běží na otevřené silnici s příjezdy po čtvrthodinách, limity po úsecích,
+> stoupacím pruhem, přejížděním podle Rickerta et al. (1996), spojením zip / předčasně,
+> pomalými kamiony ve stoupání, semaforem pro chodce na výzvu a autobusy podle GTFS
+> (`i43 run`). Další krok je kalibrace podle vlastního měření (četnost stisků, délka
+> červené, doby průjezdu). Pro kamiony ve stoupání doporučujeme `--cell-length 2.5`.
 
 ## Úsek
 
@@ -33,7 +34,7 @@ autobusů, zipového zařazování, rychlostního limitu a intenzity dopravy.
 ```bash
 uv sync                      # prostředí (Python 3.13, viz .python-version)
 uv run i43 --help            # příkazy run, batch, plot, export, ring, validate
-uv run i43 validate          # kontrola data/*.json a scénářů S0–S7
+uv run i43 validate          # kontrola data/*.json a scénářů S0–S8
 uv run i43 ring              # krok 2: okruh → outputs/ring/ (fundamentální a časoprostorový diagram)
 uv run i43 run -s S0         # jeden běh scénáře → outputs/S0/run_<seed>/ (+ spacetime.png)
 uv run i43 run -s S6 --cell-length 2.5   # jemná mřížka 2,5 m
@@ -52,7 +53,7 @@ nad `uv run`). `make data` znovu vygeneruje `data/*.json` z `data/raw/`.
 data/raw/          původní podklady (PDF, JSON)
 data/usek.json     úseky, body, stoupání, mapy buněk (generováno)
 data/vstupy.json   intenzity, mix vozidel, typy, autobusy (generováno)
-config/            default.yaml + scenarios/S0–S7.yaml
+config/            default.yaml + scenarios/S0–S8.yaml
 src/i43sim/        balíček (units, schemas, config, road, vehicles, ca, events,
                    engine, metrics, experiments, export, viz, cli)
 scripts/           convert_raw.py

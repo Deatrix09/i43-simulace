@@ -14,12 +14,12 @@ vypracování*). Šipka znamená „závisí na“.
 |---|---|---|---|
 | Jednotky | `units` | jediné místo s převody m ↔ buňky, km/h ↔ buňky/krok, čas | hotovo |
 | Data | `schemas`, `data/*.json`, `scripts/convert_raw.py` | validace naměřených a odhadnutých vstupů, provenience (`overeno`) | hotovo |
-| Konfigurace | `config`, `config/*.yaml` | výchozí parametry, scénáře S0–S7, sweepy | hotovo |
+| Konfigurace | `config`, `config/*.yaml` | výchozí parametry, scénáře S0–S8, sweepy | hotovo |
 | Silnice | `road.segment`, `road.loader` | úseky → mapy po buňkách (limit, pruhy, sklon) | hotovo |
 | Vozidla | `vehicles.types`, `vehicles.fleet` | typy vozidel, stav vozidel jako pole NumPy | hotovo |
 | Automat | `ca.nasch`, `ca.lanes`, `ca.grade` | pravidla NaSch, přejíždění a spojení pruhů, vliv sklonu | hotovo |
 | Ověření automatu | `ring` | krok 2: okruh, fundamentální a časoprostorový diagram | hotovo |
-| Události | `events.arrivals`, `events.buses`, `events.signal` | procesy SimPy | příjezdy hotovo; autobusy, semafor stub |
+| Události | `events.arrivals`, `events.buses`, `events.signal` | procesy SimPy | hotovo |
 | Motor | `engine` | propojení SimPy ↔ automat, jeden běh | vrstva 3 hotovo (1 pruh) |
 | Měření | `metrics` | doba průjezdu, kolona, propustnost, zastavení | hotovo |
 | Experimenty | `experiments` | 30 replikací, 95% IS, souhrny | stub |
@@ -40,7 +40,7 @@ flowchart LR
     end
     subgraph CFG["config/"]
         D["default.yaml"]
-        S["scenarios/S0–S7.yaml"]
+        S["scenarios/S0–S8.yaml"]
     end
     RJ -- "scripts/convert_raw.py" --> U & V
     U & V -- "schemas.py (pydantic)" --> L["RoadData / InputsData"]
@@ -168,7 +168,7 @@ Pravidla pro 3D přehrávač:
 ## 6. Konfigurace a scénáře
 
 `config/default.yaml` obsahuje oddíly `grid`, `window`, `vehicles`, `lanes`, `merge`, `signal`,
-`buses`, `demand`, `speed_limits`, `experiment` a `output` (schéma `SimulationConfig`).
+`buses`, `demand`, `speed_limits`, `experiment`, `metrics` a `output` (schéma `SimulationConfig`).
 
 | Scénář | YAML | Varianty |
 |---|---|---|
@@ -180,6 +180,7 @@ Pravidla pro 3D přehrávač:
 | S5 Podíl kamionů | sweep `demand.heavy_share` ∈ {0,05; 0,15; 0,25} | 3 |
 | S6 Rychlostní limit | sweep `speed_limits.climb_limit_kmh` ∈ {70, 90} | 2 |
 | S7 Rostoucí intenzita | `demand.profile: constant`, rozsah 600–1800 voz/h, **krok TODO** | – |
+| S8 Četnost stisků (rozšíření, otázka 2) | sweep `signal.pedestrian_rate_per_h` ∈ {15, 30, 60, 120} | 4 |
 
 ## 7. Roadmapa (kroky 2–10 ze zadání)
 
@@ -189,7 +190,7 @@ Pravidla pro 3D přehrávač:
 | 3 Otevřená silnice ✅ | Poissonovy příjezdy, výstup, limity po úsecích | `road.*`, `events.arrivals`, `vehicles.*`, `engine`, `metrics`, `export`, `ca.nasch.step_open` | hotovo, viz oddíl 9 |
 | 4 Dva pruhy a spojení ✅ | přejíždění, konec levého pruhu, zip × předčasné | `ca.lanes`, `engine` | hotovo, viz oddíl 10 |
 | 5 Kamiony ✅ | délka 2–3 buňky (7,5 m), rychlost ve stoupání | `vehicles.types`, `ca.grade` | hotovo, viz oddíl 11 |
-| 6 Semafor | chodci, tlačítko, prodleva, červená, odstup zelených | `events.signal` | při červené nikdo nepřejede buňku P6; dodržený min. odstup |
+| 6 Semafor a autobusy ✅ | chodci, tlačítko, prodleva, červená, odstup zelených; spoje GTFS, zastávky v pruhu | `events.signal`, `events.buses`, `metrics` | hotovo, viz oddíl 12 |
 | 7 Kalibrace a validace | p a rychlosti kamionů podle naměřených dob průjezdu | `notebooks/`, `experiments` | kolona vzniká ve špičce, ne mimo ni, a na správném místě |
 | 8 Experimenty | S0–S7, 30 běhů, 95% IS | `experiments`, `cli batch` | reprodukovatelnost: stejný seed dá stejný výsledek |
 | 9 Vizualizace | časoprostorový diagram, animace shora, grafy scénářů; 3D přehrávač | `viz.*`, `export`, `viewer3d/` | snapshot testy grafů, validace `meta.json` |
@@ -367,3 +368,92 @@ včetně vzájemného ovlivnění; cíl podle mixu ≈ 50 km/h před přibrzděn
   na vozidlo proti 0,02–0,05 při 2,5 m a delší „kolony“. Při 2,5 m je průměrná rychlost
   těžkých 43–46 km/h, blízko cíli. **Pro vrstvy 5–6 a pro S5/S6 doporučuji buňku 2,5 m.**
   Výchozí 7,5 m zůstává kvůli zadání.
+
+## 12. Výsledky kroku 6: semafor pro chodce a autobusy
+
+### Semafor (`events.signal`, `config/default.yaml` → `signal`)
+
+Řízení odpovídá izolovanému přechodu na výzvu podle TP 81 (MD ČR, III. vydání 2015). Vzorem
+je projekt SSZ Psáry PS.02 (DIP Marek 2017): „přechod chodců je pouze na výzvu; pokud na něj
+není nárok, svítí pro vozidla trvale zelená“ a „výzva po uplynutí minimální délky hlavní fáze
+se může realizovat ihned“.
+
+| parametr | hodnota | zdroj |
+|---|---|---|
+| červená pro auta | 10 s | zadání („cca 10 s“) – doměřit |
+| prodleva po stisku | 3 s | žlutá 3 s, SSZ Psáry příl. 3.e (TP 81) – doměřit |
+| min. odstup červených (zelená pro auta) | 30 s | SSZ Psáry příl. 3.4: min. délka fáze vozidel před fází chodců N2 = 30 s; S4 zkouší 60/90/120 s |
+| četnost stisků | 30 /h, Poissonův proces | **předpoklad modelu bez podkladu**; citlivost zkoumá nový scénář S8 (15/30/60/120 /h) |
+
+Stisk během zelené vyvolá výzvu. Červená začne v čase `max(stisk + prodleva, konec poslední
+červené + min. odstup)`. Stisky během výzvy nebo červené obslouží tatáž fáze. Při červené je
+buňka přechodu (P6) pro vozidla blokovaná. Test ověřuje na trajektoriích, že při červené
+nikdo nepřejede, a dodržení odstupu.
+
+### Autobusy (`events.buses`)
+
+Spoje IDS JMK z GTFS (`vstupy.json` → `buses.arrivals`) vjíždějí v čase podle jízdního řádu:
+* linka 301 na začátku úseku (fronta před vstupem),
+* linka 313 od Újezdu (s ≈ 158) a 152 od ZŠ Lipůvka (s ≈ 2 431) z boční silnice. Vyjedou,
+  až jsou buňky volné a vozidlo za nimi nemusí brzdit.
+
+Autobus zastaví na každé zastávce z GTFS za svým vjezdem a stojí tam U(15; 40) s. Zastávky
+jsou v jízdním pruhu (podklady §5, odhad z ortofota – NEOVĚŘENO), takže vozidla za ním čekají.
+Na jízdní řád se na zastávkách nečeká. Linka 313 má v GTFS Lipůvku dvakrát, obsloužena je
+jednou. V metrikách mají autobusy vlastní dobu průjezdu a „stání mimo zastávky“ (= čas
+ztracený v kolonách) a do metrik vozidel z poptávky se nepočítají.
+
+### Kde kolona vzniká (metrika)
+
+Kolona (v ≤ 10 km/h, mezery ≤ 15 m) se přiřadí úseku, kde bylo její čelo, *když vznikla*:
+Lažany P0–P2, spojení P2–P5, semafor P5–P6, za přechodem P6–P8. Tuto příčinu si nese, dokud
+se nerozpustí, protože se sleduje přes svá vozidla z kroku do kroku. Bez toho by se
+rozjíždějící kolona, jejíž čelo couvá proti směru, připsala úseku před skutečnou příčinou.
+Například kolonu za autobusem na zastávce Lipůvka by to připsalo semaforu.
+
+### Výsledky (seed 43, buňka 2,5 m, 06:30–08:30; průměr / max. délka kolony podle místa vzniku)
+
+| běh | doba průjezdu | Lažany | spojení | semafor | za přechodem | červená |
+|---|---|---|---|---|---|---|
+| S0, × 1 | 186 s | 7,5 / 168 m | 0,1 / 28 m | 2,7 / 152 m | 7,1 / 192 m | 8,5 % |
+| S0 bez autobusů | 175 s | 0,4 / 30 m | 0,0 / 18 m | 1,2 / 68 m | 0,0 / 8 m | 8,5 % |
+| S1 bez semaforu | 183 s | 7,3 / 152 m | 0,1 / 8 m | 0,2 / 78 m | 6,6 / 168 m | – |
+| S0, × 1,57 | 200 s | 14,4 / 192 m | 0,9 / 60 m | 7,7 / 228 m | 12,1 / 220 m | 8,5 % |
+| S1, × 1,57 | 199 s | 15,2 / 192 m | 1,1 / 75 m | 3,3 / 162 m | 12,7 / 248 m | – |
+| S8 120 stisků/h, × 1,57 | 216 s | 15,1 / 180 m | 1,0 / 88 m | 27,4 / 188 m | 11,4 / 212 m | 20,8 % |
+| S4 odstup 60 / 90 / 120 s, × 1 | 185 / 185 / 184 s | ~7 m | ~0,2 m | 1,4 / 2,0 / 1,4 m | ~6,8 m | 7,8 / 6,7 / 5,8 % |
+| S3 early, × 1,57 | 205 s (zip 200 s) | 15,0 m | 1,9 / 100 m | 7,4 m | 12,8 m | 8,5 % |
+
+Propustnost se ve všech bězích rovná poptávce (586 / 942 voz/h).
+
+**Otázka 2 – kolik propustnosti ubírá semafor** (konstantní poptávka 2 000 voz/h nad kapacitou,
+bez autobusů, 3 seedy, 1 h):
+
+| stisků/h | 0 | 15 | 30 | 60 | 120 | 240 |
+|---|---|---|---|---|---|---|
+| červená [% času] | 0 | 3,9 | 7,2 | 12,7 | 18,9 | 23,6 |
+| propustnost, buňka 7,5 m [voz/h] | 1 407 | 1 393 | 1 376 | 1 330 | 1 252 | 1 206 |
+| průměrná kolona od semaforu / u spojení [m] | 19 / 26 | 30 / 60 | 51 / 174 | 79 / 291 | 117 / 362 | 149 / 394 |
+| propustnost, buňka 2,5 m [voz/h] | 1 085 | 1 099 | 1 096 | 1 090 | 1 098 | 1 093 |
+
+**Zjištění:**
+
+* Při dnešní poptávce (~590 voz/h) vytvářejí v modelu nejvíc kolon **autobusy na zastávkách
+  v pruhu** (Lažany, Lipůvka za přechodem), pak **semafor**. Spojení pruhů skoro žádné.
+  Doba průjezdu roste o ~11 s kvůli autobusům a ~3 s kvůli semaforu. Zastávky bez zálivu jsou
+  ale jen odhad z ortofota a je třeba je ověřit.
+* Semafor ubírá propustnost, až když je silnice nasycená. Při buňce 7,5 m je to 2 % při
+  30 stiscích/h, 11 % při 120 /h a 14 % při 240 /h. Kolona od semaforu se pak vzdouvá až ke
+  spojení pruhů: ve spojení se vozidla zastavují za zpětnou vlnou a z ní vznikají nové
+  kolony, které metrika připíše spojení. Spojení tedy kapacitu zhoršuje jako druhé hrdlo,
+  ale spouštěčem je semafor.
+* Při buňce 2,5 m má silnice s p = 0,2 kapacitu jen ~1 090 voz/h (auto = 3 buňky, rozjezd
+  po buňkách). Semafor s červenou ≤ 24 % tak propustnost nesníží. Kapacita jednoho pruhu
+  ve městě bývá ~1 500–1 800 voz/h, takže **p pro jemnou mřížku je potřeba zkalibrovat**
+  (krok 7). Zadání to vyžaduje: „maximum fundamentálního diagramu se porovná s běžnou
+  kapacitou jednoho pruhu“.
+* **Validace:** podle DP Londin 2022 (podklady §6) je semafor v ranní špičce hlavní úzké
+  hrdlo a průměrné zdržení je ~3 min při 660 voz/h kolem 7:30. Model dává při téže intenzitě
+  zdržení jen ~15 s. Něco podstatného tedy chybí nebo je podhodnocené: skutečná délka
+  červené a četnost stisků, zpětné vzdutí od vyústění II/379 a okružní křižovatky (zadání ho
+  zatím vylučuje), nebo kapacita. To je hlavní úkol kroku 7 a vlastního měření.

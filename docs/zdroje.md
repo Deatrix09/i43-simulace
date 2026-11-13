@@ -30,7 +30,10 @@ Původní podklady jsou uložené v `data/raw/`:
 * InTrans / Iowa State University: *Modeling Merging Behavior at Lane Drops*, Final Report, 2015, intrans.iastate.edu – early merge modelovaný jako zákaz vjezdu do končícího pruhu ¼ míle (402 m) před koncem (s. 29); ~11 % vozidel se ve skutečnosti zařazuje až u konce pruhu
 * P. T. McCoy, G. Pesti: Dynamic late merge / early merge studie (shrnuto v InTrans 2015) – pozdní zařazení zvyšuje kapacitu ~20 % a zkracuje kolony, předčasné snižuje počet vynucených zařazení
 * Zákon č. 361/2000 Sb., § 12 odst. 5 – zařazování při ukončení jízdního pruhu (střídavě, „zip“)
-* F. Londin: *Dopravní průzkumy a návrh opatření – Lipůvka*, DP VUT FAST 2022, hdl.handle.net/11012/203649
+* TP 81 *Navrhování světelných signalizačních zařízení pro řízení provozu na pozemních komunikacích*, III. vydání, MD ČR čj. 122/2015-120-TN/2, účinnost 15. 11. 2015 – metodika mezičasů (vyklizovací rychlost chodců 5 km/h)
+* DIP Marek (J. Marek): *SSZ PS.02 Psáry, Jílovská – Luční, přechod*, dopravní řešení, 2017-11-01, video.psary.cz/sites/default/files/vz/6290/ps02psaryjilovskap1117.pdf – vzor přechodu na výzvu: trvale zelená pro vozidla, výzva ihned po min. délce hlavní fáze, min. délka F1 před F2 = 30 s (příl. 3.4), žlutá 3 s, červenožlutá 2 s (příl. 3.e), min. zelená 5 s (§ 9.4)
+* Studie Oregon/Utah o tlačítkách pro chodce (TRB, JTLU 2021) – stisky jsou použitelná náhrada počtu chodců, ale čísla pro malou obec se školou nejsou; četnost stisků v Lipůvce je proto předpoklad (S8)
+* F. Londin: *Dopravní průzkumy a návrh opatření – Lipůvka*, DP VUT FAST 2022, hdl.handle.net/11012/203649 – podle podkladů §6: semafor je v ranní špičce hlavní úzké hrdlo, zdržení plovoucím vozidlem ≈ 10 min, průměrné zdržení 3 min při 660 voz/h kolem 7:30 (validační cíl kroku 7; plný text je za ochranou proti botům, nepřečten)
 * Patočka: DP VUT 2014 (křižovatka I/43 × II/379), hdl.handle.net/11012/30146
 * VUT: *Dopravní řešení I/43 Lipůvka*, bakalářská práce, 2018 (uvedeno v zadání)
 * AASHTO Green Book, převzato v INDOT Design Manual, kap. 44 (metric, 2009): návrhový kamion 120 kg/kW
