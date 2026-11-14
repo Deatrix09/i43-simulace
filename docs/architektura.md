@@ -779,6 +779,12 @@ flowchart LR
   server ho spočítá. Barvy jsou svázané se scénářem: S0 modrá, S9 oranžová. Jde o tmavé
   odstíny ověřené palety, `validate_palette.js --mode dark` projde všemi kontrolami.
   Pozorování je neutrální přerušovaná čára s body.
+* **Notebook** `notebooks/analyza_scenaru.ipynb` ukazuje stejná data v matplotlibu (obrázky
+  jsou uložené v notebooku a jdou použít ve zprávě). Kreslí ho `i43sim.viz.experiments`:
+  `plot_paired` (změna metrik S9 proti S0 v % s 95% IS), `plot_profile`, `plot_validation`,
+  `plot_spread`, `plot_tornado`, `headline_table` a `metrics_table`. Notebook vytváří
+  `scripts/build_notebook.py`. Po novém experimentu stačí *Run All*, nebo
+  `uv run jupyter nbconvert --execute --inplace notebooks/analyza_scenaru.ipynb`.
 * **Spouštění ze stránky** (jen `npm run dev`): `POST /api/experiment` spustí na pozadí
   `uv run i43 …`. Dev server přijme jen scénáře z katalogu a 2–30 běhů a nanejvýš jednu
   úlohu najednou. `GET /api/jobs/<id>` vrací průběh. Po dokončení se experiment sám načte.

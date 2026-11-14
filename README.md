@@ -52,6 +52,7 @@ uv run i43 batch -s S0 -n 30   # 30 replikací scénáře, CSV v outputs/batch/
 uv run i43 validate-delay -s S0 -n 10   # průběh rána × pozorování (Londin 2022)
 uv run i43 sensitivity -n 5   # citlivost rozdílu S9 − S0 na předpoklady
 uv run i43 report build        # data pro stránku Porovnání (viewer3d/compare.html)
+uv run jupyter lab notebooks/analyza_scenaru.ipynb   # grafy experimentů v notebooku
 cd viewer3d && npm install && npm run dev   # 3D přehrávač (Node.js LTS)
 uv run python -m pytest      # testy
 uv run ruff check            # lint
