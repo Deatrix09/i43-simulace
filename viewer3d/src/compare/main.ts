@@ -317,7 +317,23 @@ const KIND_LABEL: Record<string, string> = {
   sensitivity: 'citlivost',
 };
 
+const OFFLINE =
+  'Data se nepodařilo načíst – nejspíš neběží server přehrávače. Spusť ve složce viewer3d <code>npm run dev</code> a stránku obnov.';
+
+/** Error text for the page: connection problems get a hint how to start the server. */
+function problem(e: unknown): string {
+  return e instanceof TypeError ? OFFLINE : `Chyba: ${String(e)}`;
+}
+
 async function select(name: string): Promise<void> {
+  try {
+    await show(name);
+  } catch (e) {
+    $('#content').innerHTML = `<p class="lead error">${problem(e)}</p>`;
+  }
+}
+
+async function show(name: string): Promise<void> {
   const e = index.find((x) => x.name === name);
   if (!e) return;
   document
@@ -405,18 +421,38 @@ async function setupRunner(): Promise<void> {
     const scenarios = [...box.querySelectorAll<HTMLInputElement>('.scen input:checked')].map(
       (i) => i.value,
     );
-    const res = await fetch('./api/experiment', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind: kind.value, scenarios, runs: Number(runs.value) }),
-    });
-    const j = (await res.json()) as { ok?: boolean; id?: string; error?: string };
+    let res: Response;
+    let j: { ok?: boolean; id?: string; error?: string };
+    try {
+      res = await fetch('./api/experiment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: kind.value, scenarios, runs: Number(runs.value) }),
+      });
+      j = (await res.json()) as { ok?: boolean; id?: string; error?: string };
+    } catch (e) {
+      jobEl.innerHTML = `<p class="error">${problem(e)}</p>`;
+      return;
+    }
     if (!res.ok || !j.ok || !j.id) {
       jobEl.textContent = `Nelze spustit: ${j.error ?? res.statusText}`;
       return;
     }
+    let misses = 0;
     const poll = async () => {
-      const job = await getJson<Job>(`./api/jobs/${j.id}`);
+      let job: Job;
+      try {
+        job = await getJson<Job>(`./api/jobs/${j.id}`);
+        misses = 0;
+      } catch (e) {
+        // the server may be busy for a moment; give up after ~30 s without an answer
+        if (++misses < 15) {
+          setTimeout(() => void poll(), 2000);
+          return;
+        }
+        jobEl.innerHTML = `<p class="error">${problem(e)} Experiment mohl doběhnout – po obnovení stránky ho najdeš v seznamu.</p>`;
+        return;
+      }
       jobEl.innerHTML = `<div class="progress">${job.state === 'running' ? 'počítám' : job.state === 'done' ? 'hotovo' : 'chyba'}: ${job.progress}</div>${job.state === 'failed' ? `<pre>${job.log}</pre>` : ''}`;
       if (job.state === 'running') {
         setTimeout(() => void poll(), 2000);
