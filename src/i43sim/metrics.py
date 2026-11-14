@@ -71,6 +71,8 @@ class RunMetrics:
         side_wait_max_s: Longest wait of a side-road vehicle [s].
         n_courtesy: Side-road vehicles let in by a main-road driver who stopped [-].
         n_bus_presses: Button presses by passengers alighting from buses [-].
+        free_flow_time_s: Travel time of a car alone on the road (speed limits only) [s].
+        mean_delay_s: Mean travel time minus the free-flow time [s].
         access_turn_offs: Vehicles that turned into each access (parking, street) [-].
         left_turn_wait_mean_s: Mean wait of turning vehicles at the turn cell [s].
         ped_groups: Pedestrian groups that crossed, per crossing (point code) [-].
@@ -106,6 +108,8 @@ class RunMetrics:
     side_wait_max_s: float = float("nan")
     n_courtesy: int = 0
     n_bus_presses: int = 0
+    free_flow_time_s: float = float("nan")
+    mean_delay_s: float = float("nan")
     access_turn_offs: dict[str, int] = field(default_factory=dict)
     left_turn_wait_mean_s: float = float("nan")
     ped_groups: dict[str, int] = field(default_factory=dict)
@@ -214,6 +218,8 @@ class MetricsCollector:
         self._climb = np.zeros((2, 2), dtype=np.float64)
         self._travel: list[float] = []
         self._travel_road: list[float] = []
+        #: every exit incl. warm-up: (arrival at the entry, travel incl. entry wait) [s]
+        self.exits: list[tuple[float, float]] = []
         self._stops: list[int] = []
         self._arrivals = 0
         self._max_queue = (0.0, float("nan"))  # (length_m, head_s_m)
@@ -355,6 +361,7 @@ class MetricsCollector:
 
     def on_exit(self, t_s: float, t_arrival_s: float, t_enter_s: float, n_stops: int) -> None:
         """Observe a vehicle leaving the section."""
+        self.exits.append((t_arrival_s, t_s - t_arrival_s))
         if t_s < self.warmup_s:
             return
         self._travel.append(t_s - t_arrival_s)

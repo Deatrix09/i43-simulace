@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 from typing import Annotated
 
+import pandas as pd
 import typer
 
 from i43sim.config import (
@@ -251,6 +252,47 @@ def _progress(i: int, n: int) -> None:
     typer.echo(f"  běh {i}/{n}", err=True)
 
 
+JobsOpt = Annotated[
+    int, typer.Option("--jobs", "-j", min=0, help="Paralelních procesů (0 = jádra − 1).")
+]
+NameOpt = Annotated[
+    str | None, typer.Option("--name", help="Název experimentu v outputs/experiments/.")
+]
+
+
+def _default_jobs() -> int:
+    import os
+
+    return max(1, (os.cpu_count() or 2) - 1)
+
+
+def _scenario_variant(sid: str, sets: list[str]) -> Variant:
+    """The single variant of a scenario with ``--set`` changes; label = scenario id."""
+    from i43sim.catalog import apply_sets
+
+    _, _, variants = _prepare(sid)
+    if len(variants) != 1:
+        typer.secho(f"{sid} má {len(variants)} variant – porovnej scénáře s jednou.",
+                    fg=typer.colors.RED, err=True)  # fmt: skip
+        raise typer.Exit(code=1)
+    changed = apply_sets(variants, sets)[0]
+    return Variant(scenario_id=changed.scenario_id, label=sid, config=changed.config)
+
+
+def _scenario_meta(v: Variant, sets: list[str]) -> dict[str, object]:
+    from i43sim.config import load_scenario
+
+    sc = load_scenario(v.scenario_id)
+    return {"id": v.label, "name": sc.name, "description": sc.description, "sets": sets}
+
+
+def _rebuild_report() -> None:
+    from i43sim.report import build
+
+    files = build()
+    typer.echo(f"Stránka Porovnání: {len(files) - 1} experimentů v {files[-1].parent}")
+
+
 @app.command()
 def compare(
     scenarios: Annotated[
@@ -262,27 +304,27 @@ def compare(
         list[str] | None,
         typer.Option("--set", help="Změna parametru pro všechny scénáře (klíč=hodnota)."),
     ] = None,
+    jobs: JobsOpt = 0,
+    name: NameOpt = None,
 ) -> None:
     """Párové porovnání scénářů se stejnými seedy, např. semafor (S0) × podchod (S9)."""
-    from i43sim.catalog import apply_sets
     from i43sim.experiments import compare_paired, run_variant
+    from i43sim.store import save_experiment
+    from i43sim.validation import compare_to_reference, load_reference, profile_ci
 
     ids = scenarios or ["S0", "S9"]
     if len(ids) < 2:
         typer.secho("Zadej aspoň dva scénáře (-s S0 -s S9).", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
+    workers = jobs or _default_jobs()
     results = []
-    for sid in ids:
-        _, _, variants = _prepare(sid)
-        if len(variants) != 1:
-            typer.secho(f"{sid} má {len(variants)} variant – porovnej scénáře s jednou.",
-                        fg=typer.colors.RED, err=True)  # fmt: skip
-            raise typer.Exit(code=1)
-        changed = apply_sets(variants, sets or [])[0]
-        v = Variant(scenario_id=changed.scenario_id, label=sid, config=changed.config)
+    variants = [_scenario_variant(sid, sets or []) for sid in ids]
+    for v in variants:
         typer.echo(f"{v.label}: {runs} běhů …")
         # same base seed for all scenarios → the same seeds (paired comparison)
-        results.append(run_variant(v, runs, variants[0].config.experiment.base_seed, _progress))
+        results.append(
+            run_variant(v, runs, v.config.experiment.base_seed, _progress, workers=workers)
+        )
     level = 0.95
     out = OUTPUT_DIR / "compare"
     out.mkdir(parents=True, exist_ok=True)
@@ -303,6 +345,129 @@ def compare(
                 f"{x['diff']:+8.1f} [{x['diff_low']:+.1f}; {x['diff_high']:+.1f}]"
             )
         typer.echo(f"  celá tabulka: {path}")
+    # the reference curve goes with every experiment so the page can overlay it
+    ref = load_reference()
+    joined, stats = compare_to_reference(profile_ci(base, "delay_s", level, 1 / 60), ref)
+    exp_name = name or "compare_" + "_".join(ids) + ("_" + _sets_tag(sets) if sets else "")
+    path = save_experiment(
+        exp_name, "compare", f"Porovnání {' × '.join(ids)}",
+        [_scenario_meta(v, sets or []) for v in variants], results, baseline=ids[0],
+        level=level,
+        extra={"reference": ref, "validation": joined,
+               "validation_stats": pd.DataFrame([stats])},
+        params={"runs": runs, "sets": sets or []},
+    )  # fmt: skip
+    typer.echo(f"Experiment: {path}")
+    _rebuild_report()
+
+
+def _sets_tag(sets: list[str] | None) -> str:
+    import hashlib
+
+    return hashlib.sha1("&".join(sets or []).encode()).hexdigest()[:6]
+
+
+@app.command("validate-delay")
+def validate_delay(
+    scenario: ScenarioOpt = "S0",
+    runs: Annotated[int, typer.Option("--runs", "-n", min=2, help="Běhů (seedů).")] = 10,
+    sets: Annotated[
+        list[str] | None, typer.Option("--set", help="Změna parametru (klíč=hodnota).")
+    ] = None,
+    jobs: JobsOpt = 0,
+    name: NameOpt = None,
+) -> None:
+    """Ověření průběhu rána: zdržení modelu po 10 min × DP Londin 2022 (pondělí, 6–9 h)."""
+    from i43sim.experiments import run_variant
+    from i43sim.store import save_experiment
+    from i43sim.validation import compare_to_reference, load_reference, profile_ci
+
+    v = _scenario_variant(scenario, sets or [])
+    typer.echo(f"{v.label}: {runs} běhů …")
+    res = run_variant(v, runs, v.config.experiment.base_seed, _progress,
+                      workers=jobs or _default_jobs())  # fmt: skip
+    ref = load_reference()
+    joined, stats = compare_to_reference(profile_ci(res, "delay_s", 0.95, 1 / 60), ref)
+    typer.echo("\n  čas    model [min] (95% IS)      Londin [min]   rozdíl")
+    for r in joined.itertuples(index=False):
+        typer.echo(
+            f"  {r.clock}  {r.model_min:6.1f}  [{r.model_low:5.1f}; {r.model_high:5.1f}]"
+            f"   {r.ref_min:8.1f}   {r.diff_min:+7.1f}"
+        )
+    typer.echo(
+        f"\n  odchylka (bias) {stats['bias_min']:+.1f} min, RMSE {stats['rmse_min']:.1f} min, "
+        f"korelace průběhu {stats['corr']:.2f}\n"
+        f"  vrchol: model {stats['peak_model']} ({stats['peak_model_min']:.1f} min), "
+        f"Londin {stats['peak_ref']} ({stats['peak_ref_min']:.1f} min)\n"
+        f"  zdržení ≥ {stats['threshold_min']:g} min: model {stats['onset_model']}–"
+        f"{stats['end_model']}, Londin {stats['onset_ref']}–{stats['end_ref']}"
+    )
+    exp_name = name or f"validation_{scenario}" + ("_" + _sets_tag(sets) if sets else "")
+    path = save_experiment(
+        exp_name, "validation", f"Ověření průběhu rána: {scenario} × Londin 2022",
+        [_scenario_meta(v, sets or [])], [res], baseline=None,
+        extra={"reference": ref, "validation": joined,
+               "validation_stats": pd.DataFrame([stats])},
+        params={"runs": runs, "sets": sets or []},
+    )  # fmt: skip
+    typer.echo(f"Experiment: {path}")
+    _rebuild_report()
+
+
+@app.command()
+def sensitivity(
+    base: Annotated[str, typer.Option("--base", help="Scénář se semaforem.")] = "S0",
+    alt: Annotated[str, typer.Option("--alt", help="Porovnávaný scénář.")] = "S9",
+    runs: Annotated[int, typer.Option("--runs", "-n", min=2, help="Seedů na případ.")] = 5,
+    sets: Annotated[
+        list[str] | None, typer.Option("--set", help="Změna pro všechny případy.")
+    ] = None,
+    jobs: JobsOpt = 0,
+    name: NameOpt = None,
+) -> None:
+    """Citlivost rozdílu alt − base na předpoklady (každý zvlášť nízko / vysoko)."""
+    from i43sim.sensitivity import default_assumptions, run_sensitivity
+    from i43sim.store import save_experiment
+    from i43sim.validation import compare_to_reference, load_reference, profile_ci
+
+    assumptions = default_assumptions()
+    total = (1 + 2 * len(assumptions)) * 2 * runs
+    workers = jobs or _default_jobs()
+    typer.echo(f"{len(assumptions)} předpokladů × 2 + výchozí, {base} a {alt}, {runs} seedů: "
+               f"{total} běhů na {workers} procesech …")  # fmt: skip
+    results, table = run_sensitivity(base, alt, assumptions, runs, workers, 0.95, _progress,
+                                     sets or [])  # fmt: skip
+    t = table[table["metric"] == "mean_travel_time_s"]
+    typer.echo(f"\n  rozdíl doby průjezdu {alt} − {base} [s] (95% IS)")
+    for r in t.itertuples(index=False):
+        typer.echo(f"  {r.label:42s} {r.level:5s} {r.diff:+8.0f} [{r.diff_low:+.0f}; "
+                   f"{r.diff_high:+.0f}]")  # fmt: skip
+    ref = load_reference()
+    joined, stats = compare_to_reference(profile_ci(results[0], "delay_s", 0.95, 1 / 60), ref)
+    labels = {a.key: a for a in assumptions}
+    exp_name = name or f"sensitivity_{base}_{alt}"
+    path = save_experiment(
+        exp_name, "sensitivity", f"Citlivost rozdílu {alt} − {base} na předpoklady",
+        [{"id": base, "name": "základ", "description": "", "sets": sets or []},
+         {"id": alt, "name": "porovnání", "description": "", "sets": sets or []}],
+        results, baseline=base,
+        extra={"sensitivity": table, "reference": ref, "validation": joined,
+               "validation_stats": pd.DataFrame([stats])},
+        params={"runs": runs, "assumptions": {k: {"low": a.low, "high": a.high, "note": a.note}
+                                              for k, a in labels.items()}},
+    )  # fmt: skip
+    typer.echo(f"Experiment: {path}")
+    _rebuild_report()
+
+
+report_app = typer.Typer(help="Data pro stránku Porovnání (viewer3d/compare.html).")
+app.add_typer(report_app, name="report")
+
+
+@report_app.command("build")
+def report_build() -> None:
+    """Převede outputs/experiments/* do viewer3d/public/experiments/*.json."""
+    _rebuild_report()
 
 
 @app.command()

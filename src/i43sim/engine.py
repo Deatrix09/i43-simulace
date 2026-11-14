@@ -29,6 +29,7 @@ on the carriageway).
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import math
 from collections import deque
@@ -257,6 +258,9 @@ class SimulationEngine:
             self.vmax_table[int(kind)] = vmax_map_for(
                 vt, self.maps.speed_limit_kmh, self.cell_m, self.dt
             )
+        # free-flow travel time of a car (limits only): Σ Δt / v_max over the cells
+        car_vmax = self.vmax_table[int(VehicleKind.AUTO)]
+        self.free_flow_s = float(np.sum(self.dt / np.maximum(car_vmax, 1)))
         # l_o,back = v_max of the fastest vehicle type in each cell (Rickert et al. 1996)
         self.vmax_lookback = self.vmax_table.max(axis=0)
         self.heavy_by_kind = np.zeros(n_kinds, dtype=bool)
@@ -543,6 +547,53 @@ class SimulationEngine:
             if c.occupied(t_s):
                 blocked.append(c.cell)
         return blocked
+
+    def time_profile(self, bin_s: float = 600.0) -> pd.DataFrame:
+        """Course of the run in clock bins (whole window incl. warm-up).
+
+        Columns (one row per bin): ``clock`` (bin start HH:MM), ``t_s`` (bin start since
+        start_clock), ``n`` (vehicles by arrival time that left the section), ``travel_s`` and
+        ``delay_s`` (mean travel time incl. waiting before the entry, and minus the free-flow
+        time; by **arrival** time at the entry), ``queue_m`` / ``queue_max_m`` (longest queue
+        on the road, mean / max), ``entry_queue`` (mean vehicles waiting before the entry),
+        ``congested_m`` (queue on the road + entry queue × cell length: estimated length of
+        the jam incl. the part before the model start), ``red_share`` (signal red time share).
+        """
+        start = units.clock_to_s(self.config.window.start_clock)
+        # bins aligned to the clock (6:00, 6:10, …), the first one may start before the run
+        first = math.floor(start / bin_s) * bin_s - start
+        n_bins = math.ceil((self.t_end_s - first) / bin_s)
+        edges = first + np.arange(n_bins + 1) * bin_s
+        ex = np.array(self.metrics.exits, dtype=np.float64).reshape(-1, 2)
+        idx = np.digitize(ex[:, 0], edges) - 1 if ex.size else np.empty(0, dtype=np.int64)
+        ts = self.metrics.timeseries()
+        t_series = ts["t_s"]
+        tidx = np.digitize(t_series, edges) - 1
+        rows = []
+        reds = self.signal.red_intervals if self.signal is not None else []
+        for b in range(n_bins):
+            a0, a1 = edges[b], edges[b + 1]
+            sel = ex[idx == b, 1] if ex.size else np.empty(0)
+            m = tidx == b
+            q = ts["queue_m"][m]
+            eq = ts["entry_queue"][m]
+            red = sum(max(0.0, min(e, a1) - max(s, a0)) for s, e in reds)
+            nan = float("nan")
+            rows.append(
+                {
+                    "t_s": float(a0),
+                    "clock": units.s_to_clock(start + a0)[:5],
+                    "n": int(sel.size),
+                    "travel_s": float(sel.mean()) if sel.size else nan,
+                    "delay_s": float(sel.mean() - self.free_flow_s) if sel.size else nan,
+                    "queue_m": float(q.mean()) if q.size else nan,
+                    "queue_max_m": float(q.max()) if q.size else nan,
+                    "entry_queue": float(eq.mean()) if eq.size else nan,
+                    "congested_m": float((q + eq * self.cell_m).mean()) if q.size else nan,
+                    "red_share": red / bin_s,
+                }
+            )
+        return pd.DataFrame(rows)
 
     def pedestrians_table(self) -> pd.DataFrame:
         """All pedestrian groups of the run (``pedestrians.parquet``)."""
@@ -979,6 +1030,11 @@ class SimulationEngine:
                            float(np.mean(waits)) if waits else float("nan"))  # fmt: skip
         self.metrics.set_pedestrians(per)
         metrics = self.metrics.result(self.config.window.duration_s)
+        metrics = dataclasses.replace(
+            metrics,
+            free_flow_time_s=self.free_flow_s,
+            mean_delay_s=metrics.mean_travel_time_s - self.free_flow_s,
+        )
         out_dir = None
         if output_root is not None and isinstance(self.recorder, TrajectoryRecorder):
             directory = run_dir(output_root, self.label, self.seed)

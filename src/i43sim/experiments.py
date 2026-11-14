@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, fields
 
 import numpy as np
@@ -49,6 +50,8 @@ class VariantResult:
     label: str
     seeds: tuple[int, ...]
     runs: tuple[RunMetrics, ...]
+    #: course of each run in clock bins (``SimulationEngine.time_profile``), same order
+    profiles: tuple[pd.DataFrame, ...] = ()
 
 
 def run_seeds(base_seed: int, runs: int) -> list[int]:
@@ -87,23 +90,56 @@ def flat_metrics(m: RunMetrics) -> dict[str, float]:
     return out
 
 
+def _run_one(job: tuple[dict[str, object], int, float]) -> tuple[RunMetrics, pd.DataFrame]:
+    """One replication (top-level so that worker processes can pickle it)."""
+    from i43sim.config import SimulationConfig
+    from i43sim.engine import SimulationEngine
+
+    cfg, seed, bin_s = job
+    engine = SimulationEngine(
+        SimulationConfig.model_validate(cfg), load_road_data(), load_inputs(), seed
+    )
+    metrics = engine.run().metrics
+    return metrics, engine.time_profile(bin_s)
+
+
+def run_jobs(
+    jobs: list[tuple[dict[str, object], int, float]],
+    workers: int = 1,
+    progress: Callable[[int, int], None] | None = None,
+) -> list[tuple[RunMetrics, pd.DataFrame]]:
+    """Run replications, in parallel processes when ``workers`` > 1 (results in job order)."""
+    out: list[tuple[RunMetrics, pd.DataFrame] | None] = [None] * len(jobs)
+    if workers <= 1 or len(jobs) == 1:
+        for i, job in enumerate(jobs):
+            out[i] = _run_one(job)
+            if progress:
+                progress(i + 1, len(jobs))
+    else:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(_run_one, job): i for i, job in enumerate(jobs)}
+            for done, fut in enumerate(as_completed(futures), start=1):
+                out[futures[fut]] = fut.result()
+                if progress:
+                    progress(done, len(jobs))
+    return [r for r in out if r is not None]
+
+
 def run_variant(
     variant: Variant,
     runs: int,
     base_seed: int,
     progress: Callable[[int, int], None] | None = None,
+    workers: int = 1,
+    bin_s: float = 600.0,
 ) -> VariantResult:
     """Run ``runs`` replications of one variant (no files written)."""
-    from i43sim.engine import SimulationEngine
-
-    road, inputs = load_road_data(), load_inputs()
     seeds = run_seeds(base_seed, runs)
-    results = []
-    for i, seed in enumerate(seeds):
-        results.append(SimulationEngine(variant.config, road, inputs, seed).run().metrics)
-        if progress:
-            progress(i + 1, runs)
-    return VariantResult(variant.label, tuple(seeds), tuple(results))
+    cfg = variant.config.model_dump()
+    res = run_jobs([(cfg, seed, bin_s) for seed in seeds], workers, progress)
+    return VariantResult(
+        variant.label, tuple(seeds), tuple(m for m, _ in res), tuple(p for _, p in res)
+    )
 
 
 def run_scenario(scenario_id: str, runs: int | None = None) -> list[VariantResult]:
