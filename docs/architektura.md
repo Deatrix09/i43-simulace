@@ -744,3 +744,82 @@ metriku se spočte 95% interval spolehlivosti **párového rozdílu** S9 − S0 
 **Přehrávač.** `uv run i43 export -s S9` a `-s S0` vytvoří běhy `S9_seed43` a `S0_seed43`,
 mezi kterými jde přepínat v panelu „Běh“. V S9 jsou v P6 místo přechodu dva vchody do
 podchodu a chodci mizí pod silnicí. S9 jde spustit i přímo z panelu „Simulace“.
+
+## 16. Grafické porovnání scénářů, ověření a citlivost
+
+### Architektura
+
+```mermaid
+flowchart LR
+    CLI["i43 compare / validate-delay / sensitivity<br/>(paralelně, --jobs)"] --> ST["outputs/experiments/&lt;název&gt;/<br/>experiment.json, runs, profiles,<br/>summary, paired, reference, validation,<br/>sensitivity (.parquet)"]
+    REF["data/validation/<br/>londin2022_zdrzeni_pondeli_rano.csv"] --> CLI
+    ST -- "i43 report build" --> WEB["viewer3d/public/experiments/<br/>index.json + &lt;název&gt;.json"]
+    WEB --> CMP["viewer3d/compare.html<br/>(Observable Plot)"]
+    CMP -- "klik v grafu → ?run=&t=" --> V3D["3D přehrávač"]
+    CMP -- "npm run dev: POST /api/experiment" --> CLI
+```
+
+* **Výpočet** (`experiments.run_jobs`): replikace běží paralelně v procesech
+  (`ProcessPoolExecutor`). Výsledky jsou stejné jako při sériovém běhu, protože každý běh má
+  vlastní seed. Každý běh vrací metriky (`RunMetrics`) i **průběh dne**
+  (`SimulationEngine.time_profile`, intervaly po 10 min zarovnané na hodiny): doba průjezdu
+  a zdržení podle času příjezdu, kolona na úseku i před ním, podíl červené.
+* **Úložiště** (`store`): jeden adresář na experiment. Obsahuje scénáře, změněné parametry,
+  seedy, commit a datum a tabulky v Parquetu. Stejný formát má porovnání, ověření i citlivost.
+* **Data pro web** (`report`): `i43 report build` (spouští se i automaticky po každém
+  experimentu) převede experimenty na JSON. Popisy metrik (název, jednotka, zda je menší
+  lepší) jsou jen v `report.METRICS`.
+* **Stránka Porovnání** (`viewer3d/compare.html`, odkaz z panelu přehrávače):
+  * hlavní čísla s 95% IS párového rozdílu,
+  * průběh rána s pásmy nejistoty a pozorováním (Londin 2022),
+  * tabulka ověření, délka kolony v čase,
+  * graf citlivosti (tornádo), rozptyl běhů a úplná tabulka metrik.
+  
+  Klik do grafu otevře daný čas ve 3D přehrávači. Když běh ještě není vyexportovaný, dev
+  server ho spočítá. Barvy jsou svázané se scénářem: S0 modrá, S9 oranžová. Jde o tmavé
+  odstíny ověřené palety, `validate_palette.js --mode dark` projde všemi kontrolami.
+  Pozorování je neutrální přerušovaná čára s body.
+* **Spouštění ze stránky** (jen `npm run dev`): `POST /api/experiment` spustí na pozadí
+  `uv run i43 …`. Dev server přijme jen scénáře z katalogu a 2–30 běhů a nanejvýš jednu
+  úlohu najednou. `GET /api/jobs/<id>` vrací průběh. Po dokončení se experiment sám načte.
+
+### Ověření průběhu rána (úkol 1: `uv run i43 validate-delay -s S0 -n 10`)
+
+Model: zdržení vozidel podle času příjezdu k Lažanům (doba průjezdu včetně čekání před
+modelem minus volná jízda 166 s), průměr 10 seedů. Pozorování: Londin 2022, tab. 3, tj.
+pondělí ráno podle Google Maps. Jeho úsek je delší (4,5–5,9 km) a „zdržení“ je doba jízdy
+omezeným úsekem při 60 / 45 / 15 km/h. Porovnává se proto hlavně **načasování**.
+
+| | model S0 (výchozí, špička ×1,95) | Londin 2022 |
+|---|---|---|
+| zdržení ≥ 2 min od – do | 6:50 – 9:00 | 7:00 – 8:40 |
+| vrchol | **8:10, 19,3 min** | **7:40, 6,8 min** |
+| průměrná odchylka / RMSE / korelace průběhu | +5,1 min / 7,4 min / 0,65 | |
+
+**Závěr:** začátek kolony model trefuje (6:50 × 7:00). Kolona ale v modelu narůstá déle
+a víc, vrchol přichází o 30 min později a je asi trojnásobný. Výchozí poptávka ve špičce
+(×1,95 ≈ 1 200 voz/h po celých 90 min) je proti pondělnímu pozorování **příliš vysoká nebo
+příliš dlouhá**. Pro kalibraci (krok 7) to znamená zkrátit nebo snížit špičku. Citlivost
+ukazuje, že při ×1,6 kolona skoro zmizí. Správná hodnota leží mezi tím a vlastní počet aut
+po 5 min ji určí.
+
+### Citlivost závěru „podchod × semafor“ (úkol 2: `uv run i43 sensitivity -n 5`)
+
+Každý předpoklad se nastaví nízko a vysoko pro S0 i S9. Ostatní zůstávají výchozí, 5
+párových seedů. Rozdíl průměrné doby průjezdu S9 − S0 (výchozí −390 s [−478; −302]):
+
+| předpoklad (nízko / vysoko) | rozdíl nízko | rozdíl vysoko |
+|---|---|---|
+| poptávka ve špičce ×1,6 / ×2,2 | −37 s [−65; −9] | −672 s [−761; −582] |
+| min. odstup červených 20 / 60 s | −552 s | −181 s |
+| délka červené 14 / 20 s | −245 s | −588 s |
+| chodci u P6 ve špičce 60 / 240 skupin/h | −290 s | −477 s |
+| chodci u P6 mimo špičku 15 / 60 skupin/h | −365 s | −433 s |
+| kamiony vlevo, vřezávání, ochota pouštět, délka podchodu | −380 až −409 s | |
+
+* **Ve všech případech je podchod průkazně lepší.** Žádný 95% IS nepřekročí nulu.
+* Velikost přínosu určuje hlavně **poptávka ve špičce**: kolem kapacity je efekt malý, nad
+  ní velký. Pak **délka červené** (naměřena, 17 s) a **odstup červených**, který řídí,
+  kolikrát za hodinu může padnout červená. Nejvíc tedy pomůže změřit poptávku a stisky.
+* Chování řidičů (vřezávání, levý pruh, pouštění) a délka podchodu závěr nemění. Délka
+  podchodu ovlivňuje jen chodce, ne auta.
