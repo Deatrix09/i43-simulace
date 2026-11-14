@@ -8,6 +8,11 @@ export default defineConfig({
   plugins: [simApi()],
   server: { port: 5173, strictPort: false },
   preview: { port: 4173 },
-  build: { target: 'es2022', chunkSizeWarningLimit: 1200 },
+  build: {
+    target: 'es2022',
+    chunkSizeWarningLimit: 1200,
+    // two pages: the 3D viewer and the scenario comparison
+    rollupOptions: { input: { main: 'index.html', compare: 'compare.html' } },
+  },
   test: { environment: 'node', include: ['src/**/*.test.ts', '*.test.ts'] },
 });

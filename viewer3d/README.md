@@ -92,6 +92,21 @@ uv run i43 scenarios                                         # scénáře, varia
 uv run i43 export -s S0 --seed 7 --set signal.red_duration_s=25 --set demand.scale=1.5
 ```
 
+## Stránka Porovnání (`compare.html`)
+
+Grafy experimentů z `public/experiments/` (vytváří `uv run i43 compare`, `validate-delay`,
+`sensitivity`, případně `uv run i43 report build`). Otevře se v `npm run dev` na
+http://localhost:5173/compare.html nebo tlačítkem „📊 Porovnání scénářů“ v panelu přehrávače.
+
+- hlavní čísla: S0 × S9 s 95% intervalem spolehlivosti rozdílu,
+- průběh rána: zdržení podle času příjezdu s pásmy nejistoty a pozorováním (Londin 2022);
+  klik do grafu otevře daný čas ve 3D,
+- ověření po 10 minutách, délka kolony v čase, citlivost (tornádo), rozptyl běhů, tabulka,
+- „Nový experiment“ (jen `npm run dev`): porovnání, ověření nebo citlivost spustí dev server
+  na pozadí a výsledek se sám načte.
+
+Snímky všech experimentů: `node scripts/compare-shots.mjs` (do `captures/`).
+
 ## Nahrávání a kontroly (`npm run record`)
 
 Skript `scripts/record.mjs` spustí Vite server a ovládá stránku přes Playwright

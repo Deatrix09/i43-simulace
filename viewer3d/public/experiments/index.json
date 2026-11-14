@@ -1,0 +1,51 @@
+{
+  "experiments": [
+    {
+      "name": "compare_S0_S9_34b756",
+      "kind": "compare",
+      "title": "Porovnání S0 × S9",
+      "created_utc": "2026-11-14T18:36:15+00:00",
+      "scenarios": [
+        "S0",
+        "S9"
+      ],
+      "runs": 2,
+      "file": "compare_S0_S9_34b756.json"
+    },
+    {
+      "name": "sensitivity_S0_S9",
+      "kind": "sensitivity",
+      "title": "Citlivost rozdílu S9 − S0 na předpoklady",
+      "created_utc": "2026-11-14T14:05:50+00:00",
+      "scenarios": [
+        "S0",
+        "S9"
+      ],
+      "runs": 5,
+      "file": "sensitivity_S0_S9.json"
+    },
+    {
+      "name": "compare_S0_S9",
+      "kind": "compare",
+      "title": "Porovnání S0 × S9",
+      "created_utc": "2026-11-14T14:02:08+00:00",
+      "scenarios": [
+        "S0",
+        "S9"
+      ],
+      "runs": 10,
+      "file": "compare_S0_S9.json"
+    },
+    {
+      "name": "validation_S0",
+      "kind": "validation",
+      "title": "Ověření průběhu rána: S0 × Londin 2022",
+      "created_utc": "2026-11-14T14:01:04+00:00",
+      "scenarios": [
+        "S0"
+      ],
+      "runs": 10,
+      "file": "validation_S0.json"
+    }
+  ]
+}

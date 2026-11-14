@@ -4,3 +4,4 @@ node_modules/
 captures/
 public/runs/
 package-lock.json
+public/experiments/

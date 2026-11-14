@@ -109,6 +109,9 @@ export class Panel {
       fCam.add(presets, p).name(`◎ ${PRESET_LABELS[p]}`);
     }
 
+    this.gui
+      .add({ open: () => window.open('./compare.html', '_blank') }, 'open')
+      .name('📊 Porovnání scénářů (grafy)');
     const fCap = this.gui.addFolder('Export').close();
     const cap = { png: () => a.snapshot(), rec: () => a.toggleRecording() };
     fCap.add(cap, 'png').name('📷 snímek PNG');

@@ -5,6 +5,9 @@
  *   GET  /api/scenarios   → `uv run i43 scenarios --json` (scenarios, variants, editable params)
  *   POST /api/run         → `uv run i43 export --scenario … --variant … --seed … --set k=v …`
  *                           body {scenario, variant, seed, params}; answers {ok, id, label, log}
+ *   POST /api/experiment  → background job `uv run i43 compare | validate-delay | sensitivity`
+ *                           body {kind, scenarios, runs}; answers {ok, id}
+ *   GET  /api/jobs/<id>   → {state: running|done|failed, progress, log, name}
  *
  * Safety: the process is spawned without a shell, the scenario / variant must exist in the
  * catalogue and only parameters listed there (src/i43sim/catalog.py) with values of the
@@ -133,9 +136,80 @@ export function buildRun(
   return { id, args, sets };
 }
 
+export interface ExperimentRequest {
+  kind: 'compare' | 'validation' | 'sensitivity';
+  scenarios: string[];
+  runs: number;
+}
+
+/** CLI arguments for an experiment request, or an error (only catalogue scenarios). */
+export function buildExperiment(
+  cat: Catalog,
+  body: unknown,
+): { args: string[] } | { error: string } {
+  if (typeof body !== 'object' || body === null) return { error: 'chybí tělo požadavku' };
+  const b = body as Partial<ExperimentRequest>;
+  const single = new Set(cat.scenarios.filter((s) => s.variants.length === 1).map((s) => s.id));
+  const scenarios = Array.isArray(b.scenarios) ? b.scenarios.map(String) : [];
+  if (scenarios.some((s) => !single.has(s)))
+    return { error: 'neznámý scénář nebo scénář s více variantami' };
+  const runs = Number(b.runs);
+  if (!Number.isInteger(runs) || runs < 2 || runs > 30)
+    return { error: 'počet běhů musí být 2–30' };
+  if (b.kind === 'compare') {
+    if (scenarios.length < 2) return { error: 'porovnání potřebuje aspoň dva scénáře' };
+    return { args: ['compare', ...scenarios.flatMap((s) => ['-s', s]), '-n', String(runs)] };
+  }
+  if (b.kind === 'validation') {
+    return { args: ['validate-delay', '-s', scenarios[0] ?? 'S0', '-n', String(runs)] };
+  }
+  if (b.kind === 'sensitivity') {
+    const base = scenarios[0] ?? 'S0';
+    const alt = scenarios[1] ?? 'S9';
+    return { args: ['sensitivity', '--base', base, '--alt', alt, '-n', String(runs)] };
+  }
+  return { error: 'neznámý druh experimentu' };
+}
+
+interface Job {
+  id: string;
+  state: 'running' | 'done' | 'failed';
+  progress: string;
+  log: string;
+  name?: string;
+}
+
+function startJob(repo: string, args: string[], id: string): Job {
+  const job: Job = { id, state: 'running', progress: 'spouštím…', log: '' };
+  const p = spawn('uv', ['run', 'i43', ...args], {
+    cwd: repo,
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+    windowsHide: true,
+  });
+  const onData = (d: Buffer) => {
+    job.log = (job.log + d.toString('utf8')).slice(-20_000);
+    const runs = [...job.log.matchAll(/běh (\d+)\/(\d+)/g)].at(-1);
+    if (runs) job.progress = `běh ${runs[1]} z ${runs[2]}`;
+    const exp = /Experiment: .*[\\/]([^\\/\r\n]+)\s*$/m.exec(job.log);
+    if (exp) job.name = exp[1].trim();
+  };
+  p.stdout.on('data', onData);
+  p.stderr.on('data', onData);
+  p.on('error', (e) => {
+    job.state = 'failed';
+    job.log += `\n${String(e)}`;
+  });
+  p.on('close', (code) => {
+    job.state = code === 0 ? 'done' : 'failed';
+    if (code === 0) job.progress = 'hotovo';
+  });
+  return job;
+}
+
 export function simApi(): Plugin {
   let catalog: Catalog | null = null;
   let busy = false;
+  const jobs = new Map<string, Job>();
   return {
     name: 'i43-sim-api',
     apply: 'serve',
@@ -176,6 +250,26 @@ export function simApi(): Plugin {
         })()
           .catch((e: unknown) => send(res, 500, { ok: false, error: String(e) }))
           .finally(() => (busy = false));
+      });
+      server.middlewares.use('/api/experiment', (req, res) => {
+        if (req.method !== 'POST') return send(res, 405, { error: 'jen POST' });
+        if ([...jobs.values()].some((j) => j.state === 'running')) {
+          return send(res, 409, { ok: false, error: 'jiný experiment ještě běží' });
+        }
+        (async () => {
+          const plan = buildExperiment(await loadCatalog(), await readBody(req));
+          if ('error' in plan) return send(res, 400, { ok: false, error: plan.error });
+          const id = `job${Date.now()}`;
+          server.config.logger.info(`[i43] uv run i43 ${plan.args.join(' ')}`);
+          jobs.set(id, startJob(repo, plan.args, id));
+          send(res, 200, { ok: true, id });
+        })().catch((e: unknown) => send(res, 500, { ok: false, error: String(e) }));
+      });
+      server.middlewares.use('/api/jobs', (req, res) => {
+        const id = (req.url ?? '').replace(/^\//, '').split('?')[0];
+        const job = jobs.get(id);
+        if (!job) return send(res, 404, { error: 'neznámá úloha' });
+        send(res, 200, job);
       });
     },
   };

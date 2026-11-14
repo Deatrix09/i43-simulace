@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRun, checkValue } from './sim-api';
+import { buildExperiment, buildRun, checkValue } from './sim-api';
 
 const catalog = {
   params: [
@@ -86,5 +86,39 @@ describe('sim-api', () => {
     expect(buildRun(catalog, null)).toHaveProperty('error');
     expect(checkValue(catalog.params[1], 'true')).not.toBeNull();
     expect(checkValue(catalog.params[3], null)).toBeNull();
+  });
+});
+
+describe('experiment jobs', () => {
+  it('builds CLI arguments only for valid requests', () => {
+    const cmp = buildExperiment(catalog, { kind: 'compare', scenarios: ['S0'], runs: 5 });
+    expect(cmp).toHaveProperty('error'); // needs two scenarios
+    const cat2 = {
+      ...catalog,
+      scenarios: [...catalog.scenarios, { id: 'S9', variants: [{ label: 'S9', params: {} }] }],
+    };
+    const ok = buildExperiment(cat2, { kind: 'compare', scenarios: ['S0', 'S9'], runs: 5 });
+    expect('args' in ok && ok.args).toEqual(['compare', '-s', 'S0', '-s', 'S9', '-n', '5']);
+    const val = buildExperiment(cat2, { kind: 'validation', scenarios: ['S0'], runs: 10 });
+    expect('args' in val && val.args).toEqual(['validate-delay', '-s', 'S0', '-n', '10']);
+    const sens = buildExperiment(cat2, { kind: 'sensitivity', scenarios: [], runs: 5 });
+    expect('args' in sens && sens.args).toEqual([
+      'sensitivity',
+      '--base',
+      'S0',
+      '--alt',
+      'S9',
+      '-n',
+      '5',
+    ]);
+    expect(
+      buildExperiment(cat2, { kind: 'compare', scenarios: ['S3', 'S0'], runs: 5 }),
+    ).toHaveProperty('error');
+    expect(
+      buildExperiment(cat2, { kind: 'compare', scenarios: ['S0', 'S9'], runs: 99 }),
+    ).toHaveProperty('error');
+    expect(buildExperiment(cat2, { kind: 'rm -rf', scenarios: ['S0'], runs: 5 })).toHaveProperty(
+      'error',
+    );
   });
 });

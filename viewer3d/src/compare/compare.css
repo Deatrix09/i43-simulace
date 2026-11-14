@@ -1,0 +1,397 @@
+/* Same tokens as the 3D viewer (src/style.css): graphite panels, road-marking white,
+   information-sign blue for navigation, amber for the time cursor and default case. */
+:root {
+  --asphalt: #2d3034;
+  --asphalt-deep: #23262a;
+  --asphalt-line: #43474d;
+  --page: #1d1f22;
+  --marking: #f3f2ee;
+  --marking-dim: #b9bcc1;
+  --sign-blue: #0a4fa3;
+  --amber: #f2b705;
+  --better: #0ca30c;
+  --worse: #ec835a;
+  --font: 'Overpass Variable', 'Overpass', system-ui, sans-serif;
+  font-family: var(--font);
+  font-feature-settings: 'tnum' 1;
+  color: var(--marking);
+  background: var(--page);
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+}
+
+a {
+  color: #86b6ef;
+}
+
+code {
+  font-size: 12px;
+  background: var(--asphalt-deep);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  background: var(--sign-blue);
+  box-shadow: inset 0 -3px 0 #fff;
+}
+
+.brand strong {
+  font-size: 17px;
+}
+
+.brand span {
+  margin-left: 10px;
+  opacity: 0.85;
+}
+
+.top nav a {
+  color: #fff;
+  font-weight: 600;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 20px;
+  padding: 20px;
+  max-width: 1480px;
+  margin: 0 auto;
+}
+
+.side h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--marking-dim);
+  font-weight: 600;
+}
+
+.exp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 20px;
+}
+
+.exp-list button {
+  text-align: left;
+  font: inherit;
+  color: var(--marking);
+  background: var(--asphalt);
+  border: 1px solid var(--asphalt-line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.exp-list button.active {
+  border-color: #86b6ef;
+  box-shadow: inset 3px 0 0 #86b6ef;
+}
+
+.exp-list .kind {
+  font-size: 12px;
+  color: var(--amber);
+}
+
+.exp-list .sub,
+.muted {
+  font-size: 12px;
+  color: var(--marking-dim);
+}
+
+.runner {
+  background: var(--asphalt);
+  border: 1px solid var(--asphalt-line);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.runner h3 {
+  margin: 0 0 8px;
+}
+
+.runner label {
+  display: block;
+  margin: 6px 0;
+}
+
+.runner select,
+.runner input[type='number'] {
+  font: inherit;
+  margin-left: 6px;
+  background: var(--asphalt-deep);
+  color: var(--marking);
+  border: 1px solid var(--asphalt-line);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+
+.runner fieldset {
+  border: 1px solid var(--asphalt-line);
+  border-radius: 4px;
+  margin: 8px 0;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.runner fieldset[hidden] {
+  display: none;
+}
+
+.runner pre {
+  white-space: pre-wrap;
+  font-size: 11px;
+  max-height: 200px;
+  overflow: auto;
+}
+
+.progress {
+  margin-top: 8px;
+  color: var(--amber);
+}
+
+.content {
+  min-width: 0;
+}
+
+.exp-head h1 {
+  margin: 0 0 4px;
+  font-size: 26px;
+}
+
+.exp-head .meta {
+  margin: 0 0 16px;
+  color: var(--marking-dim);
+  font-size: 13px;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.kpi {
+  background: var(--asphalt);
+  border: 1px solid var(--asphalt-line);
+  border-radius: 6px;
+  padding: 12px 14px;
+}
+
+.kpi-label {
+  font-size: 13px;
+  color: var(--marking-dim);
+}
+
+.kpi-values {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.kpi-values .v {
+  font-size: 26px;
+  font-weight: 700;
+  border-bottom: 3px solid var(--c);
+  line-height: 1.2;
+}
+
+.kpi-values small {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--marking-dim);
+}
+
+.kpi-values .arrow,
+.kpi-values .unit {
+  color: var(--marking-dim);
+}
+
+.kpi-big {
+  font-size: 22px;
+  font-weight: 700;
+  margin: 6px 0 2px;
+}
+
+.kpi-sub {
+  font-size: 12px;
+  color: var(--marking-dim);
+}
+
+.kpi-diff {
+  font-size: 13px;
+}
+
+.kpi-diff.better {
+  color: #6fd06f;
+}
+
+.kpi-diff.worse {
+  color: var(--worse);
+}
+
+.kpi-diff.same {
+  color: var(--marking-dim);
+}
+
+.kpi-diff .ci {
+  display: block;
+  font-size: 12px;
+  color: var(--marking-dim);
+}
+
+.card {
+  background: var(--asphalt);
+  border: 1px solid var(--asphalt-line);
+  border-radius: 6px;
+  padding: 14px 16px 16px;
+  margin-bottom: 18px;
+}
+
+.card h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.card .lead {
+  margin: 0 0 12px;
+  color: var(--marking-dim);
+  font-size: 13px;
+  line-height: 1.5;
+  max-width: 78ch;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.legend .key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend i {
+  width: 18px;
+  height: 4px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.legend i.ref {
+  height: 0;
+  border-top: 2px dashed var(--marking);
+}
+
+.chart svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.open3d {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.btn {
+  font: inherit;
+  font-size: 13px;
+  color: var(--marking);
+  background: var(--asphalt-deep);
+  border: 1px solid var(--asphalt-line);
+  border-left: 4px solid var(--c, var(--sign-blue));
+  border-radius: 4px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+.btn.primary {
+  background: var(--sign-blue);
+  border-color: #fff;
+  border-left-color: #fff;
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+.status {
+  font-size: 13px;
+  color: var(--amber);
+  margin: 6px 0 0;
+}
+
+select.metric {
+  font: inherit;
+  margin-bottom: 8px;
+  background: var(--asphalt-deep);
+  color: var(--marking);
+  border: 1px solid var(--asphalt-line);
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+
+table.grid {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+
+table.grid th,
+table.grid td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--asphalt-line);
+}
+
+table.grid th {
+  color: var(--marking-dim);
+  font-weight: 600;
+}
+
+.barcell span {
+  display: inline-block;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.barcell .pos {
+  background: var(--worse);
+}
+
+.barcell .neg {
+  background: #86b6ef;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: 1fr;
+    padding: 12px;
+  }
+}
