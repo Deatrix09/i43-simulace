@@ -4,13 +4,50 @@
       "name": "compare_S0_S9_34b756",
       "kind": "compare",
       "title": "Porovnání S0 × S9",
-      "created_utc": "2026-11-14T18:36:15+00:00",
+      "created_utc": "2026-11-16T20:55:53+00:00",
       "scenarios": [
         "S0",
         "S9"
       ],
       "runs": 2,
       "file": "compare_S0_S9_34b756.json"
+    },
+    {
+      "name": "zip_S0_S10_S3early",
+      "kind": "compare",
+      "title": "Porovnání S0 × S10 × S3:early",
+      "created_utc": "2026-11-16T20:29:59+00:00",
+      "scenarios": [
+        "S0",
+        "S10",
+        "S3:early"
+      ],
+      "runs": 10,
+      "file": "zip_S0_S10_S3early.json"
+    },
+    {
+      "name": "sweep_S0_S9",
+      "kind": "sweep",
+      "title": "Bod zlomu podle intenzity: S0 × S9",
+      "created_utc": "2026-11-16T19:11:02+00:00",
+      "scenarios": [
+        "S0",
+        "S9"
+      ],
+      "runs": 5,
+      "file": "sweep_S0_S9.json"
+    },
+    {
+      "name": "compare_S0_S9",
+      "kind": "compare",
+      "title": "Porovnání S0 × S9",
+      "created_utc": "2026-11-16T18:58:46+00:00",
+      "scenarios": [
+        "S0",
+        "S9"
+      ],
+      "runs": 10,
+      "file": "compare_S0_S9.json"
     },
     {
       "name": "sensitivity_S0_S9",
@@ -25,21 +62,9 @@
       "file": "sensitivity_S0_S9.json"
     },
     {
-      "name": "compare_S0_S9",
-      "kind": "compare",
-      "title": "Porovnání S0 × S9",
-      "created_utc": "2026-11-14T14:02:08+00:00",
-      "scenarios": [
-        "S0",
-        "S9"
-      ],
-      "runs": 10,
-      "file": "compare_S0_S9.json"
-    },
-    {
       "name": "validation_S0",
       "kind": "validation",
-      "title": "Ověření průběhu rána: S0 × Londin 2022",
+      "title": "Srovnání průběhu rána s měřením: S0 × Londin 2022",
       "created_utc": "2026-11-14T14:01:04+00:00",
       "scenarios": [
         "S0"

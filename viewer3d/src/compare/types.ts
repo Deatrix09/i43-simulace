@@ -2,7 +2,7 @@
 
 export interface ExperimentIndexEntry {
   name: string;
-  kind: 'compare' | 'validation' | 'sensitivity' | string;
+  kind: 'compare' | 'validation' | 'sensitivity' | 'sweep' | string;
   title: string;
   created_utc: string;
   scenarios: string[];
@@ -111,4 +111,19 @@ export interface ExperimentData {
   validation: ValidationRow[];
   validation_stats: ValidationStats[];
   sensitivity: SensitivityRow[];
+  /** `i43 sweep`: scenario × intensity × metric (raw units, × metrics[...].scale to show) */
+  sweep?: SweepRow[];
+}
+
+export interface SweepRow {
+  scenario: string;
+  vph: number;
+  metric: string;
+  mean: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
+  n: number;
+  diff: number | null;
+  diff_low: number | null;
+  diff_high: number | null;
 }

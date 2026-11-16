@@ -42,6 +42,7 @@ from typing import Any, Protocol
 import numpy as np
 import pandas as pd
 import simpy
+from numpy.typing import NDArray
 
 import i43sim
 from i43sim import units
@@ -89,6 +90,7 @@ from i43sim.vehicles.fleet import (
     TRAIT_CUT_IN,
     TRAIT_LEFT_HEAVY,
     TRAIT_SIDE_ROAD,
+    TRAIT_ZIP_LEFT,
     Fleet,
 )
 from i43sim.vehicles.types import VehicleKind, build_vehicle_types, vmax_map_for
@@ -123,6 +125,8 @@ class RandomStreams:
         behavior: Driver traits (cut-in, left lane, courtesy) and bus-passenger presses.
         side: Arrivals and vehicle types on the side roads.
         oncoming: Virtual opposite-direction vehicles (gaps for left turns).
+        zipper: Whether a right-lane driver lets a left-lane vehicle in (strict zip; only
+            drawn when ``merge.zip_compliance`` > 0, so the other streams stay paired).
     """
 
     arrivals: np.random.Generator
@@ -133,6 +137,7 @@ class RandomStreams:
     behavior: np.random.Generator
     side: np.random.Generator
     oncoming: np.random.Generator
+    zipper: np.random.Generator
 
     @classmethod
     def from_seed(cls, seed: int) -> RandomStreams:
@@ -140,7 +145,7 @@ class RandomStreams:
 
         Children are indexed, so adding streams at the end keeps the earlier ones unchanged.
         """
-        children = np.random.SeedSequence(seed).spawn(8)
+        children = np.random.SeedSequence(seed).spawn(9)
         gens = [np.random.default_rng(c) for c in children]
         return cls(*gens)
 
@@ -231,6 +236,8 @@ class SimulationEngine:
             )
         self.maps = self.road.build_cell_maps(lane_range, overrides)
         self.merge: MergeParams | None = None
+        #: strict zip: decision of each right-lane driver asked to let a vehicle in (by vid)
+        self._zip_decision: dict[int, bool] = {}
         if lane_range is not None:
             pts = self.road.points_s_m
             zone_a, zone_b = cfg.merge.zip_zone_points
@@ -548,13 +555,20 @@ class SimulationEngine:
                 blocked.append(c.cell)
         return blocked
 
+    def _trip_key(self, trip: BusTrip) -> str:
+        """``"HH:MM line"``: scheduled entry clock of a bus trip and its line."""
+        start = units.clock_to_s(self.config.window.start_clock)
+        return f"{units.s_to_clock(start + trip.entry_t_s)[:5]} {trip.line}"
+
     def time_profile(self, bin_s: float = 600.0) -> pd.DataFrame:
         """Course of the run in clock bins (whole window incl. warm-up).
 
         Columns (one row per bin): ``clock`` (bin start HH:MM), ``t_s`` (bin start since
         start_clock), ``n`` (vehicles by arrival time that left the section), ``travel_s`` and
         ``delay_s`` (mean travel time incl. waiting before the entry, and minus the free-flow
-        time; by **arrival** time at the entry), ``queue_m`` / ``queue_max_m`` (longest queue
+        time; by **arrival** time at the entry), ``travel_p95_s`` (95th percentile of the
+        travel time of the bin: how slow the slowest 5 % of trips are), ``queue_m`` /
+        ``queue_max_m`` (longest queue
         on the road, mean / max), ``entry_queue`` (mean vehicles waiting before the entry),
         ``congested_m`` (queue on the road + entry queue × cell length: estimated length of
         the jam incl. the part before the model start), ``red_share`` (signal red time share).
@@ -586,6 +600,7 @@ class SimulationEngine:
                     "n": int(sel.size),
                     "travel_s": float(sel.mean()) if sel.size else nan,
                     "delay_s": float(sel.mean() - self.free_flow_s) if sel.size else nan,
+                    "travel_p95_s": float(np.percentile(sel, 95)) if sel.size else nan,
                     "queue_m": float(q.mean()) if q.size else nan,
                     "queue_max_m": float(q.max()) if q.size else nan,
                     "entry_queue": float(eq.mean()) if eq.size else nan,
@@ -668,14 +683,21 @@ class SimulationEngine:
         self._insert(t_s)
         f = self.fleet
         if f.size and self.merge is not None:
+            lane_before = f.lane.copy()
             stats = lane_change_step(
                 f, self.vmax_lookback, self.heavy_by_kind[f.kind], self.lane_params, self.merge,
                 self.streams.ca, cut_in=(f.trait & TRAIT_CUT_IN) > 0,
-                left_heavy=(f.trait & TRAIT_LEFT_HEAVY) > 0,
+                left_heavy=(f.trait & TRAIT_LEFT_HEAVY) > 0, admits=self._zip_admits(f),
             )  # fmt: skip
             self.metrics.on_lane_changes(
                 t_s, stats.to_left + stats.to_right, stats.mandatory, stats.cut_ins
             )
+            # remember who merged right inside the zip zone (order at the merge point)
+            merged = (
+                (lane_before == 1) & (f.lane == 0) & (f.head_cell >= self.merge.mandatory_from_cell)
+            )
+            if merged.any():
+                f.trait = np.where(merged, f.trait | TRAIT_ZIP_LEFT, f.trait)
         if f.size:
             heads = np.clip(f.head_cell, 0, self.n_cells - 1)
             vmax = self.vmax_table[f.kind, heads]
@@ -692,7 +714,11 @@ class SimulationEngine:
                 acc = self.accesses[int(f.exit_idx[q])]
                 vmax[q] = min(int(vmax[q]), max(0, acc.cell - int(f.head_cell[q])))
             red = self.signal is not None and self.signal.is_red
-            lane0_blocks = self._courtesy_blocks(f) + self._update_crossings(float(self.env.now), f)
+            lane0_blocks = (
+                self._courtesy_blocks(f)
+                + self._zip_blocks(f)
+                + self._update_crossings(float(self.env.now), f)
+            )
             x_new = f.head_cell.copy()
             v_new = f.speed.copy()
             for lane in (0, 1):
@@ -711,6 +737,8 @@ class SimulationEngine:
                     f.head_cell[m], f.speed[m], f.length_cells[m], vmax[m], f.p_slowdown[m],
                     blocked, self.streams.ca,
                 )  # fmt: skip
+            if self.merge is not None:
+                self._record_merge_passes(t_s, f, x_new)
             f.n_stops = f.n_stops + ((f.speed > 0) & (v_new == 0))
             if on_climb is not None:
                 self.metrics.on_climb(t_s, v_new, on_climb, np.isfinite(f.climb_cap))
@@ -744,7 +772,8 @@ class SimulationEngine:
                 for j in np.flatnonzero(exited):
                     st_exit = self.bus_states.pop(int(f.vid[j]), None)
                     if st_exit is not None:
-                        self.metrics.on_bus_exit(t_s, st_exit.t_enter_s, st_exit.stopped_s)
+                        self.metrics.on_bus_exit(t_s, st_exit.t_enter_s, st_exit.stopped_s,
+                                                 self._trip_key(st_exit.trip))  # fmt: skip
                         self.events.append((t_s, "bus_exit", self.road.length_m,
                                             st_exit.trip.trip_id))  # fmt: skip
                         continue
@@ -890,6 +919,88 @@ class SimulationEngine:
     def _entry_rear(self, acc: Access) -> int:
         """Rear cell of the first vehicle waiting to join at ``acc``."""
         return acc.cell - self.types[acc.queue[0].kind].length_cells + 1
+
+    def _zip_complies(self, f: Fleet, i: int) -> bool:
+        """Does the right-lane driver ``i`` keep the strict zip (drawn once per driver)?"""
+        vid = int(f.vid[i])
+        decided = self._zip_decision.get(vid)
+        if decided is None:
+            decided = bool(self.streams.zipper.random() < self.config.merge.zip_compliance)
+            self._zip_decision[vid] = decided
+        return decided
+
+    def _zip_admits(self, f: Fleet) -> NDArray[np.bool_] | None:
+        """Strict zip: which right-lane drivers let a forced merge in front of them.
+
+        A complying driver in or just before the zip zone admits only if neither he nor the
+        vehicle directly ahead of him came from the left (one in, then close up), so two
+        vehicles from the left never follow each other.
+        ``None`` (everybody admits) when the strict zip is off.
+        """
+        m = self.merge
+        if (
+            m is None
+            or self.config.merge.zip_compliance <= 0
+            or m.strategy is not MergeStrategy.ZIP
+        ):
+            return None
+        admits = np.ones(f.size, dtype=bool)
+        right = np.flatnonzero(f.lane == 0)
+        lo = m.cut_in_start - int(self.vmax_lookback.max()) - 1
+        for k, i in enumerate(right.tolist()):
+            if not (lo <= int(f.head_cell[i]) < m.lane_end_cell):
+                continue
+            came_left = bool(int(f.trait[i]) & TRAIT_ZIP_LEFT)
+            leader_left = k + 1 < right.size and bool(
+                int(f.trait[int(right[k + 1])]) & TRAIT_ZIP_LEFT
+            )
+            if (came_left or leader_left) and self._zip_complies(f, i):
+                admits[i] = False
+        return admits
+
+    def _zip_blocks(self, f: Fleet) -> list[int]:
+        """Strict zip 1:1: a right-lane driver stops to let the first left-lane vehicle in.
+
+        The first vehicle in the left lane inside the zip zone is waiting to merge. The
+        nearest right-lane vehicle behind its rear yields (stops before that rear cell, so
+        the merge gap opens) unless the vehicle directly ahead of it in the right lane itself
+        came from the left – then it is its turn. Each driver decides once (probability
+        ``merge.zip_compliance``) and only if he can still stop. Without compliance nothing
+        is drawn and the model merges into gaps only.
+        """
+        m = self.merge
+        p = self.config.merge.zip_compliance
+        if m is None or p <= 0 or m.strategy is not MergeStrategy.ZIP:
+            return []
+        waiting = np.flatnonzero((f.lane == 1) & (f.head_cell >= m.mandatory_from_cell))
+        if waiting.size == 0:
+            return []
+        w = int(waiting[-1])  # frontmost left-lane vehicle in the zone (fleet sorted)
+        rear = int(f.head_cell[w] - f.length_cells[w] + 1)
+        right = np.flatnonzero(f.lane == 0)
+        behind = right[f.head_cell[right] < rear]
+        if behind.size == 0:
+            return []
+        i = int(behind[-1])
+        ahead = right[f.head_cell[right] > f.head_cell[i]]
+        if int(f.trait[i]) & TRAIT_ZIP_LEFT or (
+            ahead.size and int(f.trait[int(ahead[0])]) & TRAIT_ZIP_LEFT
+        ):
+            return []  # a car from the left just went (or it is one): now the right lane
+        gap = rear - int(f.head_cell[i]) - 1
+        if gap < int(f.speed[i]):
+            return []  # cannot stop any more
+        return [rear] if self._zip_complies(f, i) else []
+
+    def _record_merge_passes(self, t_s: float, f: Fleet, x_new: NDArray[np.int64]) -> None:
+        """Vehicles passing the end of the climbing lane this tick, front first."""
+        assert self.merge is not None
+        end = self.merge.lane_end_cell
+        passed = np.flatnonzero((f.lane == 0) & (f.head_cell < end) & (x_new >= end))
+        for j in passed[np.argsort(-x_new[passed], kind="stable")]:
+            from_left = bool(int(f.trait[int(j)]) & TRAIT_ZIP_LEFT)
+            self.metrics.on_merge_pass(t_s, from_left)
+            self._zip_decision.pop(int(f.vid[int(j)]), None)
 
     def _courtesy_blocks(self, f: Fleet) -> list[int]:
         """Cells where a yielding main-road vehicle stops to let a waiting vehicle in.

@@ -1,6 +1,17 @@
 import type GUI from 'lil-gui';
 import type { Controller } from 'lil-gui';
 import type { SimCatalog, SimParam, SimScenario, SimValue } from '../data/types';
+import {
+  exportPreset,
+  importPresetFiles,
+  makePreset,
+  type Preset,
+  presetCommand,
+  presetId,
+  PresetStore,
+  PRESETS_SHOWN,
+  presetSummary,
+} from '../presets';
 
 /** Catalogue from the dev server, or null in the static build (no simulation possible). */
 export async function fetchCatalog(): Promise<SimCatalog | null> {
@@ -19,6 +30,8 @@ const optionLabel = (v: SimValue): string => (v === null ? 'z dat / profilu' : S
 /**
  * Panel „Simulace“: choose scenario, variant and seed, change parameters and run the
  * simulation through the dev server; the finished run is loaded into the viewer.
+ * Sub-folder „Uložené konfigurace“: the current setting can be saved under a name
+ * (config/presets/<id>.json), loaded again, exported / imported as JSON or deleted.
  */
 export class SimPanel {
   private folder: GUI;
@@ -32,6 +45,13 @@ export class SimPanel {
   private statusCtrl: Controller | null = null;
   private running = false;
   private paramsOpen = false;
+  private presetsOpen = false;
+  private readonly store = new PresetStore();
+  /** the newest PRESETS_SHOWN run presets (offered in the list) */
+  private presets: Preset[] = [];
+  private presetTotal = 0;
+  private presetIds = new Set<string>();
+  private readonly presetState = { pick: '', name: '' };
 
   constructor(
     private readonly gui: GUI,
@@ -51,6 +71,7 @@ export class SimPanel {
     };
     this.loadVariantParams();
     this.build();
+    if (catalog) void this.refreshPresets();
   }
 
   private scenario(): SimScenario | undefined {
@@ -121,9 +142,173 @@ export class SimPanel {
       },
     };
     pf.add(actions, 'reset').name('↺ vrátit hodnoty varianty');
+    this.buildPresets(f);
     f.add(actions, 'run').name('▶ Spustit simulaci');
     this.statusCtrl = f.add(this.state, 'status').name('stav').disable();
     if (sc?.description) f.domElement.title = sc.description;
+  }
+
+  // ---------------------------------------------------------------- saved configurations
+
+  private buildPresets(f: GUI): void {
+    const g = f.addFolder('Uložené konfigurace');
+    if (!this.presetsOpen) g.close();
+    g.onOpenClose((x) => (this.presetsOpen = !x._closed));
+    const options: Record<string, string> = {
+      [this.presets.length ? '— vyber —' : '(zatím žádné)']: '',
+    };
+    for (const p of this.presets) options[p.name] = p.id;
+    if (!this.presets.some((p) => p.id === this.presetState.pick)) this.presetState.pick = '';
+    const pick = g
+      .add(this.presetState, 'pick', options)
+      .name(
+        this.presetTotal > PRESETS_SHOWN
+          ? `načíst (${PRESETS_SHOWN} posl. z ${this.presetTotal})`
+          : 'načíst',
+      )
+      .onChange((id: string) => {
+        const p = this.presets.find((x) => x.id === id);
+        if (p) this.applyPreset(p);
+      });
+    const sel = this.presets.find((p) => p.id === this.presetState.pick);
+    if (sel) pick.domElement.title = `${presetSummary(sel)}\n${presetCommand(sel)}`;
+    const actions = {
+      reload: () => {
+        const p = this.presets.find((x) => x.id === this.presetState.pick);
+        if (p) this.applyPreset(p);
+      },
+      save: () => void this.savePreset(),
+      exportJson: () => exportPreset(this.currentPreset(this.presetState.name || this.autoName())),
+      importJson: () => void this.importPresets(),
+      remove: () => void this.removePreset(),
+      copy: () => {
+        const cmd = presetCommand(this.currentPreset('x'));
+        void navigator.clipboard
+          ?.writeText(cmd)
+          .then(() => this.setStatus('příkaz zkopírován'))
+          .catch(() => alert(cmd));
+      },
+    };
+    const again = g.add(actions, 'reload').name('↺ načíst vybranou znovu');
+    if (!sel) again.disable();
+    g.add(this.presetState, 'name').name('název');
+    g.add(actions, 'save').name('💾 uložit aktuální nastavení');
+    g.add(actions, 'exportJson').name('⤓ exportovat JSON');
+    g.add(actions, 'importJson').name('⤒ importovat JSON…');
+    g.add(actions, 'copy').name('⧉ kopírovat příkaz (CLI)');
+    const del = g.add(actions, 'remove').name('🗑 smazat vybranou');
+    if (!sel) del.disable();
+  }
+
+  private autoName(): string {
+    const n = this.changed();
+    return `${this.state.variant} seed ${Math.round(this.state.seed)}${n ? ` (${n} změn)` : ''}`;
+  }
+
+  /** Current panel setting as a preset (only parameters changed against the variant). */
+  private currentPreset(name: string): Preset {
+    const v = this.scenario()?.variants.find((x) => x.label === this.state.variant);
+    const set: Record<string, SimValue> = {};
+    for (const [k, val] of Object.entries(this.params)) if (v && v.params[k] !== val) set[k] = val;
+    return makePreset(name, {
+      run: {
+        scenario: this.state.scenario,
+        variant: this.state.variant,
+        seed: Math.round(this.state.seed),
+        set,
+      },
+    });
+  }
+
+  private applyPreset(p: Preset): void {
+    if (p.target !== 'run') return;
+    const sc = this.catalog?.scenarios.find((s) => s.id === p.run.scenario);
+    const v = sc?.variants.find((x) => x.label === p.run.variant) ?? sc?.variants[0];
+    if (!sc || !v) {
+      alert(`Konfigurace „${p.name}“: scénář ${p.run.scenario} / ${p.run.variant} neexistuje.`);
+      return;
+    }
+    this.state.scenario = sc.id;
+    this.state.variant = v.label;
+    this.state.seed = p.run.seed;
+    this.loadVariantParams();
+    const unknown: string[] = [];
+    for (const [k, val] of Object.entries(p.run.set)) {
+      if (k in this.params) this.params[k] = val;
+      else unknown.push(k);
+    }
+    this.presetState.pick = p.id;
+    this.presetState.name = p.name;
+    this.build();
+    this.setStatus(
+      `načteno „${p.name}“${unknown.length ? ` (neznámé: ${unknown.join(', ')})` : ''} – ▶ Spustit`,
+    );
+  }
+
+  private async refreshPresets(): Promise<void> {
+    try {
+      const all = await this.store.list('run');
+      this.presets = all.slice(0, PRESETS_SHOWN);
+      this.presetTotal = all.length;
+      this.presetIds = new Set(all.map((p) => p.id));
+    } catch {
+      this.presets = [];
+      this.presetTotal = 0;
+    }
+    this.build();
+  }
+
+  private async savePreset(): Promise<void> {
+    const name = (this.presetState.name || this.autoName()).trim();
+    if (
+      this.presetIds.has(presetId(name)) &&
+      !confirm(`Konfigurace „${name}“ už existuje. Přepsat?`)
+    )
+      return;
+    try {
+      const p = await this.store.save(this.currentPreset(name));
+      this.presetState.pick = p.id;
+      this.presetState.name = p.name;
+      await this.refreshPresets();
+      this.setStatus(`uloženo „${p.name}“ (${this.store.where})`);
+    } catch (e) {
+      alert(`Konfiguraci nejde uložit:\n${String(e)}`);
+    }
+  }
+
+  private async importPresets(): Promise<void> {
+    const { presets, errors } = await importPresetFiles();
+    let last: Preset | null = null;
+    let experiments = 0;
+    for (const p of presets) {
+      try {
+        const saved = await this.store.save(p);
+        if (saved.target === 'run') last = saved;
+        else experiments++;
+      } catch (e) {
+        errors.push(`${p.name}: ${String(e)}`);
+      }
+    }
+    await this.refreshPresets();
+    if (last) this.applyPreset(last);
+    const notes = [
+      experiments ? `${experiments} konfigurace experimentu najdeš na stránce Porovnání.` : '',
+      errors.length ? `Chyby:\n${errors.join('\n')}` : '',
+    ].filter(Boolean);
+    if (notes.length) alert(notes.join('\n\n'));
+  }
+
+  private async removePreset(): Promise<void> {
+    const p = this.presets.find((x) => x.id === this.presetState.pick);
+    if (!p || !confirm(`Smazat konfiguraci „${p.name}“?`)) return;
+    try {
+      await this.store.remove(p.id);
+      this.presetState.pick = '';
+      await this.refreshPresets();
+      this.setStatus(`smazáno „${p.name}“`);
+    } catch (e) {
+      alert(`Smazat nejde:\n${String(e)}`);
+    }
   }
 
   private addParam(f: GUI, p: SimParam): void {

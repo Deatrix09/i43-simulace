@@ -522,7 +522,8 @@ poptávka 2 000 voz/h nad kapacitou, bez autobusů, 3 seedy, 1 h; s červenou 17
 * Buňka 2,5 m má s p = 0,2 kapacitu jen ~1 090 voz/h; DP Londin 2022 naměřil v Lipůvce
   ~1 300–1 400 voz/h (vlastní fundamentální diagram, s. 60–62, hustota kolony ~76 voz/km).
   Buňka 7,5 m (~1 400 voz/h) tomu odpovídá lépe; **p pro jemnou mřížku je třeba zkalibrovat**.
-* **Validace – model zatím nereprodukuje skutečné kolony.** Londin 2022 (tab. 3, Google Maps,
+* **Srovnání s měřením (ne validace).** Data DP Londin 2022 jsou měření z doby covidu: časy zdržení byly tehdy kvůli covidu menší než dnes a v současnosti je nelze ověřit. Bereme je striktně jen jako srovnání s daty z reálného měření, ne jako ověření ani kalibraci modelu.
+  Londin 2022 (tab. 3, Google Maps,
   pondělí ráno, směr Svitavy → Brno, uloženo v
   `data/validation/londin2022_zdrzeni_pondeli_rano.csv`) uvádí zdržení 5–7 min mezi 7:00 a 8:00
   a omezený provoz v délce 4,5–5,9 km. Model dává ~5 s a kolony do ~100 m. Při poptávce
@@ -539,7 +540,8 @@ poptávka 2 000 voz/h nad kapacitou, bez autobusů, 3 seedy, 1 h; s červenou 17
 Validační cíl (vlastní pozorování 11/2026): v pondělí, někdy v úterý, začíná kolona v půlce
 Lažan, někdy už před nimi, a táhne se až do Lipůvky. Je to proměnlivé podle dne a týdne.
 Podle DP Londin 2022 (tab. 3) je v pondělí 7:00–8:00 omezený provoz v délce 4,5–5,9 km
-a zdržení 5–7 min.
+a zdržení 5–7 min. Jde o měření z doby covidu (časy byly menší než dnes, dnes neověřitelné),
+proto jen pro srovnání.
 
 S7, konstantní poptávka 600–1 800 voz/h po 100 voz/h (krok je volba rozlišení), seed 43:
 
@@ -786,14 +788,80 @@ flowchart LR
   `scripts/build_notebook.py`. Po novém experimentu stačí *Run All*, nebo
   `uv run jupyter nbconvert --execute --inplace notebooks/analyza_scenaru.ipynb`.
 * **Spouštění ze stránky** (jen `npm run dev`): `POST /api/experiment` spustí na pozadí
-  `uv run i43 …`. Dev server přijme jen scénáře z katalogu a 2–30 běhů a nanejvýš jednu
-  úlohu najednou. `GET /api/jobs/<id>` vrací průběh. Po dokončení se experiment sám načte.
+  `uv run i43 …`. Dev server přijme jen scénáře z katalogu, 2–30 běhů, změny parametrů
+  z katalogu (`set` → `--set`) a nanejvýš jednu úlohu najednou. `GET /api/jobs/<id>` vrací
+  průběh. Po dokončení se experiment sám načte.
+* **Zip na konci stoupacího pruhu** (11/2026). Model zařazuje do mezer: v zóně P3–P4 se
+  auto zleva musí zařadit a vezme každou volnou buňku, kde auto za ním stihne zabrzdit
+  (`lanes.lane_change_step`, `squeeze`). Nikdo nepouští, střídání není pravidlo. Měření
+  pořadí (`metrics.zip_order`, auta projíždějící koncem pruhu, `TRAIT_ZIP_LEFT` = zařadilo se
+  v zóně, hustý provoz = odstup ≤ 6 s): v S0 přijíždí zleva 68 % aut, **5,3 aut zleva za
+  sebou**, mezi nimi 2 zprava, střídání 19 %. Levý pruh má tedy fakticky přednost.
+  **Striktní zip 1:1** (`merge.zip_compliance`, scénář **S10** = 1,0): řidič v pravém pruhu
+  pustí jedno auto zleva (`_zip_blocks`: zastaví za jeho zadkem) a pak mezeru zavře
+  (`_zip_admits`: nepustí, pokud sám nebo auto před ním přijelo zleva). Rozhodnutí řidiče se
+  losuje jednou z vlastního proudu `zipper`, takže při 0 je model beze změny a ostatní
+  proudy zůstávají párové. Výsledek (10 párových běhů, `compare -s S0 -s S10 -s S3:early`):
 
-### Ověření průběhu rána (úkol 1: `uv run i43 validate-delay -s S0 -n 10`)
+  | | S0 do mezer | S10 zip 1:1 | S3:early napřed |
+  |---|---|---|---|
+  | aut zleva za sebou | 5,3 | 1,1 | 4,7 |
+  | střídání pruhů | 19 % | 94 % | 22 % |
+  | nejdelší kolona [m] | 1 822 | **600** (−1 222) | 1 717 (−105) |
+  | aut čekajících před Lažany | 230 | **169** (−61) | 248 (+18 ≈) |
+  | průměrná doba průjezdu [min] | 10,8 | 11,1 (+0,3 ≈) | 11,4 (+0,6) |
+  | průjezd autobusu [min] | 6,6 | 10,4 (+3,8) | 6,9 (+0,2 ≈) |
+
+  Zip 1:1 zkrátí kolonu na třetinu (auta stojí v obou pruzích až ke konci) a ubere aut před
+  Lažany, ale průměrná doba průjezdu se nezlepší – propustnost (847 voz/h) určuje úzké
+  místo dál po proudu, ne spojení. Autobusům se jízda prodlouží (v pravém pruhu pouštějí
+  a víc zastavují). Předčasné zařazení je o 0,6 min horší. `S3:early` vybere variantu
+  scénáře s více variantami (i ve webovém formuláři a dev serveru).
+* **Stránka jako notebook** (`viewer3d/src/compare/main.ts`): každý experiment je sled
+  buněk – text, příkaz (`In [n]`, ▶ ho přes `POST /api/experiment` spustí znovu) s textovým
+  výstupem a grafy (`Out[n]`). Notebook porovnání načte i experiment `sweep` se stejnými
+  scénáři a vloží jeho grafy do oddílu Bod zlomu.
+* **Spolehlivost cesty**: `RunMetrics.travel_time_p50_s / p85_s / p95_s` (percentily doby
+  průjezdu měřeného období) a v `time_profile` sloupec `travel_p95_s` (P95 po 10 min).
+* **Autobusy po spojích**: `RunMetrics.bus_trip_travel_s` a `bus_trip_lost_s` – slovník
+  `"HH:MM linka" → s` (plánovaný vjezd do modelu; doba průjezdu a stání mimo zastávky).
+  `flat_metrics` z nich dělá ukazatele `bus_trip_lost_s.07:10 301`, takže `summary` i
+  `paired` mají průměr, IS a párový rozdíl každého spoje bez zvláštní tabulky.
+* **Bod zlomu** (`uv run i43 sweep`, `cli.sweep_table`, `cli.break_point`): každý scénář se
+  stálou intenzitou (`demand.profile=constant`, `demand.constant_vph` od `--from` do `--to`
+  po `--step`, výchozí 600–1 800 po 100) se stejnými seedy; tabulka `sweep` (scénář ×
+  intenzita × ukazatel: průměr, IS, párový rozdíl proti základu při téže intenzitě). Bod
+  zlomu = intenzita, kde průměrné zdržení poprvé dosáhne 2 min, lineárně mezi úrovněmi
+  (web: `sweep.ts → breakPoints`). Výsledek 11/2026 (5 seedů): **semafor ≈ 990 voz/h,
+  podchod ≈ 1 210 voz/h**; při 1 300 voz/h je zdržení se semaforem 30 min, s podchodem 7 min.
+* **Analytický přehled** (`viewer3d/src/compare/analysis.ts`): závěr v textu, efekt na
+  všechny ukazatele (forest plot % změny s 95% IS párového rozdílu), rozklad doby průjezdu
+  (volná jízda = průjezd − zdržení, zdržení na úseku = jízda úsekem − volná jízda, čekání
+  před Lažany = průjezd − jízda úsekem), období kolony (zdržení ≥ 2 min, i pro Londin 2022),
+  mapa párových rozdílů ukazatel × 10 min (v % ranního vrcholu základu, divergentní modrá ↔
+  červená, neprůkazné bledě) a svahový graf párových běhů. Vše se počítá z dat, která
+  experiment už má (`summary`, `paired`, `runs`, `profiles`, `reference`).
+* **Zobrazení grafů**: jedna lišta nad hlavními čísly platí pro celou stránku: scénáře
+  (Semafor S0 | Podchod S9 | Oba | Rozdíl podchod − semafor) a časové grafy (výřez času,
+  pásmo IS, jednotlivé běhy). Režim „Rozdíl“ počítá párový rozdíl po seedech
+  (`profiles.<scénář>.<sloupec>.seeds`) s 95% IS z t-rozdělení. Každý graf má i tabulku
+  a export CSV / PNG / SVG.
+* **Uložené konfigurace** (presety): JSON `{format: "i43-preset", version: 1, name,
+  target: "run" | "experiment", run | experiment}`. Panel Simulace a formulář Nový
+  experiment je ukládají přes `GET/POST/DELETE /api/presets` do `config/presets/<id>.json`
+  (dev server je předtím ověří proti katalogu jako spuštění; id je slug `[a-z0-9-]`).
+  Bez dev serveru zůstávají v prohlížeči. Seznamy nabízejí 3 naposled uložené. Export/import je stejný soubor. Z příkazové řádky
+  `uv run i43 preset list | show | run <id nebo soubor>` (`i43sim.presets` převede preset
+  na argumenty `export`, `compare`, `validate-delay` nebo `sensitivity`).
+
+### Srovnání průběhu rána s měřením Londin 2022 (úkol 1: `uv run i43 validate-delay -s S0 -n 10`)
+
+> **Jen srovnání, ne ověření.** Data DP Londin 2022 jsou měření z doby covidu: časy zdržení byly tehdy kvůli covidu menší než dnes a v současnosti je nelze ověřit. Bereme je striktně jen jako srovnání s daty z reálného měření, ne jako ověření ani kalibraci modelu. Rozdíl model × měření proto nelze
+> číst jako chybu modelu.
 
 Model: zdržení vozidel podle času příjezdu k Lažanům (doba průjezdu včetně čekání před
-modelem minus volná jízda 166 s), průměr 10 seedů. Pozorování: Londin 2022, tab. 3, tj.
-pondělí ráno podle Google Maps. Jeho úsek je delší (4,5–5,9 km) a „zdržení“ je doba jízdy
+modelem minus volná jízda 166 s), průměr 10 seedů. Měření: Londin 2022, tab. 3, tj.
+pondělí ráno podle Google Maps (doba covidu). Jeho úsek je delší (4,5–5,9 km) a „zdržení“ je doba jízdy
 omezeným úsekem při 60 / 45 / 15 km/h. Porovnává se proto hlavně **načasování**.
 
 | | model S0 (výchozí, špička ×1,95) | Londin 2022 |
@@ -802,12 +870,12 @@ omezeným úsekem při 60 / 45 / 15 km/h. Porovnává se proto hlavně **načaso
 | vrchol | **8:10, 19,3 min** | **7:40, 6,8 min** |
 | průměrná odchylka / RMSE / korelace průběhu | +5,1 min / 7,4 min / 0,65 | |
 
-**Závěr:** začátek kolony model trefuje (6:50 × 7:00). Kolona ale v modelu narůstá déle
-a víc, vrchol přichází o 30 min později a je asi trojnásobný. Výchozí poptávka ve špičce
-(×1,95 ≈ 1 200 voz/h po celých 90 min) je proti pondělnímu pozorování **příliš vysoká nebo
-příliš dlouhá**. Pro kalibraci (krok 7) to znamená zkrátit nebo snížit špičku. Citlivost
-ukazuje, že při ×1,6 kolona skoro zmizí. Správná hodnota leží mezi tím a vlastní počet aut
-po 5 min ji určí.
+**Srovnání:** začátek kolony je podobný (model 6:50, měření 7:00). V modelu kolona narůstá
+déle a víc, vrchol přichází o 30 min později a je asi trojnásobný. Protože měření pochází
+z doby covidu s menším provozem a dnes ho nelze ověřit, **z tohoto rozdílu se nevyvozuje,
+že je poptávka v modelu příliš vysoká**, a podle Londina se model nekalibruje. Poptávku
+ve špičce (×1,95) určí až vlastní aktuální sčítání aut (po 5 min); citlivost ukazuje, že při
+×1,6 kolona skoro zmizí.
 
 ### Citlivost závěru „podchod × semafor“ (úkol 2: `uv run i43 sensitivity -n 5`)
 

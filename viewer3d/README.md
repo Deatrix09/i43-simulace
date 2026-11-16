@@ -92,18 +92,84 @@ uv run i43 scenarios                                         # scénáře, varia
 uv run i43 export -s S0 --seed 7 --set signal.red_duration_s=25 --set demand.scale=1.5
 ```
 
-## Stránka Porovnání (`compare.html`)
+## Uložené konfigurace (presety)
 
-Grafy experimentů z `public/experiments/` (vytváří `uv run i43 compare`, `validate-delay`,
-`sensitivity`, případně `uv run i43 report build`). Otevře se v `npm run dev` na
-http://localhost:5173/compare.html nebo tlačítkem „📊 Porovnání scénářů“ v panelu přehrávače.
+Nastavení, které upravuješ, jde uložit pod názvem a později znovu vyvolat. Funguje v panelu
+**Simulace → Uložené konfigurace** (scénář, varianta, seed a změněné parametry) i ve
+formuláři **Nový experiment** na stránce Porovnání (druh, scénáře, počet běhů a změny
+parametrů pro všechny scénáře).
 
-- hlavní čísla: S0 × S9 s 95% intervalem spolehlivosti rozdílu,
-- průběh rána: zdržení podle času příjezdu s pásmy nejistoty a pozorováním (Londin 2022);
-  klik do grafu otevře daný čas ve 3D,
-- ověření po 10 minutách, délka kolony v čase, citlivost (tornádo), rozptyl běhů, tabulka,
-- „Nový experiment“ (jen `npm run dev`): porovnání, ověření nebo citlivost spustí dev server
-  na pozadí a výsledek se sám načte.
+| akce             | co dělá                                                                                                                                                                      |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| uložit           | v `npm run dev` zapíše `config/presets/<id>.json` (id = název bez diakritiky); bez dev serveru jen do prohlížeče                                                             |
+| načíst           | seznam nabízí **3 naposled uložené**; vybraná se nastaví do panelu / formuláře, pak stačí ▶ Spustit. Starší soubory zůstávají v `config/presets/` (`uv run i43 preset list`) |
+| exportovat JSON  | stáhne soubor `i43-<id>.json` (např. pro kolegu nebo do gitu)                                                                                                                |
+| importovat JSON  | načte exportovaný soubor (i víc najednou), uloží ho a nastaví                                                                                                                |
+| smazat           | smaže vybranou konfiguraci                                                                                                                                                   |
+| kopírovat příkaz | zkopíruje odpovídající `uv run i43 …`                                                                                                                                        |
+
+Konfiguraci hotového experimentu ukazuje stránka Porovnání nad hlavními čísly
+(„Upravit a spustit znovu“, „Uložit konfiguraci“, „Export JSON“). Z příkazové řádky:
+
+```powershell
+uv run i43 preset list                         # uložené konfigurace
+uv run i43 preset show cervena-20-s            # obsah a odpovídající příkaz
+uv run i43 preset run cervena-20-s             # spustí ji (běh → export, experiment → compare …)
+uv run i43 preset run C:\cesta\i43-x.json      # nebo exportovaný soubor
+uv run i43 preset run cervena-20-s --dry-run   # jen vypíše příkaz
+```
+
+Formát (`src/presets.ts`, `src/i43sim/presets.py`): `format: "i43-preset"`, `version: 1`,
+`name`, `target: "run" | "experiment"` a buď `run: {scenario, variant, seed, set}`, nebo
+`experiment: {kind, scenarios, runs, set}`. `set` obsahuje jen změněné parametry
+(`klíč: hodnota`, stejné klíče jako `--set`). Dev server konfiguraci před uložením
+zkontroluje proti katalogu stejně jako spuštění, takže uložit jde jen to, co jde i spustit.
+
+## Stránka Porovnání (`compare.html`) – notebook
+
+Každý experiment z `public/experiments/` (vytváří `uv run i43 compare`, `validate-delay`,
+`sensitivity`, `sweep`, případně `uv run i43 report build`) je jeden **notebook**: textové
+buňky (co a proč), buňka s příkazem, který výsledek spočítal (`In [n]`, jeho textový výstup
+`Out[n]`), a buňky s grafy (sbalený vstup s popisem, pod ním graf). Otevře se v
+`npm run dev` na http://localhost:5173/compare.html nebo tlačítkem „📊 Porovnání scénářů“.
+
+Buňka s příkazem má tlačítka ▶ spustit znovu (jen `npm run dev`, průběh se ukazuje
+v buňce a hotový notebook se sám načte), ✎ upravit ve formuláři, ⧉ kopírovat příkaz,
+💾 uložit konfiguraci a ⤓ exportovat ji jako JSON.
+
+Notebook porovnání (např. semafor S0 × podchod S9):
+
+1. **Úvod a závěr**: scénáře, počet párových běhů, závěr vygenerovaný z párových rozdílů;
+   `In [1]` je příkaz experimentu, výstup je tabulka hlavních ukazatelů jako v CLI.
+2. **Efekt na všechny ukazatele** (forest plot): změna v % základu s 95% IS.
+3. **Spolehlivost cesty**: průměr, medián (P50), P85 a P95 doby průjezdu s 95% IS a P95 po
+   10 minutách během rána (kolik musí řidič počítat, když má smůlu).
+4. **Kde se ztrácí čas a kdy je kolona**: rozklad doby průjezdu a období se zdržením ≥ 2 min.
+5. **Průběh rána**: zdržení, mapa párových rozdílů ukazatel × čas, délka kolony.
+6. **Autobusy po spojích**: každý spoj (plánovaný čas vjezdu, linka) – stání mimo
+   zastávky (v koloně, na semaforu) nebo doba průjezdu; v režimu Rozdíl párový rozdíl
+   po spojích s 95% IS.
+7. **Bod zlomu podle intenzity**: odkaz na experiment `i43 sweep` se stejnými scénáři
+   (zdržení × intenzita, bod zlomu, rozdíl po intenzitách, další ukazatele). Když ještě
+   není spočten, buňka s příkazem ho spustí (▶, asi 2 min).
+8. **Srovnání s měřením** Londin 2022 (jen srovnání: měření z doby covidu, časy byly menší
+   než dnes a dnes nejsou ověřitelné), **citlivost** (tornádo), **párové běhy**
+   (svahový graf + rozložení) a **tabulka všech ukazatelů**.
+
+**Zip** (oddíl, když experiment má data pořadí): kolik aut na konci spojení přijelo
+zleva, jak často se pruhy střídají, kolik aut zleva jede za sebou a kolik zprava mezi nimi
+(zip 1:1 = 1 a 1), a vedle toho dopad na kolony.
+
+Seznam experimentů a formulář Nový experiment jsou v postranním panelu, který je po
+načtení sbalený; otevře ho tlačítko **☰ Experimenty** v hlavičce (a ✎ v buňce s příkazem).
+
+Lišta nahoře platí pro celý notebook: **Scénáře** (Semafor (S0) | Podchod (S9) | Oba |
+Rozdíl podchod − semafor; rozdíl je párový po seedech), **Časové grafy** (výřez času,
+pásmo 95% IS, jednotlivé běhy) a obsah s odkazy na oddíly. U každého grafu jsou CSV
+(pro Excel: `;` a desetinná čárka), PNG a SVG, u časových grafů i Tabulka.
+
+Experimenty spočtené před přidáním percentilů a dat po spojích tyto oddíly nemají;
+notebook to napíše a nabídne je přepočítat (▶ v `In [1]`).
 
 Snímky všech experimentů: `node scripts/compare-shots.mjs` (do `captures/`).
 
@@ -150,6 +216,10 @@ src/
 ├── playback/events.ts    časová osa semaforu a zálivů
 ├── camera/controls.ts    orbit, shora, sledování, pevné pohledy
 ├── ui/panel.ts, ui/hud.ts
+├── ui/simPanel.ts        panel Simulace (+ uložené konfigurace běhu)
+├── presets.ts            formát, kontrola, úložiště, export/import konfigurací
+├── compare/              stránka Porovnání: main.ts, charts.ts (Observable Plot),
+│                         exporting.ts (CSV, PNG, SVG), config.ts
 └── capture/record.ts     PNG, WebM
 ```
 

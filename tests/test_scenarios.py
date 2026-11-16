@@ -1,4 +1,4 @@
-"""config/default.yaml and all scenarios S0–S9 load and validate."""
+"""config/default.yaml and all scenarios S0–S10 load and validate."""
 
 import pytest
 
@@ -13,7 +13,7 @@ from i43sim.config import (
     set_dotted,
 )
 
-ALL = [f"S{i}" for i in range(10)]
+ALL = [f"S{i}" for i in range(11)]
 
 
 def test_default_config() -> None:
@@ -63,7 +63,16 @@ def test_expected_variant_counts() -> None:
         "S7": 13,
         "S8": 4,
         "S9": 1,
+        "S10": 1,
     }
+
+
+def test_s10_strict_zip() -> None:
+    (s10,) = scenario_variants(load_scenario("S10"))
+    assert s10.config.merge.strategy == "zip"
+    assert s10.config.merge.zip_compliance == 1.0
+    (s0,) = scenario_variants(load_scenario("S0"))
+    assert s0.config.merge.zip_compliance == 0.0
 
 
 def test_s9_underpass_instead_of_signal() -> None:

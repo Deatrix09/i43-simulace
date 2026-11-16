@@ -3,6 +3,9 @@
 # zpracování dat Google Maps "obvyklý provoz" za několik měsíců; rychlosti předpokládané autorem:
 # mírný provoz 60 km/h, hustý 45 km/h, zácpa 15 km/h. Stav: změřeno (Google Maps) + odhad, neověřeno.
 # Pondělí je podle autora nejhorší den; model počítá průměrný pracovní den Po-Čt (vstupy.json).
+# POZOR (zadavatel 11/2026): měření z doby covidu - časy zdržení byly tehdy kvůli covidu menší
+# než dnes a v současnosti je nelze ověřit. Používat STRIKTNĚ jen jako srovnání s daty
+# z reálného měření, ne jako ověření ani kalibraci modelu.
 cas,mirny_km,husty_km,zacpa_km,delka_omezene_dopravy_km,zdrzeni_min
 6:00,0.74,0,0,0.74,0.74
 6:10,1.195,0,0,1.195,1.20

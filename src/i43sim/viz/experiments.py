@@ -193,7 +193,7 @@ def plot_profile(
     if reference and column == "delay_s" and ref is not None and not ref.empty:
         t = ref["clock"].map(_minutes)
         ax.plot(t, ref["delay_min"], "--o", color=INK_PRIMARY, linewidth=1.3, markersize=4,
-                label="Londin 2022 (pozorování)")  # fmt: skip
+                label="Londin 2022 (měření z doby covidu, jen srovnání)")  # fmt: skip
     ax.set_xlim(a, b + 8)
     ax.xaxis.set_major_formatter(_clock)
     ax.set_xticks(range(a, b + 1, 30))
@@ -216,11 +216,11 @@ def plot_validation(exp: dict[str, Any]) -> Figure:
     ax.axhline(0, color=INK_SECONDARY, linewidth=1)
     ax.xaxis.set_major_formatter(_clock)
     ax.set_xticks(range(int(t.min()), int(t.max()) + 1, 30))
-    ax.set_ylabel("model − pozorování [min]")
+    ax.set_ylabel("model − měření Londin [min]")
     style_axes(ax, "y")
     _title(
         ax,
-        "Ověření: o kolik model zdržení přeceňuje (+) nebo podceňuje (−)",
+        "Srovnání s měřením Londin 2022 (doba covidu, jen srovnání): model − měření",
         f"vrchol model {stats['peak_model']} ({cz(float(stats['peak_model_min']), 1)} min) × "
         f"Londin {stats['peak_ref']} ({cz(float(stats['peak_ref_min']), 1)} min); "
         f"odchylka {cz(float(stats['bias_min']), 1)} min, RMSE {cz(float(stats['rmse_min']), 1)} "

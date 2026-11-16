@@ -8,14 +8,23 @@
   </head>
   <body>
     <header class="top">
+      <button
+        type="button"
+        class="side-toggle"
+        aria-controls="side"
+        aria-expanded="false"
+        title="Seznam experimentů a nový experiment"
+      >
+        <span aria-hidden="true">☰</span> Experimenty
+      </button>
       <div class="brand">
         <strong>I/43 Lažany → Lipůvka</strong>
         <span>porovnání scénářů</span>
       </div>
       <nav><a href="./index.html">3D přehrávač</a></nav>
     </header>
-    <div class="layout">
-      <aside class="side">
+    <div class="layout side-collapsed">
+      <aside class="side" id="side">
         <h3>Experimenty</h3>
         <div class="exp-list"></div>
         <div id="runner" class="runner"></div>

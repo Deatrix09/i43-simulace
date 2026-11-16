@@ -8,7 +8,7 @@ Layout (one directory per experiment)::
         profiles.parquet   one row per scenario × seed × 10-min bin (``time_profile``)
         summary.parquet    scenario × metric: mean and Student-t CI
         paired.parquet     metric × other scenario: paired difference to the baseline (+ CI)
-        <extra>.parquet    kind-specific tables (reference, validation, sensitivity)
+        <extra>.parquet    kind-specific tables (reference, validation, sensitivity, sweep)
 
 ``i43 report build`` turns these directories into the JSON read by the comparison page of
 the viewer (``viewer3d/compare.html``).
@@ -100,12 +100,14 @@ def save_experiment(
     (directory / "experiment.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    runs_frame(results).to_parquet(directory / "runs.parquet", index=False)
+    # a sweep keeps its results only in its own table (results = [])
+    if results:
+        runs_frame(results).to_parquet(directory / "runs.parquet", index=False)
+        summarize(results, level).to_parquet(directory / "summary.parquet", index=False)
     profiles = profiles_frame(results)
     if not profiles.empty:
         profiles.to_parquet(directory / "profiles.parquet", index=False)
-    summarize(results, level).to_parquet(directory / "summary.parquet", index=False)
-    if baseline is not None:
+    if baseline is not None and results:
         base = next(r for r in results if r.label == baseline)
         paired = [
             compare_paired(base, r, level)

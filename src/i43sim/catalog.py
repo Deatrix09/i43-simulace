@@ -45,6 +45,8 @@ EDITABLE_PARAMS: Final[list[dict[str, Any]]] = [
      "options": ["zip", "early"]},
     {"key": "merge.cut_in_share", "label": "podíl „vřezávačů“ před zipem", "kind": "number",
      "min": 0, "max": 1, "step": 0.05},
+    {"key": "merge.zip_compliance", "label": "zip 1:1 – podíl řidičů, kteří pustí",
+     "kind": "number", "min": 0, "max": 1, "step": 0.05},
     {"key": "lanes.heavy_left_share", "label": "podíl kamionů a busů v levém pruhu",
      "kind": "number", "min": 0, "max": 1, "step": 0.05},
     {"key": "lanes.second_lane_end_point", "label": "konec stoupacího pruhu", "kind": "select",

@@ -69,6 +69,10 @@ merge:
                                   # „vřízne“ zprava už před zónou zipu do mezery, kde musí
                                   # vozidlo za nimi brzdit; podíl neměřen, doměřit
   cut_in_distance_m: 150          # PŘEDPOKLAD: odkud před začátkem zóny zipu (P3) to zkoušejí
+  zip_compliance: 0.0             # zip 1:1: pravděpodobnost, že řidič v pravém pruhu pustí
+                                  # jedno auto zleva (když auto před ním samo nepřijelo zleva).
+                                  # 0 = jen zařazování do mezer (dosavadní model); S10 = 1,0.
+                                  # Skutečnou hodnotu v Lipůvce ověřit pozorováním.
 
 signal:
   enabled: true

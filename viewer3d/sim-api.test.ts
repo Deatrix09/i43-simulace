@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildExperiment, buildRun, checkValue } from './sim-api';
+import { buildExperiment, buildRun, buildSets, checkPreset, checkValue } from './sim-api';
+import { makePreset } from './src/presets';
 
 const catalog = {
   params: [
@@ -120,5 +121,66 @@ describe('experiment jobs', () => {
     expect(buildExperiment(cat2, { kind: 'rm -rf', scenarios: ['S0'], runs: 5 })).toHaveProperty(
       'error',
     );
+  });
+});
+
+describe('experiment parameters and presets', () => {
+  const cat2 = {
+    ...catalog,
+    scenarios: [...catalog.scenarios, { id: 'S9', variants: [{ label: 'S9', params: {} }] }],
+  };
+
+  it('forwards validated parameter changes of an experiment as --set', () => {
+    const ok = buildExperiment(cat2, {
+      kind: 'compare',
+      scenarios: ['S0', 'S9'],
+      runs: 5,
+      set: { 'signal.red_duration_s': 25, 'demand.heavy_share': null, 'signal.enabled': false },
+    });
+    expect('args' in ok && ok.args).toEqual([
+      'compare', '-s', 'S0', '-s', 'S9', '-n', '5',
+      '--set', 'signal.red_duration_s=25',
+      '--set', 'demand.heavy_share=null',
+      '--set', 'signal.enabled=false',
+    ]); // prettier-ignore
+    const base = { kind: 'compare', scenarios: ['S0', 'S9'], runs: 5 };
+    expect(buildExperiment(cat2, { ...base, set: { 'output.dir': 'x' } })).toHaveProperty('error');
+    expect(
+      buildExperiment(cat2, { ...base, set: { 'signal.red_duration_s': 999 } }),
+    ).toHaveProperty('error');
+    expect(buildExperiment(cat2, { ...base, set: ['a=1'] })).toHaveProperty('error');
+    expect(buildSets(cat2, undefined)).toEqual([]);
+    const sw = buildExperiment(cat2, { kind: 'sweep', scenarios: ['S0', 'S9'], runs: 5 });
+    expect('args' in sw && sw.args).toEqual(['sweep', '-s', 'S0', '-s', 'S9', '-n', '5']);
+    expect(buildExperiment(cat2, { kind: 'sweep', scenarios: [], runs: 5 })).toHaveProperty(
+      'error',
+    );
+  });
+
+  it('checks presets against the catalogue before saving', () => {
+    const run = makePreset('Červená 25', {
+      run: {
+        scenario: 'S0',
+        variant: 'S0',
+        seed: 3,
+        set: { 'signal.red_duration_s': 25, 'merge.strategy': 'zip' },
+      },
+    });
+    const ok = checkPreset(cat2, run);
+    if ('error' in ok) throw new Error(ok.error);
+    // unchanged values (zip is the variant's own) are dropped
+    expect(ok.target === 'run' && ok.run.set).toEqual({ 'signal.red_duration_s': 25 });
+    expect(ok.id).toBe('cervena-25');
+    expect(checkPreset(cat2, { ...run, run: { ...run.run, scenario: 'S7' } })).toHaveProperty(
+      'error',
+    );
+    expect(
+      checkPreset(cat2, { ...run, run: { ...run.run, set: { 'signal.red_duration_s': 1 } } }),
+    ).toHaveProperty('error');
+    const exp = makePreset('x', {
+      experiment: { kind: 'compare', scenarios: ['S0', 'S3'], runs: 5, set: {} },
+    });
+    expect(checkPreset(cat2, exp)).toHaveProperty('error'); // S3 has several variants
+    expect(checkPreset(cat2, { format: 'nope' })).toHaveProperty('error');
   });
 });

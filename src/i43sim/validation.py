@@ -1,4 +1,8 @@
-"""Validation of the course of the morning against observations (DP Londin 2022).
+"""Comparison of the course of the morning with measured data (DP Londin 2022).
+
+Only a comparison, not a validation or calibration: the measurement (Google Maps, tab. 3)
+comes from the covid period, delays were smaller than today then and cannot be verified
+now (zadavatel 11/2026).
 
 Reference: ``data/validation/londin2022_zdrzeni_pondeli_rano.csv`` – Monday morning
 6:00–9:00 in 10-min steps, direction Svitavy → Brno (= modelled direction), Google Maps

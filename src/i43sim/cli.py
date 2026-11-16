@@ -16,7 +16,7 @@ from __future__ import annotations
 import io
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import pandas as pd
 import typer
@@ -34,6 +34,10 @@ from i43sim.config import (
     scenario_variants,
 )
 from i43sim.schemas import InputsData, RoadData
+
+if TYPE_CHECKING:
+    from i43sim.experiments import VariantResult
+    from i43sim.presets import Preset
 
 
 def _robust_stdio() -> None:
@@ -267,13 +271,20 @@ def _default_jobs() -> int:
 
 
 def _scenario_variant(sid: str, sets: list[str]) -> Variant:
-    """The single variant of a scenario with ``--set`` changes; label = scenario id."""
+    """One variant of a scenario with ``--set`` changes; label = ``sid``.
+
+    ``S3:early`` picks the variant of a multi-variant scenario whose label contains
+    ``early`` (exactly one must match).
+    """
     from i43sim.catalog import apply_sets
 
-    _, _, variants = _prepare(sid)
+    scenario, _, pick = sid.partition(":")
+    _, _, variants = _prepare(scenario)
+    if pick:
+        variants = [v for v in variants if pick in v.label]
     if len(variants) != 1:
-        typer.secho(f"{sid} má {len(variants)} variant – porovnej scénáře s jednou.",
-                    fg=typer.colors.RED, err=True)  # fmt: skip
+        hint = "vyber variantu, např. S3:early" if not pick else f"„{pick}“ nesedí na jednu"
+        typer.secho(f"{sid}: {len(variants)} variant – {hint}.", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
     changed = apply_sets(variants, sets)[0]
     return Variant(scenario_id=changed.scenario_id, label=sid, config=changed.config)
@@ -283,7 +294,9 @@ def _scenario_meta(v: Variant, sets: list[str]) -> dict[str, object]:
     from i43sim.config import load_scenario
 
     sc = load_scenario(v.scenario_id)
-    return {"id": v.label, "name": sc.name, "description": sc.description, "sets": sets}
+    variant = v.label.partition(":")[2]
+    name = f"{sc.name} – {variant}" if variant else sc.name
+    return {"id": v.label, "name": name, "description": sc.description, "sets": sets}
 
 
 def _rebuild_report() -> None:
@@ -331,7 +344,7 @@ def compare(
     base = results[0]
     for other in results[1:]:
         table = compare_paired(base, other, level)
-        path = out / f"{base.label}_{other.label}.csv"
+        path = out / f"{_file_safe(base.label)}_{_file_safe(other.label)}.csv"
         table.to_csv(path, index=False)
         typer.echo(f"\n{other.label} proti {base.label}  ({runs} párových běhů, 95% IS rozdílu)")
         typer.echo(f"  {'':42s} {base.label:>10s} {other.label:>10s}   rozdíl [95% IS]")
@@ -348,7 +361,9 @@ def compare(
     # the reference curve goes with every experiment so the page can overlay it
     ref = load_reference()
     joined, stats = compare_to_reference(profile_ci(base, "delay_s", level, 1 / 60), ref)
-    exp_name = name or "compare_" + "_".join(ids) + ("_" + _sets_tag(sets) if sets else "")
+    exp_name = name or "compare_" + "_".join(map(_file_safe, ids)) + (
+        "_" + _sets_tag(sets) if sets else ""
+    )
     path = save_experiment(
         exp_name, "compare", f"Porovnání {' × '.join(ids)}",
         [_scenario_meta(v, sets or []) for v in variants], results, baseline=ids[0],
@@ -359,6 +374,13 @@ def compare(
     )  # fmt: skip
     typer.echo(f"Experiment: {path}")
     _rebuild_report()
+
+
+def _file_safe(label: str) -> str:
+    """Label usable in a file name on every OS (``S3:early`` → ``S3-early``)."""
+    import re
+
+    return re.sub(r"[^A-Za-z0-9_.=-]+", "-", label)
 
 
 def _sets_tag(sets: list[str] | None) -> str:
@@ -377,7 +399,11 @@ def validate_delay(
     jobs: JobsOpt = 0,
     name: NameOpt = None,
 ) -> None:
-    """Ověření průběhu rána: zdržení modelu po 10 min × DP Londin 2022 (pondělí, 6–9 h)."""
+    """Srovnání průběhu rána s měřením DP Londin 2022 (pondělí, 6–9 h) – jen srovnání.
+
+    Měření je z doby covidu (časy menší než dnes, dnes neověřitelné), proto to není ověření
+    ani kalibrace modelu.
+    """
     from i43sim.experiments import run_variant
     from i43sim.store import save_experiment
     from i43sim.validation import compare_to_reference, load_reference, profile_ci
@@ -388,6 +414,11 @@ def validate_delay(
                       workers=jobs or _default_jobs())  # fmt: skip
     ref = load_reference()
     joined, stats = compare_to_reference(profile_ci(res, "delay_s", 0.95, 1 / 60), ref)
+    typer.secho(
+        "\n  Jen srovnání: měření Londin 2022 je z doby covidu (menší časy než dnes,\n"
+        "  dnes neověřitelné) – není to ověření ani kalibrace modelu.",
+        fg=typer.colors.YELLOW,
+    )
     typer.echo("\n  čas    model [min] (95% IS)      Londin [min]   rozdíl")
     for r in joined.itertuples(index=False):
         typer.echo(
@@ -402,9 +433,11 @@ def validate_delay(
         f"  zdržení ≥ {stats['threshold_min']:g} min: model {stats['onset_model']}–"
         f"{stats['end_model']}, Londin {stats['onset_ref']}–{stats['end_ref']}"
     )
-    exp_name = name or f"validation_{scenario}" + ("_" + _sets_tag(sets) if sets else "")
+    exp_name = name or f"validation_{_file_safe(scenario)}" + (
+        "_" + _sets_tag(sets) if sets else ""
+    )
     path = save_experiment(
-        exp_name, "validation", f"Ověření průběhu rána: {scenario} × Londin 2022",
+        exp_name, "validation", f"Srovnání průběhu rána s měřením: {scenario} × Londin 2022",
         [_scenario_meta(v, sets or [])], [res], baseline=None,
         extra={"reference": ref, "validation": joined,
                "validation_stats": pd.DataFrame([stats])},
@@ -445,7 +478,7 @@ def sensitivity(
     ref = load_reference()
     joined, stats = compare_to_reference(profile_ci(results[0], "delay_s", 0.95, 1 / 60), ref)
     labels = {a.key: a for a in assumptions}
-    exp_name = name or f"sensitivity_{base}_{alt}"
+    exp_name = name or f"sensitivity_{_file_safe(base)}_{_file_safe(alt)}"
     path = save_experiment(
         exp_name, "sensitivity", f"Citlivost rozdílu {alt} − {base} na předpoklady",
         [{"id": base, "name": "základ", "description": "", "sets": sets or []},
@@ -455,6 +488,142 @@ def sensitivity(
                "validation_stats": pd.DataFrame([stats])},
         params={"runs": runs, "assumptions": {k: {"low": a.low, "high": a.high, "note": a.note}
                                               for k, a in labels.items()}},
+    )  # fmt: skip
+    typer.echo(f"Experiment: {path}")
+    _rebuild_report()
+
+
+def sweep_table(
+    by_level: dict[tuple[str, int], VariantResult], baseline: str, level: float = 0.95
+) -> pd.DataFrame:
+    """Scenario × intensity × metric: mean with CI and the paired difference to ``baseline``.
+
+    Only the metrics of the comparison page (``report.METRICS``) are kept.
+    """
+    from i43sim.experiments import compare_paired, summarize
+    from i43sim.report import METRICS
+
+    rows = []
+    for (sid, vph), res in by_level.items():
+        summary = summarize([res], level)
+        summary = summary[summary["metric"].isin(METRICS)]
+        base = by_level.get((baseline, vph))
+        diff = (
+            compare_paired(base, res, level)[["metric", "diff", "diff_low", "diff_high"]].set_index(
+                "metric"
+            )
+            if base is not None and sid != baseline
+            else None
+        )
+        diffs: dict[str, dict[str, float]] = (
+            {str(k): {str(c): float(v) for c, v in row.items()} for k, row in diff.iterrows()}
+            if diff is not None
+            else {}
+        )
+        for r in summary.itertuples(index=False):
+            metric = str(r.metric)
+            d: dict[str, float] | None = diffs.get(metric)
+            nan = float("nan")
+            rows.append({
+                "scenario": sid, "vph": vph, "metric": r.metric, "mean": r.mean,
+                "ci_low": r.ci_low, "ci_high": r.ci_high, "n": r.n,
+                "diff": float(d["diff"]) if d is not None else nan,
+                "diff_low": float(d["diff_low"]) if d is not None else nan,
+                "diff_high": float(d["diff_high"]) if d is not None else nan,
+            })  # fmt: skip
+    return pd.DataFrame(rows)
+
+
+def break_point(rows: pd.DataFrame, threshold_s: float = 120.0) -> float | None:
+    """First intensity with mean delay ≥ ``threshold_s``, linear between the levels.
+
+    ``rows``: one scenario of a sweep table, metric ``mean_delay_s`` (columns vph, mean).
+    The viewer computes the same (``viewer3d/src/compare/sweep.ts`` → ``breakPoints``).
+    """
+    r = rows.sort_values("vph")
+    v, m = r["vph"].to_numpy(float), r["mean"].to_numpy(float)
+    for i in range(len(v)):
+        if m[i] < threshold_s:
+            continue
+        if i == 0:
+            return float(v[0])
+        return float(v[i - 1] + (threshold_s - m[i - 1]) / (m[i] - m[i - 1]) * (v[i] - v[i - 1]))
+    return None
+
+
+@app.command()
+def sweep(
+    scenarios: Annotated[
+        list[str] | None,
+        typer.Option("--scenario", "-s", help="Scénáře, první je základ (S0 S9)."),
+    ] = None,
+    vph_from: Annotated[
+        int, typer.Option("--from", min=100, help="Nejnižší intenzita [voz/h].")
+    ] = 600,
+    vph_to: Annotated[
+        int, typer.Option("--to", min=100, help="Nejvyšší intenzita [voz/h].")
+    ] = 1800,
+    step: Annotated[int, typer.Option("--step", min=25, help="Krok intenzity [voz/h].")] = 100,
+    runs: Annotated[int, typer.Option("--runs", "-n", min=2, help="Seedů na úroveň.")] = 5,
+    sets: Annotated[
+        list[str] | None, typer.Option("--set", help="Změna pro všechny případy (klíč=hodnota).")
+    ] = None,
+    jobs: JobsOpt = 0,
+    name: NameOpt = None,
+) -> None:
+    """Bod zlomu: stálá intenzita od --from do --to voz/h pro každý scénář, stejné seedy.
+
+    Ukáže, od jaké intenzity vzniká kolona se semaforem (S0) a s podchodem (S9).
+    """
+    from i43sim.experiments import VariantResult, run_jobs, run_seeds
+    from i43sim.store import save_experiment
+
+    ids = scenarios or ["S0", "S9"]
+    if vph_to < vph_from:
+        typer.secho("--to musí být ≥ --from.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+    levels = list(range(vph_from, vph_to + 1, step))
+    extra_sets = [*(sets or [])]
+    variants = {
+        (sid, vph): _scenario_variant(
+            sid, [*extra_sets, "demand.profile=constant", f"demand.constant_vph={vph}"]
+        )
+        for sid in ids
+        for vph in levels
+    }
+    first = next(iter(variants.values()))
+    seeds = run_seeds(first.config.experiment.base_seed, runs)
+    keys = list(variants)
+    job_list = [(variants[k].config.model_dump(), seed, 600.0) for k in keys for seed in seeds]
+    workers = jobs or _default_jobs()
+    typer.echo(f"{len(ids)} scénáře × {len(levels)} intenzit × {runs} seedů = "
+               f"{len(job_list)} běhů na {workers} procesech …")  # fmt: skip
+    out = run_jobs(job_list, workers, _progress)
+    by_level: dict[tuple[str, int], VariantResult] = {}
+    for i, k in enumerate(keys):
+        chunk = out[i * runs : (i + 1) * runs]
+        by_level[k] = VariantResult(k[0], tuple(seeds), tuple(m for m, _ in chunk))
+    table = sweep_table(by_level, ids[0])
+    delay = table[table["metric"] == "mean_delay_s"]
+    typer.echo("\n  intenzita   " + "".join(f"{sid:>12s}" for sid in ids) + "   zdržení [min]")
+    for vph in levels:
+        cells = []
+        for sid in ids:
+            row = delay[(delay["scenario"] == sid) & (delay["vph"] == vph)]
+            cells.append(f"{row['mean'].iloc[0] / 60:12.1f}" if not row.empty else " " * 12)
+        typer.echo(f"  {vph:6d}/h   " + "".join(cells))
+    for sid in ids:
+        bp = break_point(delay[delay["scenario"] == sid])
+        point = f"při ≈ {round(bp, -1):.0f} voz/h" if bp is not None else "v rozsahu nenastane"
+        typer.echo(f"  {sid}: zdržení ≥ 2 min {point}")
+    exp_name = name or "sweep_" + "_".join(map(_file_safe, ids)) + (
+        "_" + _sets_tag(sets) if sets else ""
+    )
+    path = save_experiment(
+        exp_name, "sweep", f"Bod zlomu podle intenzity: {' × '.join(ids)}",
+        [_scenario_meta(variants[(sid, levels[0])], sets or []) for sid in ids], [],
+        baseline=ids[0], extra={"sweep": table},
+        params={"runs": runs, "levels": levels, "seeds": seeds, "sets": sets or []},
     )  # fmt: skip
     typer.echo(f"Experiment: {path}")
     _rebuild_report()
@@ -714,6 +883,72 @@ def validate() -> None:
             failed = True
     if failed:
         typer.secho("Některé scénáře mají nedoplněné parametry (TODO).", fg=typer.colors.YELLOW)
+
+
+preset_app = typer.Typer(
+    help="Uložené konfigurace z 3D přehrávače / stránky Porovnání (config/presets/*.json)."
+)
+app.add_typer(preset_app, name="preset")
+
+
+@preset_app.command("list")
+def preset_list() -> None:
+    """Vypíše uložené konfigurace (id, název, co spouští)."""
+    from i43sim.presets import PRESET_DIR, list_presets
+
+    presets, errors = list_presets()
+    if not presets:
+        typer.echo(f"Žádné uložené konfigurace v {PRESET_DIR}.")
+    for p in presets:
+        typer.echo(f"{p.id:32s} {p.name}  ({p.summary()})")
+    for e in errors:
+        typer.secho(f"neplatný soubor {e}", fg=typer.colors.YELLOW, err=True)
+
+
+@preset_app.command("show")
+def preset_show(
+    ref: Annotated[str, typer.Argument(help="Id konfigurace nebo cesta k JSON souboru.")],
+) -> None:
+    """Ukáže konfiguraci a příkaz, kterým se spustí."""
+    from i43sim.presets import command_args
+
+    p = _load_preset_or_exit(ref)
+    typer.echo(f"{p.name}  [{p.id}]\n  {p.summary()}")
+    if p.note:
+        typer.echo(f"  poznámka: {p.note}")
+    for s in p.sets:
+        typer.echo(f"  --set {s}")
+    typer.echo("  uv run i43 " + " ".join(command_args(p)))
+
+
+def _load_preset_or_exit(ref: str) -> Preset:
+    from i43sim.presets import load_preset
+
+    try:
+        return load_preset(ref)
+    except (OSError, ValueError) as exc:
+        typer.secho(f"Konfiguraci nejde načíst: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+
+
+@preset_app.command("run")
+def preset_run(
+    ref: Annotated[str, typer.Argument(help="Id konfigurace nebo cesta k JSON souboru.")],
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Jen vypsat příkaz, nic nespouštět.")
+    ] = False,
+) -> None:
+    """Spustí uloženou konfiguraci: běh pro 3D přehrávač, nebo experiment pro Porovnání."""
+    from i43sim.presets import command_args
+
+    p = _load_preset_or_exit(ref)
+    args = command_args(p)
+    typer.echo(f"{p.name}: uv run i43 {' '.join(args)}")
+    if dry_run:
+        return
+    code = app(args, standalone_mode=False)
+    if isinstance(code, int) and code != 0:
+        raise typer.Exit(code=code)
 
 
 if __name__ == "__main__":  # pragma: no cover

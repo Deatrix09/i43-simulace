@@ -159,6 +159,14 @@ class MergeConfig(_Cfg):
         ge=0,
         description="how far before the start of the mandatory merge zone they start [m]",
     )
+    zip_compliance: float = Field(
+        default=0.0,
+        ge=0,
+        le=1,
+        description="strict zip 1:1: probability that a right-lane driver in the zip zone "
+        "lets the first waiting left-lane vehicle in (when the vehicle ahead of him did not "
+        "itself come from the left); 0 = merging into gaps only [-]",
+    )
 
 
 class SignalConfig(_Cfg):
@@ -525,8 +533,9 @@ def load_scenario(scenario: str) -> ScenarioConfig:
 
 
 def list_scenarios() -> list[str]:
-    """Ids of all scenarios in ``config/scenarios`` (sorted)."""
-    return sorted(p.stem for p in SCENARIO_DIR.glob("S*.yaml"))
+    """Ids of all scenarios in ``config/scenarios``, in numeric order (S0 … S9, S10)."""
+    ids = [p.stem for p in SCENARIO_DIR.glob("S*.yaml")]
+    return sorted(ids, key=lambda s: (int(s[1:]) if s[1:].isdigit() else 10**6, s))
 
 
 def scenario_variants(

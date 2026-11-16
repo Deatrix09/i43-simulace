@@ -25,8 +25,9 @@ are at most ``max_gap_cells`` (:class:`QueueDefinition`, set in ``config/default
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Any, Final
 
 import numpy as np
 from numpy.typing import NDArray
@@ -78,6 +79,22 @@ class RunMetrics:
         ped_groups: Pedestrian groups that crossed, per crossing (point code) [-].
         ped_people: People that crossed, per crossing [-].
         ped_wait_mean_s: Mean wait of a group before stepping on the road, per crossing [s].
+        travel_time_p50_s: Median travel time incl. entry waiting [s].
+        travel_time_p85_s: 85th percentile of the travel time (reliability) [s].
+        travel_time_p95_s: 95th percentile of the travel time (slowest 5 % of trips) [s].
+        bus_trip_travel_s: Travel time entry → exit of each bus trip, key ``"HH:MM line"``
+            (scheduled entry clock and line) [s].
+        bus_trip_lost_s: Time each bus trip stood still outside its stops (lost in queues),
+            same keys [s].
+        zip_merges: Vehicles that came from the climbing lane (merged inside the zip zone)
+            and passed the end of the lane [-].
+        zip_left_share: Their share of all vehicles passing the end of the lane [-].
+        zip_switch_share: In dense flow (headway ≤ ``ZIP_DENSE_HEADWAY_S``), share of
+            consecutive pairs with a left-lane vehicle in which the lane of origin changes
+            (1 = never two left-lane vehicles in a row) [-].
+        zip_left_run_mean: Mean number of left-lane vehicles in a row in dense flow (1 = zip) [-].
+        zip_right_run_mean: Mean number of right-lane vehicles between two left-lane vehicles
+            in dense flow (1 = strict alternation 1:1) [-].
     """
 
     mean_travel_time_s: float
@@ -115,6 +132,16 @@ class RunMetrics:
     ped_groups: dict[str, int] = field(default_factory=dict)
     ped_people: dict[str, int] = field(default_factory=dict)
     ped_wait_mean_s: dict[str, float] = field(default_factory=dict)
+    travel_time_p50_s: float = float("nan")
+    travel_time_p85_s: float = float("nan")
+    travel_time_p95_s: float = float("nan")
+    bus_trip_travel_s: dict[str, float] = field(default_factory=dict)
+    bus_trip_lost_s: dict[str, float] = field(default_factory=dict)
+    zip_merges: int = 0
+    zip_left_share: float = float("nan")
+    zip_switch_share: float = float("nan")
+    zip_left_run_mean: float = float("nan")
+    zip_right_run_mean: float = float("nan")
 
     def to_dict(self) -> dict[str, Any]:
         """Plain dict (for JSON)."""
@@ -185,6 +212,63 @@ def _queue_extent(
     return (front_cell + 1) * cell_m, (front_cell - rear_cell + 1) * cell_m
 
 
+#: consecutive vehicles at the end of the climbing lane closer than this count as dense flow
+ZIP_DENSE_HEADWAY_S: Final = 6.0
+
+
+@dataclass(frozen=True, slots=True)
+class ZipOrder:
+    """Order at the end of the climbing lane (see :class:`RunMetrics`, ``zip_*``)."""
+
+    merges: int
+    left_share: float
+    switch_share: float
+    left_run_mean: float
+    right_run_mean: float
+
+
+def zip_order(passes: list[tuple[float, bool]], dense_s: float = ZIP_DENSE_HEADWAY_S) -> ZipOrder:
+    """Statistics of the merge order from ``(time, came from the left)`` in pass order.
+
+    The sequence is cut into dense segments (headway ≤ ``dense_s``); runs and pairs are
+    counted only inside a segment, right-lane runs only between two left-lane vehicles.
+    """
+    nan = float("nan")
+    n = len(passes)
+    if n == 0:
+        return ZipOrder(0, nan, nan, nan, nan)
+    lefts = sum(1 for _, left in passes if left)
+    segments: list[list[bool]] = [[passes[0][1]]]
+    for (t0, _), (t1, left) in itertools.pairwise(passes):
+        if t1 - t0 <= dense_s:
+            segments[-1].append(left)
+        else:
+            segments.append([left])
+    pairs = switches = 0
+    left_runs: list[int] = []
+    right_runs: list[int] = []
+    for seg in segments:
+        for a, b in itertools.pairwise(seg):
+            if a or b:
+                pairs += 1
+                switches += int(a != b)
+        runs: list[tuple[bool, int]] = []
+        for left in seg:
+            if runs and runs[-1][0] == left:
+                runs[-1] = (left, runs[-1][1] + 1)
+            else:
+                runs.append((left, 1))
+        left_runs += [k for left, k in runs if left]
+        right_runs += [k for i, (left, k) in enumerate(runs) if not left and 0 < i < len(runs) - 1]
+    return ZipOrder(
+        merges=lefts,
+        left_share=lefts / n,
+        switch_share=switches / pairs if pairs else nan,
+        left_run_mean=float(np.mean(left_runs)) if left_runs else nan,
+        right_run_mean=float(np.mean(right_runs)) if right_runs else nan,
+    )
+
+
 class MetricsCollector:
     """Accumulates observations during a run."""
 
@@ -209,6 +293,9 @@ class MetricsCollector:
         self.series_zone_m: dict[str, list[float]] = {z: [] for z in self.queue_zones_m}
         self._bus_travel: list[float] = []
         self._bus_lost: list[float] = []
+        self._bus_trip_travel: dict[str, float] = {}
+        self._merge_passes: list[tuple[float, bool]] = []
+        self._bus_trip_lost: dict[str, float] = {}
         self._signal = (0, 0, 0.0)  # presses, red phases, red seconds (measured period)
         self.warmup_s = warmup_s
         self.queue_definition = queue_definition
@@ -348,12 +435,23 @@ class MetricsCollector:
             return float("nan")
         return units.cells_per_step_to_kmh(total / n, self.cell_length_m, self.time_step_s)
 
-    def on_bus_exit(self, t_s: float, t_enter_s: float, lost_s: float) -> None:
-        """Observe a bus leaving the section (``lost_s`` = standing outside stops)."""
+    def on_bus_exit(self, t_s: float, t_enter_s: float, lost_s: float, trip: str = "") -> None:
+        """Observe a bus leaving the section (``lost_s`` = standing outside stops).
+
+        ``trip`` (``"HH:MM line"``) also records the trip on its own.
+        """
         if t_s < self.warmup_s:
             return
         self._bus_travel.append(t_s - t_enter_s)
         self._bus_lost.append(lost_s)
+        if trip:
+            self._bus_trip_travel[trip] = t_s - t_enter_s
+            self._bus_trip_lost[trip] = lost_s
+
+    def on_merge_pass(self, t_s: float, from_left: bool) -> None:
+        """A vehicle passed the end of the climbing lane (``from_left``: merged in the zone)."""
+        if t_s >= self.warmup_s:
+            self._merge_passes.append((t_s, from_left))
 
     def set_signal(self, presses: int, red_phases: int, red_s: float) -> None:
         """Store signal totals of the measured period."""
@@ -372,6 +470,10 @@ class MetricsCollector:
         """Aggregate into :class:`RunMetrics`."""
         n = len(self._travel)
         nan = float("nan")
+        zo = zip_order(self._merge_passes)
+        p50, p85, p95 = (
+            (float(x) for x in np.percentile(self._travel, [50, 85, 95])) if n else (nan,) * 3
+        )
         return RunMetrics(
             mean_travel_time_s=float(np.mean(self._travel)) if n else nan,
             mean_travel_time_road_s=float(np.mean(self._travel_road)) if n else nan,
@@ -409,6 +511,16 @@ class MetricsCollector:
             ped_groups={k: v[0] for k, v in self._ped.items()},
             ped_people={k: v[1] for k, v in self._ped.items()},
             ped_wait_mean_s={k: v[2] for k, v in self._ped.items()},
+            travel_time_p50_s=p50,
+            travel_time_p85_s=p85,
+            travel_time_p95_s=p95,
+            bus_trip_travel_s=dict(sorted(self._bus_trip_travel.items())),
+            bus_trip_lost_s=dict(sorted(self._bus_trip_lost.items())),
+            zip_merges=zo.merges,
+            zip_left_share=zo.left_share,
+            zip_switch_share=zo.switch_share,
+            zip_left_run_mean=zo.left_run_mean,
+            zip_right_run_mean=zo.right_run_mean,
         )
 
     def timeseries(self) -> dict[str, NDArray[np.float64]]:

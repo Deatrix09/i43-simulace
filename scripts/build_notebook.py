@@ -22,7 +22,7 @@ cells = [
         "Grafy uložených experimentů (`outputs/experiments/`). Notebook nic nepočítá znovu,"
         " jen čte výsledky:\n\n"
         "* **porovnání** semafor (S0) × podchod (S9): `uv run i43 compare -s S0 -s S9 -n 10`\n"
-        "* **ověření** průběhu rána proti pozorování (DP Londin 2022): "
+        "* **srovnání** průběhu rána s měřením (DP Londin 2022, doba covidu – jen srovnání): "
         "`uv run i43 validate-delay -s S0 -n 10`\n"
         "* **citlivost** závěru na předpoklady: `uv run i43 sensitivity -n 5`\n\n"
         "Po novém experimentu stačí notebook spustit znovu (*Run All*). Stejné grafy ukazuje"
@@ -56,9 +56,9 @@ cells = [
     md(
         "### Průběh rána\n\n"
         "Zdržení auta podle toho, kdy přijede k Lažanům (doba průjezdu včetně čekání v koloně"
-        " před nimi, minus jízda po volné silnici). Přerušovaná čára je pozorování (Londin"
-        " 2022, pondělí, Google Maps); jeho úsek je delší a počítá jinak – srovnává se hlavně"
-        " načasování kolony."
+        " před nimi, minus jízda po volné silnici). Přerušovaná čára je měření Londin 2022"
+        " (pondělí, Google Maps, doba covidu – časy byly menší než dnes a dnes nejsou"
+        " ověřitelné, proto jen pro srovnání); jeho úsek je delší a počítá jinak."
     ),
     code("plot_profile(cmp, 'delay_s')"),
     code("plot_profile(cmp, 'congested_m')"),
@@ -68,10 +68,14 @@ cells = [
     md("### Všechny metriky (průměr [95% IS])"),
     code("metrics_table(cmp)"),
     md(
-        "## 2. Ověření průběhu rána proti pozorování\n\n"
-        "Kladný rozdíl = model kolonu přeceňuje. Začátek kolony sedí, vrchol a konec ne –"
-        " výchozí poptávka ve špičce je proti pondělnímu pozorování zřejmě příliš vysoká nebo"
-        " příliš dlouhá (podklad pro kalibraci, krok 7)."
+        "## 2. Srovnání průběhu rána s měřením (Londin 2022)\n\n"
+        "> **Jen srovnání, ne ověření.** Data DP Londin 2022 jsou měření z doby covidu:"
+        " časy zdržení byly tehdy kvůli covidu menší než dnes a v současnosti je nelze"
+        " ověřit. Bereme je striktně jen jako srovnání s daty z reálného měření, ne jako"
+        " ověření ani kalibraci modelu.\n\n"
+        "Kladný rozdíl = model má větší zdržení než měření. Začátek kolony je podobný,"
+        " vrchol a konec ne. Z rozdílu se nevyvozuje chyba modelu a podle těchto dat se model"
+        " nekalibruje – poptávku ve špičce určí až aktuální sčítání aut."
     ),
     code(
         "val = load_experiment(EXPERIMENTS_DIR / 'validation_S0')\n"

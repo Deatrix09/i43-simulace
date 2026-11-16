@@ -28,6 +28,7 @@ TRAIT_CUT_IN = 1  # forces its way right already before the merge zone
 TRAIT_LEFT_HEAVY = 2  # heavy vehicle / bus that uses the left lane until the merge
 TRAIT_SIDE_ROAD = 4  # entered from the side road (not part of the corridor metrics)
 TRAIT_COURTEOUS = 8  # lets one side-road vehicle in
+TRAIT_ZIP_LEFT = 16  # came from the climbing lane: merged right inside the zip zone
 
 
 class VehicleMix:

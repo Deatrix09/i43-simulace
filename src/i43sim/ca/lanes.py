@@ -29,6 +29,10 @@ Driver heterogeneity (own observation on I/43, 11/2026; shares are assumptions):
   the mandatory zone, with the relaxed "mandatory" gaps (the follower brakes),
 * **heavy vehicles using the left lane** (``left_heavy``) ignore ``trucks_keep_right`` and
   do not return right voluntarily – they stay left until the mandatory merge.
+* **strict zip 1:1** (``admits``): a forced merge (mandatory or cut-in) may only squeeze in
+  front of a right-lane follower who admits it. A zip-compliant driver admits one vehicle
+  and then closes up (he does not admit when the vehicle directly ahead of him came from
+  the left); without ``admits`` every follower admits (merging into any gap).
 
 The sub-step runs before the NaSch update, in two sequential passes (left → right incl.
 mandatory merges, then right → left) so opposite moves never conflict. Lateral moves keep
@@ -140,11 +144,13 @@ class OtherLaneGaps:
         ahead: Free cells from the vehicle front to the next rear in the other lane.
         back: Free cells from the vehicle rear back to the next front in the other lane.
         v_back: Speed of that follower (0 if none) [cells/step].
+        back_idx: Index of that follower in the other-lane arrays (−1 if none).
     """
 
     ahead: IntArray
     back: IntArray
     v_back: IntArray
+    back_idx: IntArray
 
 
 def other_lane_gaps(
@@ -166,7 +172,8 @@ def other_lane_gaps(
         if obstacle_cell is not None:
             ahead = np.minimum(ahead, obstacle_cell - x - 1)
         free = np.full(x.size, FREE_GAP, dtype=np.int64)
-        return OtherLaneGaps(ahead.astype(np.int64), free, np.zeros(x.size, dtype=np.int64))
+        none = np.full(x.size, -1, dtype=np.int64)
+        return OtherLaneGaps(ahead.astype(np.int64), free, np.zeros(x.size, dtype=np.int64), none)
     rear_o = x_o - length_o + 1
     lead = np.searchsorted(rear_o, x, side="right")  # first j with rear_j > x
     foll = np.searchsorted(x_o, rear, side="left") - 1  # last j with head_j < rear
@@ -179,7 +186,12 @@ def other_lane_gaps(
     overlap = lead != foll + 1  # some vehicle of the other lane sits beside us
     ahead = np.where(overlap, -1, ahead)
     back = np.where(overlap, -1, back)
-    return OtherLaneGaps(ahead.astype(np.int64), back.astype(np.int64), v_back.astype(np.int64))
+    return OtherLaneGaps(
+        ahead.astype(np.int64),
+        back.astype(np.int64),
+        v_back.astype(np.int64),
+        np.where(foll >= 0, foll, -1).astype(np.int64),
+    )
 
 
 def _own_gaps(x: IntArray, length: IntArray, obstacle_cell: int | None) -> IntArray:
@@ -210,6 +222,7 @@ def lane_change_step(
     rng: np.random.Generator,
     cut_in: BoolArray | None = None,
     left_heavy: BoolArray | None = None,
+    admits: BoolArray | None = None,
 ) -> LaneChangeStats:
     """Apply one lane-change sub-step to ``fleet`` in place.
 
@@ -222,6 +235,8 @@ def lane_change_step(
         rng: Random generator (one uniform per vehicle and pass is always drawn).
         cut_in: Per-vehicle flag of drivers who cut in before the merge zone.
         left_heavy: Per-vehicle flag of heavy vehicles that use the left lane.
+        admits: Per-vehicle flag: as a right-lane follower, lets a forced merge in front of
+            him (strict zip); ``None`` = everybody does.
 
     Returns:
         Changes to the left / right, how many were mandatory and how many were cut-ins.
@@ -259,6 +274,12 @@ def lane_change_step(
         )
         voluntary = incentive & safe & (u_right[left] < params.p_change) & ~stay_left[left]
         squeeze = (g.ahead >= 0) & (g.back >= g.v_back)  # target free, follower can brake
+        if admits is not None:
+            foll = g.back_idx
+            ok = np.ones(left.size, dtype=bool)
+            has = foll >= 0
+            ok[has] = admits[right[foll[has]]]
+            squeeze &= ok
         forced = (must | early_cut) & squeeze
         to_right[left] = voluntary | forced
         mandatory[left] = forced & ~voluntary & must

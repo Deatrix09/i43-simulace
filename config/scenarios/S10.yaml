@@ -1,0 +1,13 @@
+# S10 – zip 1:1 (11/2026): jaký dopad na kolony má důsledné střídání u spojení pruhů.
+# Porovnání: `uv run i43 compare -s S0 -s S10 -s S3:early -n 10` (stejné seedy = párově).
+id: S10
+name: Zip 1:1 (střídání)
+description: >-
+  Všichni řidiči v pravém pruhu dodržují zip: v zóně spojení P3–P4 pustí vždy jedno auto
+  z končícího levého pruhu, pokud auto před nimi samo nepřijelo zleva. S0 se zařazuje jen do
+  mezer, které se zrovna objeví (merge.zip_compliance = 0).
+research_questions: [3]
+overrides:
+  merge:
+    strategy: zip
+    zip_compliance: 1.0

@@ -31,6 +31,23 @@ METRICS: Final[dict[str, dict[str, Any]]] = {
                            "lower_better": True, "note": "příjezd k Lažanům až vyústění II/379"},
     "mean_delay_s": {"label": "Průměrné zdržení", "unit": "min", "scale": 1 / 60,
                      "lower_better": True, "note": "doba průjezdu minus volná jízda"},
+    "travel_time_p50_s": {"label": "Doba průjezdu – medián (P50)", "unit": "min",
+                          "scale": 1 / 60, "lower_better": True,
+                          "note": "polovina cest je kratší"},
+    "travel_time_p85_s": {"label": "Doba průjezdu – P85", "unit": "min", "scale": 1 / 60,
+                          "lower_better": True, "note": "85 % cest je kratších"},
+    "travel_time_p95_s": {"label": "Doba průjezdu – nejpomalejších 5 % (P95)", "unit": "min",
+                          "scale": 1 / 60, "lower_better": True,
+                          "note": "spolehlivost: s čím musí řidič počítat"},
+    "zip_left_share": {"label": "Podíl aut z levého pruhu na konci spojení", "unit": "%",
+                       "scale": 100, "lower_better": False, "note": "zip: využití obou pruhů"},
+    "zip_switch_share": {"label": "Střídání pruhů při zařazování", "unit": "%", "scale": 100,
+                         "lower_better": False,
+                         "note": "100 % = nikdy dvě auta zleva za sebou (hustý provoz)"},
+    "zip_left_run_mean": {"label": "Aut zleva za sebou", "unit": "aut", "scale": 1,
+                          "lower_better": True, "note": "1 = zip"},
+    "zip_right_run_mean": {"label": "Aut zprava mezi dvěma zleva", "unit": "aut", "scale": 1,
+                           "lower_better": False, "note": "1 = střídání 1:1"},
     "mean_travel_time_road_s": {"label": "Doba jízdy úsekem", "unit": "min", "scale": 1 / 60,
                                 "lower_better": True, "note": "bez čekání před Lažany"},
     "max_queue_length_m": {"label": "Nejdelší kolona", "unit": "m", "scale": 1,
@@ -57,6 +74,11 @@ METRICS: Final[dict[str, dict[str, Any]]] = {
 PROFILE_COLUMNS: Final[dict[str, dict[str, Any]]] = {
     "delay_s": {"label": "Zdržení podle času příjezdu", "unit": "min", "scale": 1 / 60},
     "travel_s": {"label": "Doba průjezdu podle času příjezdu", "unit": "min", "scale": 1 / 60},
+    "travel_p95_s": {
+        "label": "Doba průjezdu – nejpomalejších 5 % (P95)",
+        "unit": "min",
+        "scale": 1 / 60,
+    },
     "congested_m": {"label": "Délka kolony vč. aut před Lažany", "unit": "m", "scale": 1},
     "queue_m": {"label": "Nejdelší kolona na úseku", "unit": "m", "scale": 1},
     "red_share": {"label": "Podíl červené", "unit": "%", "scale": 100},
@@ -131,6 +153,7 @@ def experiment_json(directory: Path) -> dict[str, Any]:
             "validation": _records(exp.get("validation")),
             "validation_stats": _records(exp.get("validation_stats")),
             "sensitivity": _records(exp.get("sensitivity")),
+            "sweep": _records(exp.get("sweep")),
         }
     )
     return data
@@ -157,7 +180,7 @@ def build(root: Path = EXPERIMENTS_DIR, out: Path = WEB_DIR) -> list[Path]:
                 "title": meta["title"],
                 "created_utc": meta["created_utc"],
                 "scenarios": [s["id"] for s in meta["scenarios"]],
-                "runs": meta["runs_per_scenario"],
+                "runs": meta["runs_per_scenario"] or meta.get("params", {}).get("runs", 0),
                 "file": path.name,
             }
         )
