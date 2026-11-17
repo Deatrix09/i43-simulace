@@ -77,6 +77,39 @@ def confidence_interval(samples: NDArray[np.float64], level: float) -> Confidenc
     return ConfidenceInterval(mean, mean - half, mean + half, level, n)
 
 
+def required_runs(samples: NDArray[np.float64], level: float, rel: float = 0.05) -> int:
+    """Replications needed for a CI half-width of at most ``rel`` × |mean|.
+
+    FHWA Traffic Analysis Toolbox III, App. B (also Law & Kelton): from a pilot sample,
+    ``n = (t_{n−1} · s / (rel · mean))²``; at least the pilot size itself. Returns 0 when the
+    mean is zero or undefined (relative precision has no meaning there).
+    """
+    x = np.asarray(samples, dtype=np.float64)
+    x = x[np.isfinite(x)]
+    if x.size < 2 or abs(float(x.mean())) < 1e-12:
+        return 0
+    t = float(stats.t.ppf(0.5 + level / 2, x.size - 1))
+    n = (t * float(x.std(ddof=1)) / (rel * abs(float(x.mean())))) ** 2
+    return max(int(x.size), math.ceil(n))
+
+
+def precision_report(
+    results: list[VariantResult], metric: str, level: float, rel: float = 0.05
+) -> list[dict[str, float | int | str]]:
+    """Per variant: runs, relative CI half-width of ``metric`` and runs needed for ``rel``."""
+    out: list[dict[str, float | int | str]] = []
+    for r in results:
+        x = np.array([flat_metrics(m).get(metric, np.nan) for m in r.runs], dtype=np.float64)
+        ci = confidence_interval(x, level)
+        half = (ci.high - ci.low) / 2 if ci.n > 1 else float("nan")
+        out.append({
+            "variant": r.label, "runs": ci.n,
+            "rel_half_width": half / abs(ci.mean) if ci.mean else float("nan"),
+            "required_runs": required_runs(x, level, rel),
+        })  # fmt: skip
+    return out
+
+
 def flat_metrics(m: RunMetrics) -> dict[str, float]:
     """Scalar view of one run: numbers as they are, dicts as ``name.key``."""
     out: dict[str, float] = {}

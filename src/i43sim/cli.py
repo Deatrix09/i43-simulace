@@ -358,6 +358,7 @@ def compare(
                 f"{x['diff']:+8.1f} [{x['diff_low']:+.1f}; {x['diff_high']:+.1f}]"
             )
         typer.echo(f"  celá tabulka: {path}")
+    _print_precision(results, level)
     # the reference curve goes with every experiment so the page can overlay it
     ref = load_reference()
     joined, stats = compare_to_reference(profile_ci(base, "delay_s", level, 1 / 60), ref)
@@ -381,6 +382,39 @@ def _file_safe(label: str) -> str:
     import re
 
     return re.sub(r"[^A-Za-z0-9_.=-]+", "-", label)
+
+
+def _print_precision(results: list[VariantResult], level: float = 0.95) -> None:
+    """How precise the main result is and whether more runs are needed (FHWA, 5 %).
+
+    Each scenario and, for a comparison, the paired difference to the first one.
+    """
+    import numpy as np
+    from scipy import stats
+
+    from i43sim.experiments import flat_metrics, precision_report, required_runs
+
+    key = "mean_travel_time_s"
+    typer.echo("\n  přesnost (průměrná doba průjezdu, cíl: polovina 95% IS ≤ 5 % průměru)")
+    rows = precision_report(results, key, level)
+    base = results[0]
+    for other in results[1:]:
+        a = np.array([flat_metrics(m)[key] for m in base.runs], dtype=np.float64)
+        b = np.array([flat_metrics(m)[key] for m in other.runs], dtype=np.float64)
+        d = b - a
+        t = float(stats.t.ppf(0.5 + level / 2, d.size - 1))
+        half = t * float(np.std(d, ddof=1)) / float(np.sqrt(d.size))
+        rows.append({
+            "variant": f"{other.label}−{base.label}", "runs": int(d.size),
+            "rel_half_width": half / abs(float(d.mean())) if d.mean() else float("nan"),
+            "required_runs": required_runs(d, level),
+        })  # fmt: skip
+    for r in rows:
+        ok = int(r["required_runs"]) <= int(r["runs"])
+        typer.echo(
+            f"  {r['variant']:>10s}: {r['runs']} běhů, ±{float(r['rel_half_width']) * 100:.1f} %"
+            f" → potřeba {r['required_runs']} běhů {'✓' if ok else '– přidej běhy (-n)'}"
+        )
 
 
 def _sets_tag(sets: list[str] | None) -> str:
@@ -412,6 +446,7 @@ def validate_delay(
     typer.echo(f"{v.label}: {runs} běhů …")
     res = run_variant(v, runs, v.config.experiment.base_seed, _progress,
                       workers=jobs or _default_jobs())  # fmt: skip
+    _print_precision([res])
     ref = load_reference()
     joined, stats = compare_to_reference(profile_ci(res, "delay_s", 0.95, 1 / 60), ref)
     typer.secho(

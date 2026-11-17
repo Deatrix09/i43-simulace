@@ -10,6 +10,8 @@ Layout (one directory per experiment)::
         paired.parquet     metric × other scenario: paired difference to the baseline (+ CI)
         <extra>.parquet    kind-specific tables (reference, validation, sensitivity, sweep)
 
+Tables are ``.pkl`` (pandas pickle) instead when pyarrow's Parquet is blocked.
+
 ``i43 report build`` turns these directories into the JSON read by the comparison page of
 the viewer (``viewer3d/compare.html``).
 """
@@ -65,6 +67,19 @@ def profiles_frame(results: list[VariantResult]) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+def _write(table: pd.DataFrame, directory: Path, stem: str) -> None:
+    """``<stem>.parquet``; if Parquet cannot be loaded, ``<stem>.pkl`` (pandas pickle).
+
+    The fallback exists because Windows application control (Smart App Control / WDAC) can
+    block pyarrow's ``_parquet`` DLL; the experiment must not be lost after a long run.
+    """
+    try:
+        table.to_parquet(directory / f"{stem}.parquet", index=False)
+    except ImportError:
+        (directory / f"{stem}.parquet").unlink(missing_ok=True)
+        table.reset_index(drop=True).to_pickle(directory / f"{stem}.pkl")
+
+
 def save_experiment(
     name: str,
     kind: str,
@@ -81,7 +96,7 @@ def save_experiment(
     """Write one experiment directory (overwrites an experiment of the same name)."""
     directory = root / name
     directory.mkdir(parents=True, exist_ok=True)
-    for old in directory.glob("*.parquet"):
+    for old in [*directory.glob("*.parquet"), *directory.glob("*.pkl")]:
         old.unlink()
     seeds = sorted({s for r in results for s in r.seeds})
     meta = {
@@ -102,11 +117,11 @@ def save_experiment(
     )
     # a sweep keeps its results only in its own table (results = [])
     if results:
-        runs_frame(results).to_parquet(directory / "runs.parquet", index=False)
-        summarize(results, level).to_parquet(directory / "summary.parquet", index=False)
+        _write(runs_frame(results), directory, "runs")
+        _write(summarize(results, level), directory, "summary")
     profiles = profiles_frame(results)
     if not profiles.empty:
-        profiles.to_parquet(directory / "profiles.parquet", index=False)
+        _write(profiles, directory, "profiles")
     if baseline is not None and results:
         base = next(r for r in results if r.label == baseline)
         paired = [
@@ -117,11 +132,9 @@ def save_experiment(
             if r.label != baseline
         ]
         if paired:
-            pd.concat(paired, ignore_index=True).to_parquet(
-                directory / "paired.parquet", index=False
-            )
+            _write(pd.concat(paired, ignore_index=True), directory, "paired")
     for key, table in (extra or {}).items():
-        table.to_parquet(directory / f"{key}.parquet", index=False)
+        _write(table, directory, key)
     return directory
 
 
@@ -137,6 +150,6 @@ def load_experiment(directory: Path) -> dict[str, Any]:
     out: dict[str, Any] = {
         "meta": json.loads((directory / "experiment.json").read_text(encoding="utf-8"))
     }
-    for path in sorted(directory.glob("*.parquet")):
-        out[path.stem] = pd.read_parquet(path)
+    for path in sorted([*directory.glob("*.parquet"), *directory.glob("*.pkl")]):
+        out[path.stem] = pd.read_pickle(path) if path.suffix == ".pkl" else pd.read_parquet(path)
     return out

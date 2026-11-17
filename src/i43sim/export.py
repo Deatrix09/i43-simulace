@@ -326,18 +326,43 @@ def write_run(
     """Write all files of one run (Parquet via pyarrow, NPZ compressed, JSON)."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "meta.json").write_text(meta.model_dump_json(indent=2) + "\n", encoding="utf-8")
-    trajectories.to_parquet(directory / FILES["trajectories"], index=False)
-    events.to_parquet(directory / FILES["events"], index=False)
+    _write_table(trajectories, directory / FILES["trajectories"])
+    _write_table(events, directory / FILES["events"])
     np.savez_compressed(directory / FILES["occupancy"], **occupancy)  # type: ignore[arg-type]
-    pd.DataFrame(timeseries).to_parquet(directory / FILES["timeseries"], index=False)
+    _write_table(pd.DataFrame(timeseries), directory / FILES["timeseries"])
     if vehicles is not None:
-        vehicles.to_parquet(directory / FILES["vehicles"], index=False)
+        _write_table(vehicles, directory / FILES["vehicles"])
     if pedestrians is not None:
-        pedestrians.to_parquet(directory / FILES["pedestrians"], index=False)
+        _write_table(pedestrians, directory / FILES["pedestrians"])
     (directory / FILES["metrics"]).write_text(
         json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=True) + "\n",
         encoding="utf-8",
     )
+
+
+def _write_table(table: pd.DataFrame, path: Path) -> None:
+    """Parquet; ``<name>.pkl`` (pandas pickle) when pyarrow's Parquet cannot be loaded.
+
+    Windows application control (Smart App Control / WDAC) can block pyarrow's ``_parquet``
+    DLL; the run must still be written.
+    """
+    try:
+        table.to_parquet(path, index=False)
+    except ImportError:
+        path.unlink(missing_ok=True)
+        table.reset_index(drop=True).to_pickle(path.with_suffix(".pkl"))
+
+
+def _read_table(path: Path) -> pd.DataFrame:
+    """Read a table written by :func:`_write_table` (Parquet or the ``.pkl`` fallback)."""
+    if not path.exists() and path.with_suffix(".pkl").exists():
+        table: pd.DataFrame = pd.read_pickle(path.with_suffix(".pkl"))
+        return table
+    return pd.read_parquet(path)
+
+
+def _table_exists(path: Path) -> bool:
+    return path.exists() or path.with_suffix(".pkl").exists()
 
 
 def read_meta(directory: Path) -> ExportMeta:
@@ -347,30 +372,30 @@ def read_meta(directory: Path) -> ExportMeta:
 
 def read_trajectories(directory: Path) -> pd.DataFrame:
     """Read ``trajectories.parquet`` as a pandas DataFrame."""
-    return pd.read_parquet(directory / FILES["trajectories"])
+    return _read_table(directory / FILES["trajectories"])
 
 
 def read_vehicles(directory: Path) -> pd.DataFrame:
     """Read ``vehicles.parquet`` (format version ≥ 2)."""
-    return pd.read_parquet(directory / FILES["vehicles"])
+    return _read_table(directory / FILES["vehicles"])
 
 
 def read_pedestrians(directory: Path) -> pd.DataFrame:
     """Read ``pedestrians.parquet`` (format version ≥ 3; empty table before)."""
     path = directory / FILES["pedestrians"]
-    if not path.exists():
+    if not _table_exists(path):
         return pd.DataFrame({c: pd.Series(dtype=t) for c, t in PEDESTRIAN_COLUMNS.items()})
-    return pd.read_parquet(path)
+    return _read_table(path)
 
 
 def read_timeseries(directory: Path) -> pd.DataFrame:
     """Read ``timeseries.parquet`` (per-tick totals and queue lengths)."""
-    return pd.read_parquet(directory / FILES["timeseries"])
+    return _read_table(directory / FILES["timeseries"])
 
 
 def read_events(directory: Path) -> pd.DataFrame:
     """Read ``events.parquet`` (signal and bus events)."""
-    return pd.read_parquet(directory / FILES["events"])
+    return _read_table(directory / FILES["events"])
 
 
 def read_occupancy(directory: Path) -> dict[str, NDArray[Any]]:

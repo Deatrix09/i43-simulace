@@ -152,9 +152,12 @@ Notebook porovnání (např. semafor S0 × podchod S9):
 7. **Bod zlomu podle intenzity**: odkaz na experiment `i43 sweep` se stejnými scénáři
    (zdržení × intenzita, bod zlomu, rozdíl po intenzitách, další ukazatele). Když ještě
    není spočten, buňka s příkazem ho spustí (▶, asi 2 min).
-8. **Srovnání s měřením** Londin 2022 (jen srovnání: měření z doby covidu, časy byly menší
+8. **Kolik běhů stačí**: průměr s 95% IS po 2, 3, … bězích pro každý scénář i párový
+   rozdíl a pás ±5 % (cíl přesnosti); text pod grafem říká, zda počet běhů stačí.
+9. **Srovnání s měřením** Londin 2022 (jen srovnání: měření z doby covidu, časy byly menší
    než dnes a dnes nejsou ověřitelné), **citlivost** (tornádo), **párové běhy**
-   (svahový graf + rozložení) a **tabulka všech ukazatelů**.
+   (svahový graf + rozložení); výsledky jsou v grafech, tabulka všech ukazatelů je sbalená
+   (data, CSV).
 
 **Zip** (oddíl, když experiment má data pořadí): kolik aut na konci spojení přijelo
 zleva, jak často se pruhy střídají, kolik aut zleva jede za sebou a kolik zprava mezi nimi

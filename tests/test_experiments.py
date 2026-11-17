@@ -94,7 +94,16 @@ def test_underpass_reduces_delay_compared_with_the_signal() -> None:
 
 
 def test_cli_compare(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import functools
+
+    import i43sim.store as store
+
     monkeypatch.setattr(cli, "OUTPUT_DIR", tmp_path)
+    # never touch the real experiments / web page from a test
+    monkeypatch.setattr(
+        store, "save_experiment", functools.partial(store.save_experiment, root=tmp_path / "exp")
+    )
+    monkeypatch.setattr(cli, "_rebuild_report", lambda: None)
     sets = ["window.warmup_s=60", "window.duration_s=600", "window.start_clock=07:00"]
     args = ["compare", "-s", "S0", "-s", "S9", "-n", "2"]
     for x in sets:
@@ -103,4 +112,5 @@ def test_cli_compare(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:  # type
     assert res.exit_code == 0, res.output
     assert "S9 proti S0" in res.output
     assert list((tmp_path / "compare").glob("*.csv"))
+    assert list((tmp_path / "exp").glob("*/experiment.json"))
     assert "underpass_point" not in load_default_config_dict()["pedestrians"]  # S0 has the signal

@@ -791,6 +791,16 @@ flowchart LR
   `uv run i43 …`. Dev server přijme jen scénáře z katalogu, 2–30 běhů, změny parametrů
   z katalogu (`set` → `--set`) a nanejvýš jednu úlohu najednou. `GET /api/jobs/<id>` vrací
   průběh. Po dokončení se experiment sám načte.
+* **Jak spouštět experimenty (doporučené postupy, 11/2026).** Simulace rána je ukončená
+  simulace, proto: (1) nezávislé replikace s vlastním seedem (`SeedSequence.spawn`), náběh
+  `window.warmup_s` se nepočítá; (2) **společná náhodná čísla** – všechny scénáře mají stejné
+  seedy a každý náhodný jev vlastní proud (příjezdy, chodci, autobusy, …), takže se scénáře
+  liší jen opatřením; rozdíl se počítá **párovým t-intervalem** po seedech; (3) **počet běhů
+  podle přesnosti**: z pilotních běhů `n = (t·s / (0,05·průměr))²` (FHWA Traffic Analysis
+  Toolbox III, příl. B; Hoad, Robinson a Davies 2010, JORS 61), cíl polovina 95% IS ≤ 5 %
+  průměru; minimum ze zadání 30 běhů. `i43 compare` a `validate-delay` přesnost vypíšou
+  (`experiments.required_runs`, `precision_report`) a notebook ukazuje, jak se průměr s IS
+  ustaluje s počtem běhů. Výsledek 11/2026 (30 běhů): S0 ±4,8 %, S9 ±2,1 % – 30 běhů stačí.
 * **Zip na konci stoupacího pruhu** (11/2026). Model zařazuje do mezer: v zóně P3–P4 se
   auto zleva musí zařadit a vezme každou volnou buňku, kde auto za ním stihne zabrzdit
   (`lanes.lane_change_step`, `squeeze`). Nikdo nepouští, střídání není pravidlo. Měření

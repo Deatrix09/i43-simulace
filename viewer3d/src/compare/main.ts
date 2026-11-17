@@ -29,6 +29,7 @@ import {
   scenarioLabel,
   setRoles,
   type Show,
+  signed,
   spreadData,
   tornadoChart,
   type ViewOptions,
@@ -51,6 +52,7 @@ import {
 } from './analysis';
 import { downloadCsv, downloadPng, downloadSvg } from './exporting';
 import { experimentConfig } from './config';
+import { convergenceChart, measureDiffChart, precisionText, TARGET_REL } from './convergence';
 import {
   busChart,
   busSummary,
@@ -488,83 +490,27 @@ function codeCell(command: string): CodeCell {
   return { root, out, tools };
 }
 
-/** Output cell whose input is collapsed to a comment (what the output shows). */
+/**
+ * Figure cell: output only (input hidden, as in a notebook exported without code). The
+ * comment becomes a one-line caption; pass '' when the figure carries its own title.
+ */
 function figCell(comment: string, ...children: Node[]): HTMLElement {
   const n = ++execCount;
   const root = el('div', 'cell code fig');
-  const inRow = el('div', 'row-in');
-  inRow.append(
-    el('div', 'gutter in', `In&nbsp;[${n}]:`),
-    el('div', 'input collapsed', `<span class="tk-cm"># ${esc(comment)}</span>`),
-  );
   const out = el('div', 'cell-body output-body');
+  if (comment) out.append(el('p', 'fig-cap', esc(comment)));
   out.append(...children);
   const outRow = el('div', 'row-out');
   outRow.append(el('div', 'gutter out', `Out[${n}]:`), out);
-  root.append(inRow, outRow);
+  root.append(outRow);
   return root;
 }
 
-const pad = (s: string, n: number) =>
-  s.length >= n ? s.slice(0, n) : s + ' '.repeat(n - s.length);
-const lpad = (s: string, n: number) => (s.length >= n ? s : ' '.repeat(n - s.length) + s);
-
-/**
- * Text output of the experiment command, like the CLI prints it: key metrics of the
- * scenarios with the paired difference (or one scenario / only the difference).
- */
-function headlineText(data: ExperimentData, show: Show): string {
-  const base = data.meta.baseline;
-  const only = typeof show === 'object' ? show.scenario : null;
-  const ids = Object.keys(data.profiles).filter((x) => !only || x === only);
-  const keys = [
-    'mean_travel_time_s',
-    'travel_time_p50_s',
-    'travel_time_p95_s',
-    'max_queue_length_m',
-    'max_entry_queue_veh',
-    'bus_travel_time_s',
-    'throughput_vph',
-  ].filter((k) => data.metrics[k] && data.summary.some((s) => s.metric === k));
-  if (!keys.length) {
-    const st = data.validation_stats[0];
-    if (!st) return '';
-    return [
-      `${pad('', 30)}${lpad('model', 10)}${lpad('Londin', 10)}`,
-      `${pad('začátek kolony (≥ 2 min)', 30)}${lpad(st.onset_model || '–', 10)}${lpad(st.onset_ref || '–', 10)}`,
-      `${pad('vrchol', 30)}${lpad(st.peak_model, 10)}${lpad(st.peak_ref, 10)}`,
-      `${pad('vrchol [min]', 30)}${lpad(fmt(st.peak_model_min), 10)}${lpad(fmt(st.peak_ref_min), 10)}`,
-      `${pad('konec kolony', 30)}${lpad(st.end_model || '–', 10)}${lpad(st.end_ref || '–', 10)}`,
-      `odchylka ${fmt(st.bias_min)} min, RMSE ${fmt(st.rmse_min)} min, korelace ${fmt(st.corr, 2)}`,
-    ].join('\n');
-  }
-  const W = 52;
-  const other = data.paired[0]?.other;
-  const withDiff = base && other && (show === 'all' || show === 'diff');
-  const cols = show === 'diff' ? [] : ids;
-  const head =
-    pad('', W) +
-    cols.map((c) => lpad(c, 11)).join('') +
-    (withDiff ? `   ${other} − ${base} [95% IS]` : '');
-  const lines = [head];
-  for (const k of keys) {
-    const info = data.metrics[k];
-    const sc = info.scale;
-    let line = pad(`${info.label} [${info.unit || '–'}]`, W);
-    for (const c of cols) {
-      const s = data.summary.find((x) => x.variant === c && x.metric === k);
-      line += lpad(s && s.mean !== null ? fmt(s.mean * sc) : '–', 11);
-    }
-    if (withDiff) {
-      const p = data.paired.find((x) => x.metric === k && x.other === other);
-      if (p && p.diff !== null) {
-        const sig = p.diff_low !== null && p.diff_high !== null && p.diff_low * p.diff_high > 0;
-        line += `   ${lpad(`${p.diff > 0 ? '+' : ''}${fmt(p.diff * sc)}`, 9)} [${fmt((p.diff_low ?? p.diff) * sc)}; ${fmt((p.diff_high ?? p.diff) * sc)}]${sig ? '' : '  ≈'}`;
-      }
-    }
-    lines.push(line);
-  }
-  return lines.join('\n');
+/** Explanation folded away by default: „Jak číst“ ▸ text. */
+function more(html: string, summary = 'Jak číst'): HTMLDetailsElement {
+  const d = el('details', 'more');
+  d.append(el('summary', '', summary), el('div', 'more-body', html));
+  return d;
 }
 
 /** Starts an experiment through the dev server and reports its progress into `jobEl`. */
@@ -702,9 +648,9 @@ function askName(host: HTMLElement, initial: string, onOk: (name: string) => voi
 const REFERENCE_LEAD =
   ' Přerušovaná čára je zdržení změřené v DP Londin 2022 (Google Maps, pondělí ráno) v době covidu: časy byly tehdy menší než dnes a dnes je nelze ověřit, slouží proto jen pro srovnání s měřením, ne k ověření modelu.';
 
-/** Strict note wherever the thesis data appear (zadavatel 11/2026). */
+/** Strict note wherever the thesis data appear (zadavatel 11/2026); always visible. */
 const COVID_NOTE =
-  '<p class="note"><b>Jen srovnání, ne ověření.</b> Data DP Londin 2022 jsou měření z doby covidu: časy zdržení byly tehdy kvůli covidu menší než dnes a v současnosti je nelze ověřit. Bereme je striktně jen jako srovnání s daty z reálného měření, ne jako ověření ani kalibraci modelu.</p>';
+  '<p class="note covid"><b>Londin 2022 jen pro srovnání s měřením.</b> Měřeno v době covidu, kdy byla zdržení menší než dnes; dnes to nejde ověřit. Není to ověření ani kalibrace modelu.</p>';
 
 const PROFILE_LEADS: Record<string, string> = {
   delay_s:
@@ -743,6 +689,9 @@ function profileCard(
         : title,
     '',
   );
+  const explain = more('', 'Co graf ukazuje');
+  const leadP = explain.querySelector('.more-body') as HTMLElement;
+  s.root.insertBefore(explain, s.body);
   const state: { column: string; mode: ProfileMode } = { column: initial, mode };
   const controls = el('div', 'chart-controls');
   const metric = el('select', 'metric');
@@ -772,14 +721,13 @@ function profileCard(
 
   const draw = () => {
     current = profileView(data, state.column, state.mode, viewOptions(), only);
-    s.lead.textContent =
+    leadP.textContent =
       (PROFILE_LEADS[state.column] ?? '') +
       (current.reference.length ? REFERENCE_LEAD : '') +
       (current.mode === 'diff'
         ? ` Zobrazen párový rozdíl ${others.map((o) => `${o} − ${base}`).join(', ')}: pro každý seed (stejné příjezdy aut i chodců) se odečte ${base} a průměruje se; pod nulou = méně než ${scenarioLabel(base ?? '')}.`
         : '') +
       ' Klikni do grafu a otevři daný čas ve 3D.';
-    if (!s.lead.isConnected) s.root.insertBefore(s.lead, s.body);
     legendEl.replaceChildren(...legendKeys(data, current.mode, current.reference.length > 0, only));
     chart.replaceChildren(profileChart(current, viewOptions(), chartWidth(chart), onPick));
     const r = profileRows(current);
@@ -863,11 +811,9 @@ function sweepCells(
   const cDelay = el('div', 'chart');
   host.append(
     figCell(
-      'zdržení × intenzita, práh 2 min a bod zlomu',
+      '',
       el('h3', 'fig-title', 'Průměrné zdržení podle intenzity'),
-      el(
-        'p',
-        'fig-cap',
+      more(
         'Každý bod je průměr běhů při stálé intenzitě, pásmo = 95% IS. Bod zlomu je intenzita, při které zdržení poprvé dosáhne 2 min (lineárně mezi úrovněmi).',
       ),
       cDelay,
@@ -896,7 +842,7 @@ function sweepCells(
     const other = meta.scenarios.find((s) => s.id !== meta.baseline)?.id ?? '';
     host.append(
       figCell(
-        `rozdíl ${diffLabel(other, meta.baseline)} po intenzitách (párově, stejné seedy)`,
+        '',
         el('h3', 'fig-title', `Kolik zdržení ušetří ${scenarioLabel(other)} při jaké intenzitě`),
         cDiff,
       ),
@@ -927,11 +873,9 @@ function sweepCells(
   );
   host.append(
     figCell(
-      'libovolný ukazatel × intenzita',
+      '',
       el('h3', 'fig-title', 'Další ukazatele podle intenzity'),
-      el(
-        'p',
-        'fig-cap',
+      more(
         'U propustnosti je přerušovaná čára „propustnost = poptávka“: kde křivka klesne pod ni, úsek nestačí a auta se hromadí před Lažany.',
       ),
       controls,
@@ -941,6 +885,63 @@ function sweepCells(
   const drawAny = () => cAny.replaceChildren(sweepChart(sw, sel.value, chartWidth(cAny), only));
   sel.onchange = drawAny;
   draws.push(drawAny);
+}
+
+const BOARD_KEYS = [
+  'mean_travel_time_s',
+  'max_queue_length_m',
+  'max_entry_queue_veh',
+  'bus_travel_time_s',
+];
+
+/**
+ * Key results at a glance, one board per compared scenario: base → other for the headline
+ * metrics with the paired change in %, and how many indicators improved. A single-scenario
+ * experiment (validation) shows the values only.
+ */
+function resultBoard(data: ExperimentData): HTMLElement[] {
+  const base = data.meta.baseline ?? Object.keys(data.profiles)[0] ?? '';
+  const effects = effectRows(data);
+  const others = [...new Set(effects.map((r) => r.other))];
+  const digits = (v: number) => (Math.abs(v) >= 100 ? 0 : 1);
+  const keys = BOARD_KEYS.filter((k) => data.metrics[k]);
+  const unit = (k: string) =>
+    data.metrics[k].unit ? ` <small>${esc(data.metrics[k].unit)}</small>` : '';
+  const col = (label: string, value: string, delta = '') =>
+    `<div class="board-col"><div class="board-label">${esc(label)}</div><div class="board-value">${value}</div>${delta ? `<div class="board-delta">${delta}</div>` : ''}</div>`;
+
+  if (!others.length) {
+    const cols = keys
+      .map((k) => {
+        const s = data.summary.find((x) => x.variant === base && x.metric === k);
+        if (!s || s.mean === null) return '';
+        const v = s.mean * data.metrics[k].scale;
+        return col(data.metrics[k].label, `${fmt(v, digits(v))}${unit(k)}`);
+      })
+      .join('');
+    return cols ? [el('div', 'board', cols)] : [];
+  }
+  return others.map((other) => {
+    const own = effects.filter((r) => r.other === other);
+    const cols = keys
+      .map((k) => {
+        const r = own.find((x) => x.metric === k);
+        if (!r) return '';
+        const cls = !r.sig ? 'muted' : r.better ? 'good' : 'bad';
+        const mark = !r.sig ? '≈' : r.diff < 0 ? '▼' : '▲';
+        return col(
+          r.label,
+          `<span class="from">${fmt(r.base, digits(r.base))}</span><span class="arrow" aria-label="na">→</span>${fmt(r.value, digits(r.value))}${unit(k)}`,
+          `<span class="${cls}">${mark} ${signed(r.pct, 0)} %</span>${r.sig ? '' : ' <span class="muted">neprůkazné</span>'}`,
+        );
+      })
+      .join('');
+    const better = own.filter((r) => r.sig && r.better).length;
+    const worse = own.filter((r) => r.sig && !r.better).length;
+    const box = el('div', 'board');
+    box.innerHTML = `<div class="board-head"><b style="color:${scenarioColor(other)}">${esc(scenarioLabel(other))}</b> proti <b style="color:${scenarioColor(base)}">${esc(scenarioLabel(base))}</b></div>${cols}<div class="board-foot"><span class="good">${better} z ${own.length}</span> ukazatelů průkazně lépe, <span class="${worse ? 'bad' : 'muted'}">${worse ? `${worse} hůře` : 'žádný hůře'}</span></div>`;
+    return box;
+  });
 }
 
 function render(data: ExperimentData): void {
@@ -982,34 +983,65 @@ function render(data: ExperimentData): void {
   bar.append(nav);
   main.append(bar);
 
-  // ---- [md] title, what was compared, verdict
+  // ---- [md] title, key results, what was compared (folded)
   const runs = meta.runs_per_scenario || Number(meta.params.runs) || 0;
   const verdict = isSweep ? breakText(data) : verdictText(data);
-  main.append(
-    mdCell(
-      `<h1>${esc(meta.title)}</h1>
-      <p>${runsLabel(runs)} na ${isSweep ? 'každou intenzitu a scénář' : 'scénář'}, všechny scénáře se stejnými seedy (stejné příjezdy aut, chodců a autobusů), takže rozdíly jsou párové.</p>
-      <ul>${meta.scenarios
+  const intro = mdCell(
+    `<h1>${esc(meta.title)}</h1>
+    <p class="hero-sub">${meta.scenarios
+      .map(
+        (s) =>
+          `<span class="swatch-key"><i style="background:${scenarioColor(s.id)}"></i>${esc(scenarioLabel(s.id, s.name))}${s.id === base ? ' <span class="muted">základ</span>' : ''}</span>`,
+      )
+      .join(
+        '',
+      )}<span class="muted">${runsLabel(runs)} ${meta.scenarios.length > 1 ? `na ${isSweep ? 'intenzitu' : 'scénář'}, stejné seedy` : ''}</span></p>`,
+    ['uvod', 'Úvod'],
+  );
+  const introBody = intro.querySelector('.md-body') as HTMLElement;
+  if (!isSweep) introBody.append(...resultBoard(data));
+  else if (verdict) introBody.append(el('p', 'verdict', esc(verdict)));
+  if (data.reference.length) introBody.insertAdjacentHTML('beforeend', COVID_NOTE);
+  introBody.append(
+    more(
+      `<ul>${meta.scenarios
         .map(
           (s) =>
-            `<li><b style="color:${scenarioColor(s.id)}">${esc(scenarioLabel(s.id, s.name))}</b>${s.id === base ? ' <span class="muted">(základ)</span>' : ''}${s.description ? ` – ${esc(s.description)}` : ''}${s.sets.length ? ` <span class="muted">změny: ${esc(s.sets.join(', '))}</span>` : ''}</li>`,
+            `<li><b style="color:${scenarioColor(s.id)}">${esc(scenarioLabel(s.id, s.name))}</b>${s.description ? ` – ${esc(s.description)}` : ''}${s.sets.length ? ` <span class="muted">změny: ${esc(s.sets.join(', '))}</span>` : ''}</li>`,
         )
-        .join('')}</ul>
-      ${verdict ? `<p class="verdict"><span class="cfg-key">Závěr</span>${esc(verdict)}</p>` : ''}
-      ${data.reference.length ? COVID_NOTE : ''}`,
-      ['uvod', 'Úvod'],
+        .join(
+          '',
+        )}</ul><p>Stejné seedy = stejné příjezdy aut, chodců a autobusů ve všech scénářích, rozdíly se proto počítají párově (běh proti běhu).</p>${!isSweep && verdict ? `<p>${esc(verdict)}</p>` : ''}`,
+      'Scénáře a celý závěr',
     ),
   );
+  main.append(intro);
 
   // ---- [code] the command that computed it + its text output
   const cfg = experimentConfig(data);
   const cmd = codeCell(presetCommand(makePreset(meta.title, { experiment: cfg })));
   const job = el('div', 'job');
   cmd.tools.append(...commandTools(cfg, meta.title, job));
-  const text = isSweep ? '' : headlineText(data, show);
+  const text = isSweep ? '' : precisionText(data, 'mean_travel_time_s');
   cmd.out.append(job);
-  if (text) cmd.out.append(el('pre', 'stdout', esc(text)));
-  else if (isSweep)
+  if (text) {
+    const enough = !text.includes('potřeba');
+    cmd.out.append(
+      el(
+        'pre',
+        'stdout',
+        `<span class="${enough ? 'good' : 'bad'}">${enough ? '✓' : '✗'}</span> ${esc(
+          enough
+            ? `${runsLabel(meta.runs_per_scenario)} stačí: 95% IS průměrné doby průjezdu je všude do ±${TARGET_REL * 100} %`
+            : `${runsLabel(meta.runs_per_scenario)} nestačí na přesnost ±${TARGET_REL * 100} % – viz Kolik běhů stačí`,
+        )}`,
+      ),
+      more(
+        `<pre class="stdout">${esc(`seedy ze SeedSequence(${meta.seeds.length ? 'základ 43' : '–'}), stejné pro všechny scénáře\n${text}`)}</pre>`,
+        'Výpis přesnosti',
+      ),
+    );
+  } else if (isSweep)
     cmd.out.append(
       el(
         'pre',
@@ -1034,22 +1066,36 @@ function render(data: ExperimentData): void {
   }
 
   let sec = 0;
-  const h2 = (title: string, html: string, id: string, label: string) =>
-    main.append(mdCell(`<h2>${++sec}. ${title}</h2>${html}`, [id, label]));
+  /** Section heading: title, one short visible line, the rest folded under „Jak číst“. */
+  const h2 = (title: string, lede: string, id: string, label: string, explain = '') => {
+    const c = mdCell(
+      `<h2><span class="sec-n">${++sec}</span>${title}</h2>${lede ? `<p class="lede">${lede}</p>` : ''}`,
+      [id, label],
+    );
+    if (explain) c.querySelector('.md-body')?.append(more(explain));
+    main.append(c);
+    return c;
+  };
 
   // ---- effect overview
   const effects = effectRows(data);
   if (!only && effects.length) {
     h2(
       `Efekt ${diffLabel(other ?? '', base)} na všechny ukazatele`,
-      `<p>Změna každého ukazatele v % průměru ${esc(scenarioLabel(base ?? ''))} s 95% intervalem spolehlivosti párového rozdílu. <span class="good">▼ zelená</span> = průkazně lepší, <span class="bad">▲ oranžová</span> = průkazně horší, ≈ šedá = interval zasahuje přes nulu.</p>`,
+      `Změna v % proti ${esc(scenarioLabel(base ?? ''))}, úsečka = 95% IS párového rozdílu.`,
       'efekt',
       'Efekt',
+      'Pro každý seed se spočte rozdíl obou scénářů a z rozdílů průměr s 95% intervalem spolehlivosti. Průkazné je to, kde interval nezasahuje přes nulu.',
     );
     const ce = el('div', 'chart');
     main.append(
       figCell(
-        `párové rozdíly všech ukazatelů v % základu`,
+        '',
+        el(
+          'div',
+          'legend',
+          '<span class="key"><b class="sym good">▼</b>průkazně lépe</span><span class="key"><b class="sym bad">▲</b>průkazně hůře</span><span class="key muted">≈ neprůkazné</span>',
+        ),
         ce,
         chartTools({
           name: () => `${meta.name}_efekt`,
@@ -1090,19 +1136,20 @@ function render(data: ExperimentData): void {
   h2(
     'Spolehlivost cesty',
     hasPercentiles(data)
-      ? `<p>Průměr neříká, s čím musí řidič počítat. <b>Medián (P50)</b> je typická cesta, <b>P85</b> a <b>P95</b> jsou pomalé cesty: nejpomalejších 15 % a 5 % aut jede déle. Čím víc se P95 vzdaluje od mediánu, tím méně je cesta předvídatelná.</p><ul>${reliabilityText(data, shownIds)}</ul>`
-      : '<p class="note">Tento experiment byl spočten před přidáním percentilů doby průjezdu. Spusť ho znovu tlačítkem ▶ v buňce <code>In [1]</code> a percentily se doplní.</p>',
+      ? 'S čím musí řidič počítat: typická cesta (P50) a ty pomalé (P85, P95).'
+      : '<span class="note">Spočteno před přidáním percentilů – spusť znovu ▶ v buňce <code>In [1]</code>.</span>',
     'spolehlivost',
     'Spolehlivost',
+    hasPercentiles(data)
+      ? `<p><b>Medián (P50)</b> je typická cesta, <b>P85</b> a <b>P95</b> jsou pomalé cesty: nejpomalejších 15 % a 5 % aut jede déle. Čím víc se P95 vzdaluje od mediánu, tím méně je cesta předvídatelná.</p><ul>${reliabilityText(data, shownIds)}</ul>`
+      : '',
   );
   if (hasPercentiles(data)) {
     const cp = el('div', 'chart');
     const pts = () => percentilePoints(data, show);
     main.append(
       figCell(
-        show === 'diff'
-          ? 'rozdíly průměru a percentilů (párově)'
-          : 'průměr, P50, P85, P95 doby průjezdu s 95% IS',
+        show === 'diff' ? 'párové rozdíly, min' : 'doba průjezdu, min, s 95% IS',
         cp,
         chartTools({
           name: () => `${meta.name}_percentily`,
@@ -1123,7 +1170,7 @@ function render(data: ExperimentData): void {
         () => {},
         show,
       );
-      main.append(figCell('P95 doby průjezdu po 10 minutách', pc.root));
+      main.append(figCell('', pc.root));
       draws.push(pc.draw);
     }
   }
@@ -1134,9 +1181,10 @@ function render(data: ExperimentData): void {
   if (parts.length || windows.length) {
     h2(
       'Kde se ztrácí čas a kdy je kolona',
-      '<p>Doba průjezdu rozložená na volnou jízdu (auto samo na silnici), zdržení na modelovaném úseku a čekání v koloně před Lažany; vedle období, kdy auto ztratí aspoň 2 minuty (◆ = vrchol, přerušovaně měření Londin 2022 z doby covidu – jen pro srovnání).</p>',
+      'Z čeho se skládá doba průjezdu a kdy auto ztrácí aspoň 2 minuty.',
       'cas',
       'Čas a kolona',
+      '<p>Volná jízda = auto samo na silnici; zdržení na modelovaném úseku; čekání v koloně před Lažany. Vpravo období se zdržením ≥ 2 min, ◆ = vrchol. Přerušovaně měření Londin 2022 z doby covidu – jen pro srovnání, ne ověření.</p>',
     );
     const duo = el('div', 'grid2');
     if (parts.length) {
@@ -1166,7 +1214,7 @@ function render(data: ExperimentData): void {
         cw.replaceChildren(congestionChart(windows, profileExtent(data), chartWidth(cw))),
       );
     }
-    main.append(figCell('rozklad doby průjezdu · období kolony', duo));
+    main.append(figCell('', duo));
   }
 
   // ---- course of the morning
@@ -1186,19 +1234,19 @@ function render(data: ExperimentData): void {
   };
   h2(
     'Průběh rána',
-    `<p>Ukazatele po 10 minutách podle času příjezdu k Lažanům; v grafu jde přepnout ukazatel, klik do grafu otevře daný čas ve 3D. ${show === 'diff' ? 'Zobrazen párový rozdíl po seedech.' : ''}</p>`,
+    'Po 10 minutách podle příjezdu k Lažanům. Klik do grafu otevře ten čas ve 3D.',
     'prubeh',
     'Průběh rána',
   );
   const p1 = profileCard(data, 'Zdržení', 'delay_s', pick, show, [links, status]);
-  main.append(figCell('průběh rána po 10 minutách, pásmo = 95% IS', p1.root));
+  main.append(figCell('', p1.root));
   draws.push(p1.draw);
   pick(clockLabel(7 * 60 + 40));
   if (!only && base && ids.length > 1 && other) {
     const chh = el('div', 'chart');
     main.append(
       figCell(
-        `mapa párových rozdílů ${other} − ${base}: ukazatel × čas`,
+        '',
         el('h3', 'fig-title', `Kdy a v čem se liší: ${diffLabel(other, base)}`),
         el(
           'div',
@@ -1239,17 +1287,20 @@ function render(data: ExperimentData): void {
     );
   }
   const p3 = profileCard(data, 'Délka kolony', 'congested_m', pick, show);
-  main.append(figCell('délka kolony vč. aut před Lažany', p3.root));
+  main.append(figCell('', p3.root));
   draws.push(p3.draw);
 
   // ---- buses trip by trip
   h2(
     'Autobusy po spojích',
     hasBusTrips(data)
-      ? `<p>Každý spoj zvlášť (čas = plánovaný vjezd do modelu, linka). <b>Stání mimo zastávky</b> je čas, kdy autobus stojí v koloně nebo na semaforu – to je zdržení proti jízdnímu řádu.</p><p>${esc(busSummary(data) ?? '')}</p>`
-      : '<p class="note">Tento experiment nemá data jednotlivých spojů (spočten před jejich přidáním). Spusť ho znovu tlačítkem ▶ v buňce <code>In [1]</code>.</p>',
+      ? 'Jak dlouho stojí každý spoj v koloně nebo na semaforu.'
+      : '<span class="note">Spočteno před přidáním spojů – spusť znovu ▶ v buňce <code>In [1]</code>.</span>',
     'autobusy',
     'Autobusy',
+    hasBusTrips(data)
+      ? `<p>Čas = plánovaný vjezd do modelu, linka. <b>Stání mimo zastávky</b> je čas, kdy autobus stojí v koloně nebo na semaforu – zdržení proti jízdnímu řádu.</p><p>${esc(busSummary(data) ?? '')}</p>`
+      : '',
   );
   if (hasBusTrips(data)) {
     const measure = el('select', 'metric');
@@ -1293,7 +1344,7 @@ function render(data: ExperimentData): void {
     );
     main.append(
       figCell(
-        show === 'diff' ? 'párový rozdíl po spojích' : 'jednotlivé spoje: průměr běhů',
+        '',
         el(
           'div',
           'legend',
@@ -1323,12 +1374,17 @@ function render(data: ExperimentData): void {
     'zip_left_run_mean',
     'zip_right_run_mean',
   ];
-  if (data.summary.some((s) => s.metric === 'zip_left_run_mean' && s.mean !== null)) {
+  // only where the merging itself is compared (strict zip S10, zip / early S3)
+  if (
+    ids.some((x) => x === 'S10' || x.startsWith('S3')) &&
+    data.summary.some((s) => s.metric === 'zip_left_run_mean' && s.mean !== null)
+  ) {
     h2(
       'Zip: jak se auta řadí na konci stoupacího pruhu',
-      `<p>Pořadí aut, která projedou konec spojení (P4): přijela z levého pruhu, nebo jela vpravo? Počítá se v hustém provozu (odstup ≤ 6 s). <b>Zip 1:1</b> znamená 1 auto zleva, 1 zprava: <b>aut zleva za sebou = 1</b>, <b>aut zprava mezi nimi = 1</b>, střídání 100 %. Delší série zleva znamenají, že levý pruh má fakticky přednost.</p>`,
+      'Zip 1:1 = střídání 100 %, jedno auto zleva a jedno zprava.',
       'zip',
       'Zip',
+      '<p>Pořadí aut, která projedou konec spojení (P4): přijela z levého pruhu, nebo jela vpravo? Počítá se v hustém provozu (odstup ≤ 6 s). Při zipu 1:1 je <b>aut zleva za sebou = 1</b> a <b>aut zprava mezi nimi = 1</b>. Delší série zleva znamenají, že levý pruh má fakticky přednost.</p>',
     );
     const t = el('table', 'grid');
     const zipIds = shownIds;
@@ -1382,7 +1438,7 @@ function render(data: ExperimentData): void {
     wrapQ.append(q);
     main.append(
       figCell(
-        'pořadí na konci spojení a dopad na kolony (průměr, 95% IS; v závorce párový rozdíl proti základu)',
+        'průměr [95% IS]; v závorce párový rozdíl proti základu',
         wrap,
         el('div', 'spacer'),
         wrapQ,
@@ -1391,70 +1447,75 @@ function render(data: ExperimentData): void {
   }
 
   // ---- break point by intensity (linked sweep experiment)
-  const sweepEntry = index.find(
-    (e) => e.kind === 'sweep' && ids.every((x) => e.scenarios.includes(x)),
-  );
-  h2(
-    'Bod zlomu podle intenzity',
-    `<p>Při jaké intenzitě dopravy začne vznikat kolona – se semaforem a s podchodem? Počítá se zvláštním experimentem se stálou intenzitou ${sweepEntry ? '' : '(zatím nespočten – spusť buňku níže, trvá asi minutu)'}.</p><p class="verdict sweep-verdict" hidden></p>`,
-    'zlom',
-    'Bod zlomu',
-  );
-  const swCfg: ExperimentConfig = { kind: 'sweep', scenarios: ids, runs: 5, set: cfg.set };
-  const swCmd = codeCell(presetCommand(makePreset('Bod zlomu', { experiment: swCfg })));
-  const swJob = el('div', 'job');
-  swCmd.tools.append(...commandTools(swCfg, `Bod zlomu ${ids.join(' × ')}`, swJob));
-  swCmd.out.append(swJob);
-  main.append(swCmd.root);
-  if (sweepEntry) {
-    const host = el('div', 'sweep-host');
-    swCmd.out.append(el('pre', 'stdout', 'načítám…'));
-    main.append(host);
-    void getJson<ExperimentData>(BASE + sweepEntry.file)
-      .then((sw) => {
-        swCmd.out.querySelector('pre')!.textContent =
-          `${sweepEntry.name}: ${(sw.meta.params.levels as number[] | undefined)?.join(', ') ?? ''} voz/h\n${breakText(sw).replaceAll('; ', '\n')}`;
-        const v = main.querySelector<HTMLElement>('.sweep-verdict');
-        if (v) {
-          v.hidden = false;
-          v.innerHTML = `<span class="cfg-key">Bod zlomu</span>${esc(breakText(sw))}`;
-        }
-        const own: (() => void)[] = [];
-        sweepCells(sw, host, own, only);
-        own.forEach((d) => d());
-        draws.push(...own);
-        renumber(main);
-      })
-      .catch((e: unknown) => {
-        swCmd.out.querySelector('pre')!.textContent = `nejde načíst: ${String(e)}`;
-      });
+  const sweepEntry =
+    ids.length < 2
+      ? undefined
+      : index.find((e) => e.kind === 'sweep' && ids.every((x) => e.scenarios.includes(x)));
+  if (ids.length > 1) {
+    h2(
+      'Bod zlomu podle intenzity',
+      `Od kolika aut za hodinu vzniká kolona (zdržení ≥ 2 min).${sweepEntry ? '' : ' Zatím nespočteno – spusť buňku níže.'}`,
+      'zlom',
+      'Bod zlomu',
+      '<p>Počítá se zvláštním experimentem: každý scénář běží se <b>stálou</b> intenzitou na vstupu a pro každou úroveň se počítají stejné ukazatele jako při porovnání. Bod zlomu je intenzita, při které průměrné zdržení poprvé dosáhne 2 minut.</p>',
+    );
+    const sweepVerdict = el('p', 'verdict sweep-verdict');
+    sweepVerdict.hidden = true;
+    main.lastElementChild?.querySelector('.md-body')?.append(sweepVerdict);
+    const swCfg: ExperimentConfig = { kind: 'sweep', scenarios: ids, runs: 5, set: cfg.set };
+    const swCmd = codeCell(presetCommand(makePreset('Bod zlomu', { experiment: swCfg })));
+    const swJob = el('div', 'job');
+    swCmd.tools.append(...commandTools(swCfg, `Bod zlomu ${ids.join(' × ')}`, swJob));
+    swCmd.out.append(swJob);
+    main.append(swCmd.root);
+    if (sweepEntry) {
+      const host = el('div', 'sweep-host');
+      swCmd.out.append(el('pre', 'stdout', 'načítám…'));
+      main.append(host);
+      void getJson<ExperimentData>(BASE + sweepEntry.file)
+        .then((sw) => {
+          swCmd.out.querySelector('pre')!.textContent =
+            `${sweepEntry.name}: ${(sw.meta.params.levels as number[] | undefined)?.join(', ') ?? ''} voz/h\n${breakText(sw).replaceAll('; ', '\n')}`;
+          const v = main.querySelector<HTMLElement>('.sweep-verdict');
+          if (v) {
+            v.hidden = false;
+            v.textContent = breakText(sw);
+          }
+          const own: (() => void)[] = [];
+          sweepCells(sw, host, own, only);
+          own.forEach((d) => d());
+          draws.push(...own);
+          renumber(main);
+        })
+        .catch((e: unknown) => {
+          swCmd.out.querySelector('pre')!.textContent = `nejde načíst: ${String(e)}`;
+        });
+    }
   }
 
   // ---- validation (concerns the baseline only)
   if (data.validation.length && (show === 'all' || only === (base ?? only))) {
     h2(
       `Srovnání ${esc(base ?? meta.scenarios[0]?.id ?? '')} s měřením Londin 2022`,
-      `${COVID_NOTE}<p>Model (průměr a 95% IS) a změřené zdržení (Londin 2022, pondělí ráno, Google Maps) po 10 minutách. Kladný rozdíl = model má větší zdržení než tehdejší měření; z rozdílu se nevyvozuje chyba modelu.</p>`,
+      'O kolik má model víc nebo míň zdržení než tehdejší měření.',
       'overeni',
       'Srovnání s měřením',
-    );
-    const t = el('table', 'grid');
-    const maxAbs = Math.max(1, ...data.validation.map((r) => Math.abs(r.diff_min ?? 0)));
-    t.innerHTML = `<thead><tr><th>čas</th><th>model [min]</th><th>95% IS</th><th>Londin [min]</th><th>rozdíl [min]</th><th aria-hidden="true"></th></tr></thead><tbody>${data.validation
-      .map((r) => {
-        const d = r.diff_min ?? 0;
-        const w = (Math.abs(d) / maxAbs) * 50;
-        return `<tr><td>${r.clock}</td><td>${fmt(r.model_min)}</td><td class="muted">${fmt(r.model_low)} – ${fmt(r.model_high)}</td><td>${fmt(r.ref_min)}</td><td>${d > 0 ? '+' : ''}${fmt(d)}</td><td class="barcell" aria-hidden="true"><span class="axis"></span><span class="${d > 0 ? 'pos' : 'neg'}" style="width:${w}%;${d > 0 ? 'left:50%' : 'right:50%'}"></span></td></tr>`;
-      })
-      .join('')}</tbody>`;
-    const wrap = el('div', 'table-wrap');
-    wrap.append(t);
+      '<p>Model (průměr a 95% IS) a změřené zdržení (Londin 2022, pondělí ráno, Google Maps) po 10 minutách. Kladný rozdíl = model má větší zdržení než tehdejší měření; z rozdílu se nevyvozuje chyba modelu.</p>',
+    )
+      .querySelector('.md-body > .lede')
+      ?.insertAdjacentHTML('afterend', COVID_NOTE);
+    const cv = el('div', 'chart');
     main.append(
       figCell(
-        'model × měření Londin 2022 po 10 minutách (jen srovnání)',
-        wrap,
+        'model − měření po 10 minutách, min',
+        el(
+          'div',
+          'legend',
+          '<span class="key"><i style="background:#e66767;height:10px"></i>model víc než měření</span><span class="key"><i style="background:#5598e7;height:10px"></i>model méně</span><span class="key muted">svislá čárka = 95% IS modelu</span>',
+        ),
+        cv,
         csvOnly(
-          `${meta.name}_overeni`,
+          `${meta.name}_srovnani_mereni`,
           ['čas', 'model [min]', 'IS dolní', 'IS horní', 'Londin [min]', 'rozdíl [min]'],
           data.validation.map((r) => [
             r.clock,
@@ -1467,20 +1528,22 @@ function render(data: ExperimentData): void {
         ),
       ),
     );
+    draws.push(() => cv.replaceChildren(measureDiffChart(data.validation, chartWidth(cv))));
   }
 
   // ---- sensitivity
   if (data.sensitivity.length && !only) {
     h2(
       'Citlivost: platí závěr i při jiných předpokladech?',
-      `<p>Rozdíl průměrné doby průjezdu ${esc(other ?? '')} − ${esc(base ?? '')} [min], když se jeden předpoklad nastaví nízko (●) nebo vysoko (■) a ostatní zůstanou výchozí. Dokud žádný bod nepřekročí nulu, závěr na předpokladu nezávisí; nejdelší pruhy ukazují, co je nejvíc potřeba změřit.</p>`,
+      'Dokud žádný bod nepřekročí nulu, závěr na předpokladu nezávisí.',
       'citlivost',
       'Citlivost',
+      `<p>Rozdíl průměrné doby průjezdu ${esc(other ?? '')} − ${esc(base ?? '')} [min], když se jeden předpoklad nastaví nízko (●) nebo vysoko (■) a ostatní zůstanou výchozí. Nejdelší pruhy ukazují, co je nejvíc potřeba změřit.</p>`,
     );
     const c5 = el('div', 'chart');
     main.append(
       figCell(
-        'tornádo: rozdíl při nízké / vysoké hodnotě předpokladu',
+        '',
         el(
           'div',
           'legend',
@@ -1514,12 +1577,50 @@ function render(data: ExperimentData): void {
     );
   }
 
+  // ---- how many runs are enough
+  if (data.runs.length) {
+    h2(
+      'Kolik běhů stačí',
+      `Stačí, když 95% IS zůstane ve žlutém pásu ±${TARGET_REL * 100} % průměru.`,
+      'behy-pocet',
+      'Počet běhů',
+      `<p>Simulace rána je ukončená simulace: každý běh je nezávislá replikace s vlastním seedem, náběh se do výsledků nepočítá a scénáře dostávají <b>stejné seedy</b> (společná náhodná čísla), takže rozdíl se počítá párově. Počet běhů se volí podle požadované přesnosti: polovina 95% IS nejvýš ±${TARGET_REL * 100} % průměru (FHWA Traffic Analysis Toolbox III, příl. B; Hoad, Robinson a Davies 2010). Graf ukazuje průměr s IS po 2, 3, … bězích.</p>`,
+    );
+    const selC = metricSelect(
+      data,
+      [
+        'mean_travel_time_s',
+        'travel_time_p95_s',
+        'max_queue_length_m',
+        'max_entry_queue_veh',
+        'bus_travel_time_s',
+      ].filter((k) => data.summary.some((x) => x.metric === k && x.mean !== null)),
+      'mean_travel_time_s',
+    );
+    const cc = el('div', 'chart');
+    const controlsC = el('div', 'chart-controls');
+    controlsC.append(
+      selC,
+      chartTools({
+        name: () => `${meta.name}_ustaleni_${selC.value}`,
+        chart: () => cc.firstElementChild,
+      }),
+    );
+    main.append(figCell('', controlsC, cc));
+    const drawC = () => {
+      cc.replaceChildren(convergenceChart(data, selC.value, chartWidth(cc)));
+    };
+    selC.onchange = drawC;
+    draws.push(drawC);
+  }
+
   // ---- paired runs
   h2(
     'Párové běhy',
-    '<p>Platí změna v každém běhu, nebo jen v průměru? Vlevo každý seed jako čára od základu k druhému scénáři, vpravo rozložení hodnot (svislá čárka = průměr, úsečka = 95% IS).</p>',
+    'Platí změna v každém běhu, nebo jen v průměru?',
     'behy',
     'Běhy',
+    '<p>Vlevo každý seed jako čára od základu k druhému scénáři, vpravo rozložení hodnot (svislá čárka = průměr, úsečka = 95% IS).</p>',
   );
   const runKeys = Object.keys(data.metrics).filter((k) =>
     data.summary.some((s) => s.metric === k && s.mean !== null),
@@ -1556,7 +1657,7 @@ function render(data: ExperimentData): void {
     c4,
   );
   pair.append(right);
-  main.append(figCell('jednotlivé běhy (seedy)', controls4, pair));
+  main.append(figCell('', controls4, pair));
   const drawRuns = () => {
     c4.replaceChildren(distributionChart(data, sel.value, chartWidth(c4), show));
     if (slope) {
@@ -1568,13 +1669,18 @@ function render(data: ExperimentData): void {
   draws.push(drawRuns);
 
   // ---- all metrics
-  h2(
-    'Všechny ukazatele',
-    `<p>Průměr a 95% IS pro každý scénář${base && data.paired.length ? `; rozdíl je párový proti ${esc(base)}, barevně jen průkazný` : ''}.</p>`,
-    'metriky',
-    'Tabulka',
+  h2('Data', '', 'metriky', 'Data');
+  const details = el('details', 'more data-table');
+  details.append(
+    el('summary', '', 'Tabulka všech ukazatelů a CSV'),
+    el(
+      'p',
+      'fig-cap',
+      `Průměr a 95% IS${base && data.paired.length ? `; rozdíl párově proti ${esc(base)}, barevně jen průkazný` : ''}.`,
+    ),
+    ...metricsTable(data, show),
   );
-  main.append(figCell('tabulka všech ukazatelů', ...metricsTable(data, show)));
+  main.append(figCell('', details));
 
   finish(main, nav, draws);
 }

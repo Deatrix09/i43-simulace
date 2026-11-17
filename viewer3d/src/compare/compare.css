@@ -1353,3 +1353,248 @@ select.metric {
   margin: 0 auto;
   width: 100%;
 }
+details.data-table > summary {
+  cursor: pointer;
+  color: var(--marking-dim);
+  font-size: 13px;
+  margin: 4px 0 8px;
+}
+
+.conv-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.conv-title {
+  font-size: 13px;
+  margin: 2px 0 4px;
+}
+
+/* ================================================================ quieter notebook (11/2026)
+   Less text on screen: every section shows its title, one short line and the figure; the
+   explanation is folded under „Jak číst“. The one loud element is the result board at the
+   top, framed like a road sign (white rim, dark gap, asphalt panel). */
+
+.md-body h1 {
+  margin: 6px 0 10px;
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.hero-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  font-size: 13.5px;
+}
+
+.swatch-key i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: 0;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 1px;
+  margin: 16px 0 12px;
+  padding: 3px;
+  border: 2px solid var(--marking);
+  border-radius: 10px;
+  background: var(--asphalt-line);
+  background-clip: content-box;
+  max-width: 920px;
+}
+
+.board > div {
+  background: var(--asphalt);
+}
+
+.board-head,
+.board-foot {
+  grid-column: 1 / -1;
+  padding: 8px 16px;
+  font-size: 13.5px;
+}
+
+.board-head {
+  border-radius: 6px 6px 0 0;
+}
+
+.board-foot {
+  border-radius: 0 0 6px 6px;
+  color: var(--marking-dim);
+}
+
+.board-col {
+  padding: 12px 16px 14px;
+}
+
+.board-label {
+  font-size: 12.5px;
+  color: var(--marking-dim);
+}
+
+.board-value {
+  margin-top: 4px;
+  font-size: 27px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.board-value small {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--marking-dim);
+}
+
+.board-value .from {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--marking-dim);
+}
+
+.board-value .arrow {
+  margin: 0 6px;
+  font-size: 16px;
+  color: var(--amber);
+}
+
+.board-delta {
+  margin-top: 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.board-delta .muted {
+  font-weight: 400;
+}
+
+/* section headings: a rule above instead of below, number in amber */
+.md-body h2 {
+  margin: 34px 0 4px;
+  padding: 18px 0 0;
+  border-bottom: 0;
+  border-top: 1px solid var(--asphalt-line);
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.sec-n {
+  display: inline-block;
+  min-width: 1.6em;
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.md-body .lede,
+.nb .md-body h2 + p.lede {
+  margin: 2px 0 6px;
+  color: var(--marking-dim);
+}
+
+.md-body .note.covid {
+  margin: 10px 0;
+  max-width: 920px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* folded explanation */
+details.more {
+  margin: 4px 0 8px;
+  font-size: 13px;
+}
+
+details.more > summary {
+  display: inline-block;
+  cursor: pointer;
+  color: var(--marking-dim);
+  list-style: none;
+  padding: 2px 0;
+}
+
+details.more > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.more > summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 1.1em;
+  transition: transform 0.15s;
+}
+
+details.more[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+details.more > summary:hover {
+  color: var(--marking);
+}
+
+details.more > .more-body {
+  margin: 4px 0 8px 1.1em;
+  padding-left: 12px;
+  border-left: 2px solid var(--asphalt-line);
+  color: var(--marking-dim);
+  line-height: 1.55;
+  max-width: 80ch;
+}
+
+details.more > .more-body p,
+details.more > .more-body ul {
+  margin: 4px 0;
+}
+
+details.more.data-table > summary {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* figure cells: only Out[n] remains, the caption is a quiet line */
+.cell.fig .row-out {
+  margin-top: 0;
+}
+
+.output-body > .fig-cap:first-child {
+  margin: 6px 0 4px;
+}
+
+.output-body .card > details.more {
+  margin: 0 0 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  details.more > summary::before {
+    transition: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .md-body h1 {
+    font-size: 26px;
+  }
+
+  .board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .board-col {
+    padding: 10px 12px;
+  }
+
+  .board-value {
+    font-size: 21px;
+    white-space: normal;
+  }
+}
