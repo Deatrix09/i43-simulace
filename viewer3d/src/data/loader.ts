@@ -8,7 +8,7 @@ import type {
   VehicleTable,
 } from './types';
 
-/** Fallback when public/runs/index.json is missing (only the versioned sample exists). */
+/** Fallback when public/runs/index.json is missing or empty (only the versioned sample exists). */
 export const SAMPLE_ENTRY: RunIndexEntry = {
   id: 'sample_S0',
   label: 'S0 (ukázka)',
@@ -51,9 +51,8 @@ export async function loadIndex(fetcher: Fetcher): Promise<RunIndexEntry[]> {
   try {
     const text = new TextDecoder().decode(await fetcher('index.json'));
     const runs = (JSON.parse(text) as { runs: RunIndexEntry[] }).runs;
-    if (runs.length > 0) {
-      return runs.some((r) => r.id === SAMPLE_ENTRY.id) ? runs : [SAMPLE_ENTRY, ...runs];
-    }
+    // the sample is only a fallback: exported runs replace it in the list
+    if (runs.length > 0) return runs;
   } catch {
     // no index.json: the static sample is always available
   }

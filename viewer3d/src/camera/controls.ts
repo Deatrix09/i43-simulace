@@ -74,7 +74,11 @@ export class CameraRig {
         up: 95,
       },
     };
-    const v = views[p];
+    this.look(views[p]);
+  }
+
+  /** Camera `back` m behind, `side` m beside (− = left) and `up` m above stationing `s`. */
+  look(v: { s: number; back: number; side: number; up: number }): void {
     const target = this.frame.position(v.s, this.layout.right(v.s) - 3, this.tmp, 0);
     const t = this.frame.tangent(v.s, this.tmp2);
     this.controls.target.copy(target);

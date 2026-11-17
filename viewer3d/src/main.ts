@@ -23,7 +23,7 @@ import {
 import { Hud } from './ui/hud';
 import { vehicleIcon } from './ui/icons';
 import { VehicleCard } from './ui/vehicleCard';
-import { Panel } from './ui/panel';
+import { DEFAULT_EXAGGERATION, Panel } from './ui/panel';
 import { fetchCatalog, SimPanel } from './ui/simPanel';
 
 const RUNS_BASE = './runs/';
@@ -77,7 +77,7 @@ class App {
   world: World | null = null;
   colorMode: ColorMode = 'kind';
   labels = true;
-  exaggeration = 1;
+  exaggeration = DEFAULT_EXAGGERATION;
   selectedId = -1;
   hoveredId = -1;
   private hoverAt: [number, number] | null = null;
@@ -155,6 +155,7 @@ class App {
     if (stress > 0 && this.world) this.world.sampler.stressTarget = stress;
     const view = params.get('view') as CameraPreset | null;
     this.rig.preset(view ?? 'overview');
+    if (view) this.panel.state.view = view;
     this.ready = true;
     requestAnimationFrame((t) => this.loop(t));
   }
@@ -677,6 +678,8 @@ const api = {
       if (st.kind[i] === code) out.push({ id: st.id[i], s: st.s[i] });
     return out.sort((a, b) => Math.abs(a.s - s) - Math.abs(b.s - s));
   },
+  /** Camera at stationing s (screenshots of one place, e.g. the start of the climbing lane). */
+  look: (s: number, back = 60, side = -30, up = 45) => app.rig.look({ s, back, side, up }),
   /** Manifest of the run shown now (checks after a simulation from the panel). */
   manifest: () => app.world!.run.manifest,
 };

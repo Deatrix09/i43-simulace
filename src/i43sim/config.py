@@ -137,6 +137,17 @@ class LaneConfig(_Cfg):
         description="share of heavy vehicles and buses that do use the left (climbing) lane "
         "and stay there until the merge, despite trucks_keep_right [-]",
     )
+    entry_by_type: bool = Field(
+        default=True,
+        description="at P2 the single lane continues as the LEFT lane: slow vehicles (trucks, "
+        "buses) turn right into the climbing lane, the others go straight on (left); "
+        "false = everybody stays right (single lane = right lane, older model)",
+    )
+    light_keep_right: bool = Field(
+        default=False,
+        description="light vehicles return right whenever safe (asymmetric rule); false = "
+        "they stay in the left (through) lane unless it is blocked",
+    )
 
 
 class MergeConfig(_Cfg):

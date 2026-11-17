@@ -88,8 +88,11 @@ def test_strict_zip_alternates_and_gap_merging_does_not() -> None:
     gaps = _run("S0")
     strict = _run("S10")
     assert gaps.zip_merges > 100 and strict.zip_merges > 100
-    assert strict.zip_left_run_mean < 1.3  # practically 1:1
-    assert strict.zip_switch_share > 0.85
+    # practically 1:1; since cars go straight on into the left lane at P2 (lanes.entry_by_type)
+    # more of them arrive from the left, and with nobody waiting on the right two left cars
+    # may follow each other – runs stay far below the gap-merging model
+    assert strict.zip_left_run_mean < 1.8
+    assert strict.zip_switch_share > 0.65
     assert gaps.zip_left_run_mean > 2 * strict.zip_left_run_mean
     # the other random streams stay paired: same arrivals at the entry
     assert gaps.n_arrivals == strict.n_arrivals

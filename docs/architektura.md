@@ -352,7 +352,8 @@ kontroluje, že čtvrthodiny dávají hodinové součty. Hodinové intenzity ani
 | parametr | hodnota | zdroj |
 |---|---|---|
 | pravidla přejíždění | T1 gap < l, T2 gap_o > l_o, T3 gap_o,back > l_o,back, T4 rand < p_change | Rickert et al. 1996 |
-| varianta | asymetrická: návrat vpravo, kdykoli je bezpečný (bez T1) | Rickert 1996; jízda vpravo dle zákona 361/2000 |
+| varianta | asymetrická: návrat vpravo, kdykoli je bezpečný (bez T1) – platí pro kamiony a autobusy; osobní auta a dodávky zůstávají v levém (průběžném) pruhu a doprava jdou jen s podnětem T1 (`lanes.light_keep_right: false`) | Rickert 1996; jízda vpravo dle zákona 361/2000; vlastní pozorování 11/2026 |
+| vjezd do stoupacího pruhu (P2) | jediný pruh z Lažan pokračuje rovně jako **levý** pruh (IP 20); pomalá vozidla (kamiony, autobusy) odbočí doprava, ostatní jedou rovně; jiný pruh vezme vozidlo jen tehdy, je-li jeho pruh hned za P2 plný a druhý volný (`lanes.entry_by_type`) | vlastní pozorování 11/2026: „při koloně nebo kamionech vpravo jedou auta vždy vlevo“ |
 | l = l_o | v + 1 buňka | Rickert 1996 |
 | l_o,back | v_max nejrychlejšího typu v buňce | Rickert 1996 (l_o,back = v_max) |
 | p_change | 0,5 | Rickert 1996 testují 1 a 0,5; 0,5 tlumí „ping-pong“ ~5×, tok téměř beze změny |
@@ -360,6 +361,11 @@ kontroluje, že čtvrthodiny dávají hodinové součty. Hodinové intenzity ani
 | zóna zipu | posledních 157,8 m před koncem pruhu | vyznačené spojení P3–P4 v `usek.json` |
 | předčasné zařazení | zákaz vjezdu + povinné zařazení posledních 402 m | InTrans 2015, s. 29 (¼ míle) |
 | povinné zařazení | bez T1/T4; cílové buňky volné a gap_o,back ≥ v následníka | volba modelu – následník v NaSch v tomtéž kroku přibrzdí, kolize nehrozí |
+
+Jediný pruh před P2 se v NaSch krokuje zvlášť (ne jako pravý pruh): čelní vozidlo jednopruhu
+jede za vozidlem v pruhu, do kterého míří (nebo za tím, kdo ještě zadkem stojí v jednopruhu),
+a po projetí P2 je v tom pruhu. Kolona kamionů v pravém pruhu proto neblokuje auta za nimi
+(dřívější model je nechal stát v jednopruhu, dokud se pravý pruh neuvolnil).
 
 Změna pruhu je samostatný dílčí krok před NaSch ve dvou průchodech (vlevo → vpravo včetně
 povinných zařazení, pak vpravo → vlevo), aby se protisměrné přesuny nemohly srazit. Konec
@@ -628,8 +634,9 @@ bez II/379, špička 60 stisků/h, bez stisků z autobusů):
 |---|---|---|
 | okno | zahřívání 5:45–6:00, měří se **6:00–10:00** (4 h) | zadavatel |
 | podíl kamionů (`demand.heavy_share`) | ze sčítání (null): ráno ~8 % těžkých (~5,6 % souprav, ~2,3 % sólo), ~82 % osobních aut | CSD 2025 × TP 189; 13 % bylo podle zadavatele moc |
-| časový násobek poptávky (`demand.scale_profile`) | 5:45–6:45 ×1,4; **6:45–8:15 ×1,95**; 8:15–9:00 ×1,3; 9:00–10:00 ×1,0 | špička ~1 200 voz/h jako S7 1 200 a „nejméně 9–10, nejvíc 6:45–8:15“ zadal zadavatel; ostatní hodnoty předpoklad |
+| časový násobek poptávky (`demand.scale_profile`) | 5:45–6:45 ×1,4; **6:45–8:15 ×2,05**; 8:15–9:00 ×1,45; 9:00–10:00 ×1,0 | špička ~1 260 voz/h (zadavatel 11/2026, dříve ×1,95 a ×1,3) a „nejméně 9–10, nejvíc 6:45–8:15“ zadal zadavatel; ostatní hodnoty předpoklad |
 | poptávka po 8:45 | hodinové hodnoty `vstupy.demand.hourly` (TP 189), stejné ve 4 čtvrthodinách | kvartálový profil v datech končí 8:45 |
+| stání autobusu na zastávce (`buses.dwell_time_s`) | 30–50 s (rovnoměrně) | zadavatel 11/2026 (dříve 15–40 s z `vstupy.json`); předpoklad, doměřit |
 
 Výsledná poptávka je 641 voz/h v 6:00, 1 123–1 235 voz/h v 6:45–8:15 (průměr ~1 200), ~815 voz/h v 8:15–9:00
 a 605 voz/h v 9:00–10:00. Test `test_demand_time_factors_and_extension_to_10` hlídá, že

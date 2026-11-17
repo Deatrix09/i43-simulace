@@ -49,7 +49,7 @@ def default_assumptions() -> list[Assumption]:
         Assumption("signal.pedestrian_peak_rate_per_h", "chodci u P6 ve špičce [skupin/h]",
                    "60", "240"),
         Assumption("demand.scale_profile", "poptávka ve špičce 6:45–8:15 [násobek]",
-                   _peak_profile(1.6), _peak_profile(2.2), "1,6 / 2,2 (výchozí 1,95)"),
+                   _peak_profile(1.6), _peak_profile(2.2), "1,6 / 2,2 (výchozí 2,05)"),
         Assumption("signal.red_duration_s", "délka červené [s]", "14", "20",
                    "naměřeno 17 s (Londin 2022)"),
         Assumption("signal.min_green_gap_s", "min. odstup červených [s]", "20", "60"),

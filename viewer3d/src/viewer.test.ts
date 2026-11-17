@@ -36,7 +36,12 @@ describe('loader', () => {
       expect(run.vehicles.kind[run.frames.id[r]]).toBe(run.frames.kind[r]);
     }
     expect(seriesAt(run.series, 'on_road', 4500)).toBeGreaterThan(0);
-    expect((await loadIndex(fsFetcher)).some((r) => r.id === 'sample_S0')).toBe(true);
+    const missing: Fetcher = () => Promise.reject(new Error('404'));
+    expect((await loadIndex(missing)).map((r) => r.id)).toEqual(['sample_S0']);
+    const one = { ...SAMPLE_ENTRY, id: 'S0_seed43' };
+    const indexed: Fetcher = () =>
+      Promise.resolve(new TextEncoder().encode(JSON.stringify({ runs: [one] })).buffer);
+    expect((await loadIndex(indexed)).map((r) => r.id)).toEqual(['S0_seed43']);
   });
 
   it('column views respect offsets and types', () => {
@@ -85,6 +90,18 @@ describe('road', () => {
     expect(layout.climbFraction(1781.7)).toBe(1);
     expect(layout.climbFraction((1781.7 + 1939.5) / 2)).toBeCloseTo(0.5, 2);
     expect(layout.laneCentre(1500, 0)).toBeGreaterThan(layout.laneCentre(1500, 1));
+    // climbing lane added on the right: centre line, opposite lane and the through (left)
+    // lane run straight across P2, only the right edge moves out
+    for (const s of [1200, 1240, 1247.7, 1500]) {
+      expect(layout.centreLine(s)).toBe(0);
+      expect(layout.left(s)).toBe(-3.5);
+    }
+    expect(layout.laneCentre(1500, 1)).toBe(layout.laneCentre(1200, 0));
+    expect(layout.laneCentre(1240, 0)).toBe(layout.laneCentre(1200, 0)); // taper: single lane
+    expect(layout.right(1500)).toBeCloseTo(layout.right(1200) + 3.5, 6);
+    // the left lane is squeezed out in P3–P4, lane 0 ends on the single-lane line again
+    expect(layout.laneLine(1781.7)).toBeCloseTo(3.5, 6);
+    expect(layout.laneCentre(1939.6, 0)).toBeCloseTo(layout.laneCentre(1200, 0), 6);
   });
 
   it('places every key point at its GPS position (±2 m)', () => {

@@ -56,6 +56,14 @@ lanes:
   heavy_left_share: 0.25          # PŘEDPOKLAD – vlastní pozorování (11/2026): část kamionů a
                                   # autobusů jede v levém stoupacím pruhu a zařadí se až na konci;
                                   # podíl neměřen, doměřit
+  entry_by_type: true             # vlastní pozorování (11/2026): jeden pruh z Lažan pokračuje
+                                  # v P2 rovně jako LEVÝ pruh (značka IP 20), doprava do
+                                  # stoupacího pruhu odbočují pomalá vozidla (kamiony, autobusy).
+                                  # Kolona v pravém pruhu proto auta neblokuje – jedou vlevo.
+                                  # false = všichni vjedou vpravo (dřívější model)
+  light_keep_right: false         # osobní a dodávky se z levého (průběžného) pruhu nevracejí
+                                  # doprava, jen když je levý pruh zablokovaný; vpravo se drží
+                                  # kamiony a autobusy (pozorování 11/2026)
 
 merge:
   strategy: zip                   # zadání: zip = střídání až na konci pruhu; S3 porovná obě.
@@ -103,7 +111,8 @@ signal:
 
 buses:
   enabled: true
-  dwell_time_s: [15, 40]          # vstupy.buses.dwell_time_s: návrh – doměřit
+  dwell_time_s: [30, 50]          # zadavatel 11/2026: stání 30–50 s (vstupy navrhovaly 15–40 s)
+                                  # – PŘEDPOKLAD, doměřit
   bay_capacity:                   # zastávky v zálivu (vlastní pozorování 11/2026), počet autobusů
     "Lažany, rozcestí Újezd": 1   # zastávka na znamení v zálivu (pozorování); kapacita: předpoklad
     "Lažany": 1                   # záliv – kapacita 1 autobus: předpoklad
@@ -179,13 +188,13 @@ demand:
   mix: profile                    # podíly typů z čtvrthodinového profilu
   # Časový násobek poptávky navíc ke `scale` (profil TP 189 × CSD podceňuje ranní špičku na
   # dojížďkové trase; kolona do Lažan vzniká až při ~1 200–1 300 voz/h, viz oddíl 12).
-  # Špička: zadavatel (11/2026) chce ~1 200 voz/h jako S7 1 200 – základ 6:45–8:15 je v průměru
-  # ~613 voz/h, ×1,95 → 1 120–1 235 voz/h (průměr ~1 200). Ostatní hodnoty jsou PŘEDPOKLAD tak,
-  # aby nejnižší poptávka byla 9–10 h a nejvyšší 6:45–8:15.
+  # Špička: zadavatel (11/2026) – základ 6:45–8:15 je v průměru ~613 voz/h, ×2,05 →
+  # 1 180–1 300 voz/h (průměr ~1 260); 8:15–9:00 ×1,45 → ~900–910 voz/h (dříve ×1,95 a ×1,3).
+  # Ostatní hodnoty jsou PŘEDPOKLAD tak, aby nejnižší poptávka byla 9–10 h a nejvyšší 6:45–8:15.
   scale_profile:
     - ["05:45", "06:45", 1.4]
-    - ["06:45", "08:15", 1.95]
-    - ["08:15", "09:00", 1.3]
+    - ["06:45", "08:15", 2.05]
+    - ["08:15", "09:00", 1.45]
     - ["09:00", "10:00", 1.0]
 
 speed_limits:

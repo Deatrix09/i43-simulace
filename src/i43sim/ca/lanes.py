@@ -29,10 +29,22 @@ Driver heterogeneity (own observation on I/43, 11/2026; shares are assumptions):
   the mandatory zone, with the relaxed "mandatory" gaps (the follower brakes),
 * **heavy vehicles using the left lane** (``left_heavy``) ignore ``trucks_keep_right`` and
   do not return right voluntarily – they stay left until the mandatory merge.
+* **light vehicles stay left** (``keep_right``): the left lane is the through lane (it
+  continues the single lane from Lažany, sign IP 20), so only slow vehicles (trucks, buses)
+  return right whenever it is safe; cars move right only when their lane is blocked
+  (own observation 11/2026: with trucks or a queue on the right, cars always go left).
 * **strict zip 1:1** (``admits``): a forced merge (mandatory or cut-in) may only squeeze in
   front of a right-lane follower who admits it. A zip-compliant driver admits one vehicle
   and then closes up (he does not admit when the vehicle directly ahead of him came from
   the left); without ``admits`` every follower admits (merging into any gap).
+
+Entry at P2 (:func:`entry_lane`): the single lane before P2 splits into the left (through)
+lane and the right (climbing) lane. The vehicle at the head of the single lane drives on
+towards its lane – slow vehicles to the right, the others straight on to the left. It takes
+a lane only if it fits in it completely past P2 (otherwise its rear would stay in the single
+lane and block everybody behind); when only the other lane has room, it takes that one. A
+full right lane therefore never blocks cars behind the trucks: they continue left, and a
+truck that does not fit into the full right lane continues left too.
 
 The sub-step runs before the NaSch update, in two sequential passes (left → right incl.
 mandatory merges, then right → left) so opposite moves never conflict. Lateral moves keep
@@ -213,6 +225,44 @@ class LaneChangeStats:
     cut_ins: int = 0
 
 
+def entry_lane(
+    fleet: Fleet, i: int, lane_start_cell: int, prefer_right: bool
+) -> tuple[int, int | None]:
+    """Lane for vehicle ``i`` – the head of the single lane before P2 – and its obstacle.
+
+    The leader of the single-lane head is the nearest vehicle ahead in the lane it is
+    heading for, or any vehicle still partly in the single lane (rear before P2).
+
+    Returns:
+        The lane it will enter and the cell it must stop before: the rear of its leader,
+        ``None`` (free road) or ``lane_start_cell`` when neither lane has room for the whole
+        vehicle past P2 – it waits in the single lane instead of stopping half-way.
+    """
+    x, length, lane = fleet.head_cell, fleet.length_cells, fleet.lane
+    rear = x - length + 1
+    ahead = x > x[i]
+    straddle = ahead & (rear < lane_start_cell)
+
+    def leader_rear(target: int) -> int | None:
+        r = rear[ahead & ((lane == target) | straddle)]
+        return int(r.min()) if r.size else None
+
+    def fits(block: int | None) -> bool:
+        """Room for the whole vehicle past P2 (it does not stay in the single lane)."""
+        return block is None or block - lane_start_cell >= int(length[i])
+
+    want = RIGHT if prefer_right else LEFT
+    other = LEFT if prefer_right else RIGHT
+    b_want, b_other = leader_rear(want), leader_rear(other)
+    if fits(b_want):
+        return want, b_want
+    if fits(b_other):  # its lane is full right at P2, the other one has room
+        return other, b_other
+    # neither lane has room for the whole vehicle: wait before P2 (do not stop half-way),
+    # behind whoever is still partly in the single lane
+    return want, lane_start_cell if b_want is None else min(b_want, lane_start_cell)
+
+
 def lane_change_step(
     fleet: Fleet,
     vmax_lookback: IntArray,
@@ -223,6 +273,7 @@ def lane_change_step(
     cut_in: BoolArray | None = None,
     left_heavy: BoolArray | None = None,
     admits: BoolArray | None = None,
+    keep_right: BoolArray | None = None,
 ) -> LaneChangeStats:
     """Apply one lane-change sub-step to ``fleet`` in place.
 
@@ -237,6 +288,8 @@ def lane_change_step(
         left_heavy: Per-vehicle flag of heavy vehicles that use the left lane.
         admits: Per-vehicle flag: as a right-lane follower, lets a forced merge in front of
             him (strict zip); ``None`` = everybody does.
+        keep_right: Per-vehicle flag: returns right whenever safe (asymmetric rule); the
+            others need an incentive (own lane blocked). ``None`` = everybody.
 
     Returns:
         Changes to the left / right, how many were mandatory and how many were cut-ins.
@@ -267,12 +320,26 @@ def lane_change_step(
         must = x[left] >= merge.mandatory_from_cell
         early_cut = cut[left] & ~must & (x[left] >= merge.cut_in_start)
         safe = (g.ahead > v[left] + extra) & (g.back > vmax_back[left])
+        blocked_own = own < v[left] + extra
         incentive = (
-            np.ones(left.size, dtype=bool)
-            if params.rule_set == "asymmetric"
-            else own < v[left] + extra
+            np.ones(left.size, dtype=bool) if params.rule_set == "asymmetric" else blocked_own
         )
-        voluntary = incentive & safe & (u_right[left] < params.p_change) & ~stay_left[left]
+        if keep_right is not None:
+            incentive &= keep_right[left] | blocked_own
+        # a voluntary move right only once the whole vehicle is past P2 – with its rear still
+        # in the single lane it would block everybody behind (they continue left)
+        whole = x[left] - length[left] + 1 >= merge.lane_start_cell
+        # … and not in front of a right-lane vehicle still entering at P2 (it would get stuck
+        # with its rear in the single lane)
+        foll = g.back_idx
+        entering = np.zeros(left.size, dtype=bool)
+        has_f = foll >= 0
+        r_idx = right[foll[has_f]]
+        entering[has_f] = x[r_idx] - length[r_idx] + 1 < merge.lane_start_cell
+        voluntary = (
+            incentive & safe & whole & ~entering & (u_right[left] < params.p_change)
+            & ~stay_left[left]
+        )  # fmt: skip
         squeeze = (g.ahead >= 0) & (g.back >= g.v_back)  # target free, follower can brake
         if admits is not None:
             foll = g.back_idx

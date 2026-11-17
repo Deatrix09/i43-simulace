@@ -46,6 +46,8 @@ export class SimPanel {
   private running = false;
   private paramsOpen = false;
   private presetsOpen = false;
+  /** the folder starts folded (running a simulation is the less common task) */
+  private open = false;
   private readonly store = new PresetStore();
   /** the newest PRESETS_SHOWN run presets (offered in the list) */
   private presets: Preset[] = [];
@@ -92,13 +94,15 @@ export class SimPanel {
 
   /** (Re)build the folder – lil-gui cannot replace select options in place. */
   private build(): void {
-    const wasOpen = !this.folder._closed;
     this.folder.destroy();
     this.folder = this.gui.addFolder('Simulace');
-    // place it right below „Běh“ (lil-gui appends folders at the end)
-    const anchor = this.gui.folders.find((x) => x._title === 'Přehrávání');
+    // place it above „Export“ (lil-gui appends folders at the end)
+    const anchor = this.gui.folders.find((x) => x._title === 'Export');
     if (anchor) this.gui.$children.insertBefore(this.folder.domElement, anchor.domElement);
-    if (!wasOpen) this.folder.close();
+    if (!this.open) this.folder.close();
+    this.folder.onOpenClose((x) => {
+      if (x === this.folder) this.open = !x._closed;
+    });
     const f = this.folder;
     const cat = this.catalog;
     if (!cat) {

@@ -208,27 +208,38 @@ export class RoadLayout {
     return s >= this.p2 && s < this.p4 ? 2 : 1;
   }
 
-  left(s: number): number {
-    return (-(2 + this.climbFraction(s)) * LANE_W) / 2;
+  /*
+   * Cross-section like a real climbing lane (sign IP 20): the centre line and the opposite
+   * lane run straight on the axis, the road widens only to the right. At P2 the through lane
+   * continues straight as the left lane (1) and the climbing lane (0) is added on the right
+   * – a vehicle staying in lane 0 turns right into it. In P3–P4 the left lane is squeezed out
+   * between the centre line and lane 0 (OSM: merge_to_right) and lane 0 returns to the axis.
+   */
+
+  left(_s: number): number {
+    return -LANE_W;
   }
 
   right(s: number): number {
-    return ((2 + this.climbFraction(s)) * LANE_W) / 2;
+    return LANE_W * (1 + this.climbFraction(s));
   }
 
-  /** Line between the opposite lane and our direction. */
-  centreLine(s: number): number {
-    return this.left(s) + LANE_W;
+  /** Line between the opposite lane and our direction (always on the axis). */
+  centreLine(_s: number): number {
+    return 0;
   }
 
-  /** Line between lane 1 and lane 0 (only where the climbing lane exists). */
+  /** Line between lane 1 and lane 0: straight up to P3, then it moves to the centre line. */
   laneLine(s: number): number {
-    return this.right(s) - LANE_W;
+    return s <= this.p3 ? LANE_W : this.right(s) - LANE_W;
   }
 
   laneCentre(s: number, lane: number): number {
-    if (lane === 0) return this.right(s) - LANE_W / 2;
-    return this.centreLine(s) + (this.climbFraction(s) * LANE_W) / 2;
+    // before P2 lane 0 is the single lane: vehicles stay on it (most go straight on to the
+    // left lane); one that enters the right lane slides over as it passes P2
+    if (lane === 0 && s < this.p2) return LANE_W / 2;
+    if (lane === 0) return LANE_W / 2 + this.climbFraction(s) * LANE_W;
+    return s <= this.p3 ? LANE_W / 2 : (this.climbFraction(s) * LANE_W) / 2;
   }
 }
 
@@ -372,14 +383,24 @@ export function buildRoad(m: Manifest, frame: RoadFrame, layout: RoadLayout): Ro
   );
   group.add(new THREE.Mesh(road, asphalt));
 
-  // solid lines: both edges and the centre line
+  // solid lines: both edges and the centre line (ribbons, so the right edge follows the
+  // taper of the climbing lane smoothly)
   const lines = new QuadBatch(frame);
-  const solid = (lat: (s: number) => number) => {
-    for (let s = 0; s < L; s += 2) {
-      const e = Math.min(L, s + 2);
-      lines.add(s, e, lat(s) - 0.075, lat(s) + 0.075, 0.07);
-    }
-  };
+  const solid = (lat: (s: number) => number) =>
+    group.add(
+      new THREE.Mesh(
+        ribbon(
+          frame,
+          0,
+          L,
+          1,
+          (s) => lat(s) - 0.075,
+          (s) => lat(s) + 0.075,
+          0.07,
+        ),
+        white,
+      ),
+    );
   solid((s) => layout.left(s) + 0.3);
   solid((s) => layout.right(s) - 0.3);
   solid((s) => layout.centreLine(s));

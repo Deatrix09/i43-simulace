@@ -47,7 +47,15 @@ from numpy.typing import NDArray
 import i43sim
 from i43sim import units
 from i43sim.ca.grade import GradeParams, apply_climb_cap, climb_cap_cells, draw_climb_speed_kmh
-from i43sim.ca.lanes import LaneChangeParams, MergeParams, MergeStrategy, lane_change_step
+from i43sim.ca.lanes import (
+    LEFT,
+    RIGHT,
+    LaneChangeParams,
+    MergeParams,
+    MergeStrategy,
+    entry_lane,
+    lane_change_step,
+)
 from i43sim.ca.nasch import FREE_GAP, step_open
 from i43sim.config import SimulationConfig
 from i43sim.events.accesses import Access, OncomingStream, opposite_share, scaled_profile
@@ -273,6 +281,9 @@ class SimulationEngine:
         self.heavy_by_kind = np.zeros(n_kinds, dtype=bool)
         for kind, vt in self.types.items():
             self.heavy_by_kind[int(kind)] = vt.is_heavy
+        # slow vehicles: use the climbing (right) lane and return right whenever safe
+        self.slow_by_kind = self.heavy_by_kind.copy()
+        self.slow_by_kind[int(VehicleKind.AUTOBUS)] = True
         self.grade: GradeParams | None = None
         if cfg.grade.enabled:
             g = cfg.grade
@@ -688,6 +699,8 @@ class SimulationEngine:
                 f, self.vmax_lookback, self.heavy_by_kind[f.kind], self.lane_params, self.merge,
                 self.streams.ca, cut_in=(f.trait & TRAIT_CUT_IN) > 0,
                 left_heavy=(f.trait & TRAIT_LEFT_HEAVY) > 0, admits=self._zip_admits(f),
+                keep_right=None if self.config.lanes.light_keep_right
+                else self.slow_by_kind[f.kind] & ((f.trait & TRAIT_LEFT_HEAVY) == 0),
             )  # fmt: skip
             self.metrics.on_lane_changes(
                 t_s, stats.to_left + stats.to_right, stats.mandatory, stats.cut_ins
@@ -721,22 +734,33 @@ class SimulationEngine:
             )
             x_new = f.head_cell.copy()
             v_new = f.speed.copy()
-            for lane in (0, 1):
-                m = f.lane == lane
+            single, entry = self._single_lane(f)
+            groups = [
+                (f.lane == 0) & ~single,  # right lane (and the single lane after P4)
+                f.lane == 1,  # left lane P2–P4
+                single,  # single lane before P2 (only with entry_by_type)
+            ]
+            for g, m in enumerate(groups):
                 if not m.any():
                     continue
                 cells = []
                 if red and self.signal is not None:
                     cells.append(self.signal.cell)
-                if lane == 1 and self.merge is not None:
+                if g == 1 and self.merge is not None:
                     cells.append(self.merge.lane_end_cell)
-                if lane == 0:
+                if g != 1:
                     cells.extend(lane0_blocks)
+                if g == 2 and entry is not None and entry[1] is not None:
+                    cells.append(entry[1])  # leader in the lane it heads for
                 blocked = np.unique(np.array(cells, dtype=np.int64))
                 x_new[m], v_new[m] = step_open(
                     f.head_cell[m], f.speed[m], f.length_cells[m], vmax[m], f.p_slowdown[m],
                     blocked, self.streams.ca,
                 )  # fmt: skip
+            if entry is not None and self.merge is not None:
+                # the single-lane head that passed P2 is now in the lane it headed for
+                crossed = single & (x_new >= self.merge.lane_start_cell)
+                f.lane = np.where(crossed, entry[0], f.lane).astype(np.int64)
             if self.merge is not None:
                 self._record_merge_passes(t_s, f, x_new)
             f.n_stops = f.n_stops + ((f.speed > 0) & (v_new == 0))
@@ -801,6 +825,24 @@ class SimulationEngine:
             )
         if self.recorder is not None:
             self.recorder.record(k, t_s, self.fleet)
+
+    def _single_lane(self, f: Fleet) -> tuple[NDArray[np.bool_], tuple[int, int | None] | None]:
+        """Vehicles in the single lane before P2 and the lane choice of its head vehicle.
+
+        With ``lanes.entry_by_type`` the single lane continues as the left lane: it is stepped
+        apart from the right lane, so a queue in the right (climbing) lane does not block the
+        cars behind it (see :func:`i43sim.ca.lanes.entry_lane`).
+        """
+        none = np.zeros(f.size, dtype=bool)
+        if self.merge is None or not self.config.lanes.entry_by_type:
+            return none, None
+        single = (f.lane == RIGHT) & (f.head_cell < self.merge.lane_start_cell)
+        if not single.any():
+            return single, None
+        i = int(np.flatnonzero(single)[-1])  # sorted by head: the last one leads
+        slow = bool(self.slow_by_kind[int(f.kind[i])]) and not int(f.trait[i]) & TRAIT_LEFT_HEAVY
+        lane, block = entry_lane(f, i, self.merge.lane_start_cell, prefer_right=slow)
+        return single, (LEFT if lane == LEFT else RIGHT, block)
 
     def _bus_indices(self, f: Fleet) -> list[int]:
         """Fleet indices of timetable buses."""
