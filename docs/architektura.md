@@ -358,7 +358,9 @@ kontroluje, že čtvrthodiny dávají hodinové součty. Hodinové intenzity ani
 | l_o,back | v_max nejrychlejšího typu v buňce | Rickert 1996 (l_o,back = v_max) |
 | p_change | 0,5 | Rickert 1996 testují 1 a 0,5; 0,5 tlumí „ping-pong“ ~5×, tok téměř beze změny |
 | kamiony | nepřejíždějí doleva | zadání („kamiony se drží vpravo“) |
-| zóna zipu | posledních 157,8 m před koncem pruhu | vyznačené spojení P3–P4 v `usek.json` |
+| zóna zipu | posledních 157,8 m před koncem pruhu: do levého pruhu se už nevjíždí | vyznačené spojení P3–P4 v `usek.json` |
+| místo zipu | posledních 30 m před koncem pruhu (P4): tady se auta zleva zařazují, do té doby jedou oba pruhy (`merge.zip_merge_m`) | pravidlo zipu („bezprostředně před koncem pruhu“), zákon 361/2000 Sb.; volba modelu 4 buňky |
+| zip 1:1 | 85 % řidičů v pravém pruhu pustí jedno auto zleva a pak mezeru zavře, 15 % nepustí nikoho (`merge.zip_compliance: 0.85`) | vlastní pozorování 11/2026 |
 | předčasné zařazení | zákaz vjezdu + povinné zařazení posledních 402 m | InTrans 2015, s. 29 (¼ míle) |
 | povinné zařazení | bez T1/T4; cílové buňky volné a gap_o,back ≥ v následníka | volba modelu – následník v NaSch v tomtéž kroku přibrzdí, kolize nehrozí |
 
@@ -589,12 +591,16 @@ i v panelu „Simulace“ přehrávače.
 | řidiči se „vřezávají“ zprava už před zipem | `ca.lanes`: řidič s `TRAIT_CUT_IN` se od `cut_in_distance_m` před zónou zipu (P3) zařazuje jako při povinném zařazení. Stačí mu volné buňky a vozidlo za ním musí stihnout zabrzdit (`gap ≥ v_back`), takže brzdí to za ním. | `merge.cut_in_share` 0,15; `cut_in_distance_m` 150 m | pozorování; podíl předpoklad |
 | kamiony a autobusy jedou levým stoupacím pruhem a zařadí se až na konci | `TRAIT_LEFT_HEAVY`: těžké vozidlo nebo autobus smí přes `trucks_keep_right` vlevo (předjíždí pomalejší kamion) a dobrovolně se nevrací, zařadí se až v zóně zipu | `lanes.heavy_left_share` 0,25 | pozorování; podíl předpoklad |
 | semafor je v 6:45–8:00 častější (škola, autobusy) | špička stisků 6:45–8:00 se 120 stisky/h. K tomu cestující, kteří vystoupí z autobusu na zastávce Lipůvka (40 m za přechodem), dojdou zpět a s pravděpodobností 0,7 stisknou tlačítko 15–45 s po zastavení. | `signal.pedestrian_peak_*`, `bus_press_*` | pozorování; četnosti předpoklad |
-| auta z vedlejší silnice zprava (II/379 od Tišnova, P7) a ochota je pouštět | samostatný Poissonův proud ve frontě u STOP. Vozidlo vjede, když jsou buňky volné a vozidlo za ním nemusí brzdit (`side_entry_ok`). Nejbližší vozidlo před zaústěním (do 30 m), které může zastavit a má `TRAIT_COURTEOUS`, zastaví a pustí jedno auto i na zelenou. | `side_road.*`: kamion/bus 0,3, ostatní 0,03 | intenzita z dat, ochota předpoklad |
+| auta z vedlejší silnice zprava (II/379 od Tišnova, P7) a ochota je pouštět | samostatný Poissonův proud ve frontě u STOP. Vozidlo vjede, když jsou buňky volné a vozidlo za ním nemusí brzdit (`side_entry_ok`). Nejbližší vozidlo před zaústěním (do 30 m), které může zastavit a má `TRAIT_COURTEOUS`, zastaví a pustí jedno auto i na zelenou. | `side_road.*`: přítok 29 % hlavního proudu, kamion/bus 0,3, ostatní 0,03 | intenzita i ochota předpoklad (CSD dává jen 14,3 %) |
 
-**Intenzita přítoku z II/379 je z dat.** Úsek CSD 2025 6-0360 (mezi zaústěním II/379 od
-Tišnova a vyústěním II/379) má SV 18 290 voz/den, úsek 6-0370 (Lažany) 16 007 voz/den.
-Rozdíl 2 283 voz/den připadá na II/379. Přítok je tedy 14,3 % poptávky hlavního proudu se
-stejným ranním průběhem a podílem směru. Shodný průběh je předpoklad. Podle OSM je zaústění
+**Intenzita přítoku z II/379: 29 % poptávky hlavního proudu (předpoklad, 11/2026).** Úsek
+CSD 2025 6-0360 (mezi zaústěním II/379 od Tišnova a vyústěním II/379) má SV 18 290 voz/den,
+úsek 6-0370 (Lažany) 16 007 voz/den. Rozdíl 2 283 voz/den (14,3 % hlavního proudu) je ale
+jen čistý rozdíl přijíždějících a odbočujících na II/379, skutečný přítok od Tišnova je
+vyšší. Podle vlastního pozorování (11/2026) odtud jezdí podstatně víc aut, proto model
+počítá s ~2× (`side_road.demand_share_of_main: 0.29`, ve špičce ~330–375 voz/h; 50 % přetížilo
+jednopruh za P7 a kolona rostla přes 5 km i s podchodem; `null` vrátí
+hodnotu ze sčítání). Doměřit ranním sčítáním na II/379. Ranní průběh je stejný jako na I/43. Shodný průběh je předpoklad. Podle OSM je zaústění
 12,6 m **za** přechodem se semaforem (P6 2 489,9 m, P7 2 502,5 m). Kdyby šlo o jinou
 silnici před semaforem, stačí změnit `side_road.point`.
 
@@ -634,7 +640,7 @@ bez II/379, špička 60 stisků/h, bez stisků z autobusů):
 |---|---|---|
 | okno | zahřívání 5:45–6:00, měří se **6:00–10:00** (4 h) | zadavatel |
 | podíl kamionů (`demand.heavy_share`) | ze sčítání (null): ráno ~8 % těžkých (~5,6 % souprav, ~2,3 % sólo), ~82 % osobních aut | CSD 2025 × TP 189; 13 % bylo podle zadavatele moc |
-| časový násobek poptávky (`demand.scale_profile`) | 5:45–6:45 ×1,4; **6:45–8:15 ×2,05**; 8:15–9:00 ×1,45; 9:00–10:00 ×1,0 | špička ~1 260 voz/h (zadavatel 11/2026, dříve ×1,95 a ×1,3) a „nejméně 9–10, nejvíc 6:45–8:15“ zadal zadavatel; ostatní hodnoty předpoklad |
+| časový násobek poptávky (`demand.scale_profile`) | 5:45–6:00 ×1,4 (zahřívání); 6:00–6:30 ×1,7 (~825 voz/h); **6:30–8:15 ×2,05** (1 130–1 300 voz/h); 8:15–9:00 ×1,45; 9:00–10:00 ×1,0 | zadavatel 11/2026: v 6:30 už ≥ 1 100 voz/h, 6:00–6:30 ~820 voz/h (vlastní pozorování: kolem 6:25 se stojí u druhé zastávky v Lažanech); dříve 5:45–6:45 ×1,4 a špička od 6:45; ostatní hodnoty předpoklad |
 | poptávka po 8:45 | hodinové hodnoty `vstupy.demand.hourly` (TP 189), stejné ve 4 čtvrthodinách | kvartálový profil v datech končí 8:45 |
 | stání autobusu na zastávce (`buses.dwell_time_s`) | 30–50 s (rovnoměrně) | zadavatel 11/2026 (dříve 15–40 s z `vstupy.json`); předpoklad, doměřit |
 
@@ -834,6 +840,39 @@ flowchart LR
   místo dál po proudu, ne spojení. Autobusům se jízda prodlouží (v pravém pruhu pouštějí
   a víc zastavují). Předčasné zařazení je o 0,6 min horší. `S3:early` vybere variantu
   scénáře s více variantami (i ve webovém formuláři a dev serveru).
+* **Zip jako ve skutečnosti** (11/2026, výchozí model). Podle pravidla zipu se auta jedoucí
+  vedle sebe střídavě zařazují **až těsně před koncem pruhu** (BESIP: správný zip zvýší
+  propustnost zúžení asi o 20 %). Změny: (1) **místo zipu** – povinné zařazení jen
+  v posledních `merge.zip_merge_m` = 30 m před P4, do té doby jedou oba pruhy; v celé zóně
+  P3–P4 se do levého pruhu nevjíždí (dříve bylo povinné zařazení v celé 158m zóně a auta se
+  „sypala“ doprava kdekoli v ní); (2) **85 % řidičů pustí jedno auto zleva**
+  (`merge.zip_compliance: 0.85`, dříve 0) a **neochotný řidič nepustí nikoho** – auto zleva
+  se před něj dostane jen do volné mezery, kde nemusí brzdit (dříve „neochotný“ pustil
+  kohokoli, takže se zleva řadilo víc aut za sebou). Měření (2 h, 7:00–9:00, 1 400 voz/h,
+  `metrics.zip_order` a střídání ve chvílích, kdy čekají auta v obou pruzích):
+
+  | | 0 % (do mezer, dříve) | **85 % (S0)** | 100 % (S10) |
+  |---|---|---|---|
+  | střídání, když čekají oba pruhy | 16 % | **75 %** | 81 % |
+  | aut zleva za sebou (hustý provoz) | 3,8 | 1,6 | 1,5 |
+  | nejdelší kolona v testovacím běhu [m] | 885 | 495 | 578 |
+
+  Přehrávač kreslí konec pruhu jako ve skutečnosti (Street View, 8/2026): končí **levý**
+  pruh. V P3–P4 se lineárně zužuje k nule a mezi ním a středovou čarou je šrafovaný klín
+  (V 13) s plnou čarou po obvodu. Středová čára a protisměrný pruh se ve stejném úseku plynule
+  posunou o šířku pruhu doprava. Pravý okraj a pravý pruh jedou od P2 až na konec rovně, bez
+  esíčka. Před P3 jsou v levém pruhu šipky „přejeď doprava“ (V 9b), 75 m před P4 stojí po
+  obou stranách IP 19. Za P4 je vozovka kreslená o 3,5 m vpravo od osy OSM (jen vizuálně;
+  šířky pruhů nejsou v datech). Výpočet simulace se tím nemění.
+* **Budovy a přelety kamery v přehrávači** (12/2026). `scripts/fetch_buildings.py` stáhne
+  z OSM (Overpass) budovy a obytné zóny do 260 m od osy; přehrávač je postaví
+  (`viewer3d/src/scene/buildings.ts`: půdorys z OSM, výška z `building:levels` / `height`
+  nebo podle typu, sedlová střecha na podélné ose u téměř obdélníkových domů, jedno volání
+  vykreslení). Domy mezi kamerou a cílem pohledu se v kuželu vyřežou v shaderu (dither, bez
+  řazení průhledných ploch), aby nezakryly auta. Názvy obcí drží velikost na obrazovce.
+  Přepnutí pohledu kamera přeletí (`camera/controls.ts`, `flightPose`: cíl po přímce,
+  směr a vzdálenost plynule, nadlet `0,3 × vzdálenost` u dlouhých přesunů, ease-in-out,
+  0,9–1,8 s); chycení myší přelet ukončí, `prefers-reduced-motion` ho vypne.
 * **Stránka jako notebook** (`viewer3d/src/compare/main.ts`): každý experiment je sled
   buněk – text, příkaz (`In [n]`, ▶ ho přes `POST /api/experiment` spustí znovu) s textovým
   výstupem a grafy (`Out[n]`). Notebook porovnání načte i experiment `sweep` se stejnými

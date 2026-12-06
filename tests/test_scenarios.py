@@ -72,7 +72,7 @@ def test_s10_strict_zip() -> None:
     assert s10.config.merge.strategy == "zip"
     assert s10.config.merge.zip_compliance == 1.0
     (s0,) = scenario_variants(load_scenario("S0"))
-    assert s0.config.merge.zip_compliance == 0.0
+    assert s0.config.merge.zip_compliance == 0.85  # pozorování 11/2026
 
 
 def test_s9_underpass_instead_of_signal() -> None:

@@ -87,21 +87,61 @@ describe('road', () => {
     expect(layout.lanesAt(1247.8)).toBe(2);
     expect(layout.lanesAt(1939.4)).toBe(2);
     expect(layout.lanesAt(1939.6)).toBe(1);
+    expect(layout.climbFraction(1247.7 - 10)).toBeCloseTo(0.5, 6);
     expect(layout.climbFraction(1781.7)).toBe(1);
-    expect(layout.climbFraction((1781.7 + 1939.5) / 2)).toBeCloseTo(0.5, 2);
     expect(layout.laneCentre(1500, 0)).toBeGreaterThan(layout.laneCentre(1500, 1));
     // climbing lane added on the right: centre line, opposite lane and the through (left)
     // lane run straight across P2, only the right edge moves out
-    for (const s of [1200, 1240, 1247.7, 1500]) {
+    for (const s of [1200, 1240, 1247.7, 1500, 1781.7]) {
       expect(layout.centreLine(s)).toBe(0);
       expect(layout.left(s)).toBe(-3.5);
     }
     expect(layout.laneCentre(1500, 1)).toBe(layout.laneCentre(1200, 0));
     expect(layout.laneCentre(1240, 0)).toBe(layout.laneCentre(1200, 0)); // taper: single lane
     expect(layout.right(1500)).toBeCloseTo(layout.right(1200) + 3.5, 6);
-    // the left lane is squeezed out in P3–P4, lane 0 ends on the single-lane line again
-    expect(layout.laneLine(1781.7)).toBeCloseTo(3.5, 6);
-    expect(layout.laneCentre(1939.6, 0)).toBeCloseTo(layout.laneCentre(1200, 0), 6);
+  });
+
+  it('ends the LEFT lane in P3–P4, the right lane runs on straight', () => {
+    const { p2, p3, p4 } = layout;
+    const along = (a: number, b: number, n = 40) =>
+      Array.from({ length: n + 1 }, (_, k) => a + ((b - a) * k) / n);
+    // right edge and the right lane (lane 0) are constant from P2 to the end: no S-bend
+    for (const s of along(p2, run.manifest.run.road_length_m)) {
+      expect(layout.right(s)).toBe(7);
+      expect(layout.laneCentre(s, 0)).toBe(5.25);
+    }
+    // the left lane narrows to 0 at P4 (full width up to P3, monotone in between)
+    expect(layout.leftLaneWidth(p3)).toBe(3.5);
+    expect(layout.leftLaneWidth(p4)).toBe(0);
+    let prev = Infinity;
+    for (const s of along(p3, p4)) {
+      const w = layout.leftLaneWidth(s);
+      expect(w).toBeLessThanOrEqual(prev);
+      prev = w;
+      // the hatched wedge lies between the centre line and the left lane, never inverted
+      expect(layout.leftLaneEdge(s)).toBeGreaterThanOrEqual(layout.centreLine(s) - 1e-9);
+      expect(layout.left(s)).toBeCloseTo(layout.centreLine(s) - 3.5, 9);
+    }
+    expect(layout.leftLaneEdge((p3 + p4) / 2) - layout.centreLine((p3 + p4) / 2)).toBeGreaterThan(
+      1,
+    );
+    // the centre line and the opposite lane shift right by one lane, smoothly (no jump)
+    for (let s = p3; s < p4; s += 0.5) {
+      expect(Math.abs(layout.centreLine(s + 0.5) - layout.centreLine(s))).toBeLessThan(0.05);
+    }
+    expect(layout.centreLine(p3 + 1) - layout.centreLine(p3)).toBeLessThan(1e-3); // smooth start
+    for (const s of [p4, p4 + 40, 2500]) {
+      expect(layout.centreLine(s)).toBe(3.5);
+      expect(layout.left(s)).toBe(0);
+    }
+    // the single lane after P4 lies between the new centre line and the unchanged right edge
+    expect(layout.laneCentre(p4 + 40, 0)).toBeCloseTo(
+      (layout.centreLine(p4 + 40) + layout.right(p4 + 40)) / 2,
+      9,
+    );
+    // a vehicle still in the left lane at P4 is on the lane line (nosing into lane 0)
+    expect(layout.laneCentre(p4, 1)).toBe(layout.laneLine(p4));
+    expect(layout.laneCentre(p3, 1)).toBe(layout.laneCentre(1500, 1));
   });
 
   it('places every key point at its GPS position (±2 m)', () => {

@@ -77,10 +77,15 @@ merge:
                                   # „vřízne“ zprava už před zónou zipu do mezery, kde musí
                                   # vozidlo za nimi brzdit; podíl neměřen, doměřit
   cut_in_distance_m: 150          # PŘEDPOKLAD: odkud před začátkem zóny zipu (P3) to zkoušejí
-  zip_compliance: 0.0             # zip 1:1: pravděpodobnost, že řidič v pravém pruhu pustí
-                                  # jedno auto zleva (když auto před ním samo nepřijelo zleva).
-                                  # 0 = jen zařazování do mezer (dosavadní model); S10 = 1,0.
-                                  # Skutečnou hodnotu v Lipůvce ověřit pozorováním.
+  zip_compliance: 0.85            # zip 1:1 (zákon 361/2000 Sb., „pravidlo zipu“; značka IP 33
+                                  # Střídavé řazení): řidič v pravém pruhu pustí jedno auto
+                                  # zleva (když auto před ním samo nepřijelo zleva) – vlastní
+                                  # pozorování 11/2026: tak se chová ~85 % řidičů. 0 = jen
+                                  # zařazování do mezer (model do 11/2026); S10 = 1,0 (všichni).
+  zip_merge_m: 30                 # místo zipu: zařazuje se až v posledních 30 m před koncem
+                                  # pruhu (P4), do té doby jedou oba pruhy („bezprostředně před
+                                  # koncem pruhu“); v zóně P3–P4 se do levého pruhu už nevjíždí.
+                                  # Volba modelu (4 buňky po 7,5 m). null = celá zóna P3–P4.
 
 signal:
   enabled: true
@@ -126,7 +131,12 @@ side_road:
   # podle OSM 12,6 m za přechodem se semaforem (s = 2502,5 m).
   enabled: true
   point: P7
-  demand_share_of_main: null      # null = z CSD 2025: (SV 6-0360 − SV 6-0370) / SV 6-0370
+  demand_share_of_main: 0.29      # vlastní pozorování (11/2026): od Tišnova přijíždí podstatně
+                                  # víc aut, než dává sčítání – PŘEDPOKLAD ~2× CSD (ve špičce
+                                  # ~330–375 voz/h), doměřit. 50 % (zkoušeno 11/2026) přetížilo
+                                  # jednopruh za P7 (~1 870 voz/h) – kolona přes 5 km i s podchodem. CSD dává jen čistý rozdíl úseků
+                                  # (přijíždějící − odbočující na II/379), skutečný přítok je vyšší.
+                                  # null = z CSD 2025: (SV 6-0360 − SV 6-0370) / SV 6-0370
                                   # = (18 290 − 16 007) / 16 007 = 14,3 % hlavního proudu;
   count_section_after: "6-0360"   # PŘEDPOKLAD: stejný ranní průběh a podíl směru jako I/43
   count_section_before: "6-0370"
@@ -188,12 +198,15 @@ demand:
   mix: profile                    # podíly typů z čtvrthodinového profilu
   # Časový násobek poptávky navíc ke `scale` (profil TP 189 × CSD podceňuje ranní špičku na
   # dojížďkové trase; kolona do Lažan vzniká až při ~1 200–1 300 voz/h, viz oddíl 12).
-  # Špička: zadavatel (11/2026) – základ 6:45–8:15 je v průměru ~613 voz/h, ×2,05 →
-  # 1 180–1 300 voz/h (průměr ~1 260); 8:15–9:00 ×1,45 → ~900–910 voz/h (dříve ×1,95 a ×1,3).
-  # Ostatní hodnoty jsou PŘEDPOKLAD tak, aby nejnižší poptávka byla 9–10 h a nejvyšší 6:45–8:15.
+  # Špička: zadavatel (11/2026) – základ 6:30–8:15 ×2,05 → 1 130–1 300 voz/h (6:30–7:00 už
+  # ≥ 1 100 voz/h, průměr špičky ~1 240); 6:00–6:30 ×1,7 → ~780–870 voz/h (průměr ~825);
+  # 8:15–9:00 ×1,45 → ~900–910 voz/h. Vlastní pozorování (11/2026): kolem 6:25 se už stojí
+  # s autobusem u druhé zastávky v Lažanech, tj. před stoupacím pruhem. Dříve 5:45–6:45 ×1,4
+  # a špička až od 6:45. Ostatní hodnoty jsou PŘEDPOKLAD tak, aby nejnižší poptávka byla 9–10 h.
   scale_profile:
-    - ["05:45", "06:45", 1.4]
-    - ["06:45", "08:15", 2.05]
+    - ["05:45", "06:00", 1.4]       # zahřívání
+    - ["06:00", "06:30", 1.7]
+    - ["06:30", "08:15", 2.05]
     - ["08:15", "09:00", 1.45]
     - ["09:00", "10:00", 1.0]
 

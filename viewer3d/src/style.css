@@ -455,3 +455,24 @@ button {
     animation: none;
   }
 }
+
+/* OpenStreetMap attribution of the buildings (ODbL) */
+.map-credit {
+  position: fixed;
+  right: 8px;
+  bottom: 6px;
+  z-index: 5;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.75);
+  color: #333;
+  font:
+    11px/1.4 system-ui,
+    sans-serif;
+  text-decoration: none;
+}
+
+.map-credit:hover,
+.map-credit:focus-visible {
+  text-decoration: underline;
+}

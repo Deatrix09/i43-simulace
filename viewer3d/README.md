@@ -36,18 +36,19 @@ vozidla kopiemi do 500.
 
 ## Ovládání
 
-| co              | jak                                                                                                                                                          |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| přehrát / pauza | tlačítko v panelu nebo mezerník                                                                                                                              |
-| rychlost        | posuvník 1×–60×                                                                                                                                              |
-| čas             | posuvník, šipky ←/→ (±1 s, se Shiftem ±60 s), klik do časoprostorového diagramu                                                                              |
-| skok na čas     | pole „skok na čas“ (např. `7:30`) + „skočit“                                                                                                                 |
-| běh             | výběr v panelu „Běh“ (seznam z `public/runs/index.json`)                                                                                                     |
-| kamera          | orbit (myš: otáčení, posun, zoom), shora, sledovat vybrané vozidlo; pevné pohledy Celý úsek, Lažany, Stoupací pruh, Spojení pruhů, Semafor                   |
-| vozidlo         | najetí myší → typ a rychlost u kurzoru; klik → karta nahoře uprostřed (typ, rychlost, doba v systému, poloha, chování řidiče), „Sledovat kamerou“; Esc zavře |
-| barvy           | podle typu (každý typ má i vlastní tvar: auto, dodávka, lehké nákladní, sólo, kamion s návěsem, autobus) nebo podle rychlosti (jednobarevná škála 0–90 km/h) |
-| převýšení       | zvětšení výšek ×1–×5 (výchozí ×1, měřítko 1 jednotka = 1 m)                                                                                                  |
-| export          | snímek PNG, nahrávání WebM (MediaRecorder z canvasu)                                                                                                         |
+| co              | jak                                                                                                                                                                                                                                                           |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| přehrát / pauza | tlačítko v panelu nebo mezerník                                                                                                                                                                                                                               |
+| rychlost        | posuvník 1×–60×                                                                                                                                                                                                                                               |
+| čas             | posuvník, šipky ←/→ (±1 s, se Shiftem ±60 s), klik do časoprostorového diagramu                                                                                                                                                                               |
+| skok na čas     | pole „skok na čas“ (např. `7:30`), potvrdit Enterem                                                                                                                                                                                                           |
+| běh             | výběr v panelu „Běh“ (seznam z `public/runs/index.json`)                                                                                                                                                                                                      |
+| kamera          | volně (myš: otáčení, posun, zoom), shora, sledovat vybrané vozidlo; pohledy Celý úsek, Lažany, Stoupací pruh, Spojení pruhů, Semafor, Lipůvka – kamera na ně plynule přeletí (1–1,8 s, chycení myší přelet zastaví; při „omezit pohyb“ v systému bez animace) |
+| vozidlo         | najetí myší → typ a rychlost u kurzoru; klik → karta nahoře uprostřed (typ, rychlost, doba v systému, poloha, chování řidiče), „Sledovat kamerou“; Esc zavře                                                                                                  |
+| barvy           | podle typu (každý typ má i vlastní tvar: auto, dodávka, lehké nákladní, sólo, kamion s návěsem, autobus) nebo podle rychlosti (jednobarevná škála 0–90 km/h)                                                                                                  |
+| převýšení       | zvětšení výšek ×1–×5 (výchozí ×1,5, měřítko 1 jednotka = 1 m)                                                                                                                                                                                                 |
+| budovy          | Zobrazení → „budovy (OpenStreetMap)“: domy Lažan a Lipůvky z OSM, podbarvené obytné zóny a názvy obcí                                                                                                                                                         |
+| export          | snímek PNG, nahrávání WebM (MediaRecorder z canvasu)                                                                                                                                                                                                          |
 
 Vzhled vychází ze silnice: grafitové panely, bílé písmo jako vodorovné značení a písmo
 Overpass, které je přibalené, takže přehrávač běží offline. Karta vybraného vozidla je
@@ -67,6 +68,13 @@ Chodci jsou postavy: bílé = pěšky, zelené = z autobusu, modré = z parkovi�
 Vozidla odbočující na parkoviště nebo do ulice zatáčejí na výběžek. Fronty čekajících
 aut z vedlejších silnic stojí na výběžcích, zaparkovaná auta na parkovišti naproti
 zastávce. Pohled „Lipůvka: přechody a parkoviště“ ukáže celé místo.
+
+Budovy (`public/map/buildings.json`, `scripts/fetch_buildings.py`) jsou skutečné půdorysy
+z OpenStreetMap (© přispěvatelé OSM, ODbL). Výška je z počtu podlaží, jinak podle typu
+(rodinný dům 1 podlaží s podkrovím a sedlovou střechou, garáž a kůlna 2,5 m s rovnou
+střechou, stodola 5 m). Domy mezi kamerou a místem, kam se kamera dívá, se v kuželu kolem
+pohledu „rozpustí“ (v jádru zmizí, na okraji zrní), takže auta na silnici zůstanou vidět.
+Do simulace budovy nevstupují.
 
 - časoprostorový diagram celého běhu s kurzorem.
 

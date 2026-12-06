@@ -85,8 +85,9 @@ def _run(sid: str, compliance: float | None = None, seed: int = 7):
 
 
 def test_strict_zip_alternates_and_gap_merging_does_not() -> None:
-    gaps = _run("S0")
-    strict = _run("S10")
+    gaps = _run("S0", compliance=0.0)  # nobody lets anyone in: merging into gaps
+    usual = _run("S0")  # 85 % let one in (own observation 11/2026)
+    strict = _run("S10")  # everybody
     assert gaps.zip_merges > 100 and strict.zip_merges > 100
     # practically 1:1; since cars go straight on into the left lane at P2 (lanes.entry_by_type)
     # more of them arrive from the left, and with nobody waiting on the right two left cars
@@ -94,11 +95,43 @@ def test_strict_zip_alternates_and_gap_merging_does_not() -> None:
     assert strict.zip_left_run_mean < 1.8
     assert strict.zip_switch_share > 0.65
     assert gaps.zip_left_run_mean > 2 * strict.zip_left_run_mean
+    assert gaps.zip_switch_share < usual.zip_switch_share <= strict.zip_switch_share + 0.05
     # the other random streams stay paired: same arrivals at the entry
-    assert gaps.n_arrivals == strict.n_arrivals
+    assert gaps.n_arrivals == strict.n_arrivals == usual.n_arrivals
 
 
-def test_zero_compliance_is_the_old_model() -> None:
-    a = _run("S0")
-    b = _run("S0", compliance=0.0)
-    assert a.to_dict() == b.to_dict()
+def test_zip_merge_point_at_the_end_of_the_lane() -> None:
+    """Zip: no entry in the whole marked zone, but merging only at the merge point."""
+    m = MergeParams.build(MergeStrategy.ZIP, 100, 200, zip_zone_cells=21, early_merge_cells=54,
+                          cut_in_cells=20, zip_merge_cells=4)  # fmt: skip
+    assert (m.no_entry_from_cell, m.mandatory_from_cell, m.cut_in_start) == (179, 196, 159)
+    # without a merge point the whole zone is mandatory (model before 11/2026)
+    old = MergeParams.build(MergeStrategy.ZIP, 100, 200, 21, 54)
+    assert old.mandatory_from_cell == old.no_entry_from_cell == 179
+    # a waiting left-lane car before the merge point stays in its lane
+    params = LaneChangeParams("symmetric", 1, 0.0, True)  # no voluntary changes
+    f = _fleet([(1, 185, 0), (0, 190, 0)])
+    lane_change_step(f, np.full(300, 4, dtype=np.int64), np.zeros(2, bool), params, m,
+                     np.random.default_rng(0))  # fmt: skip
+    assert f.lane.tolist() == [1, 0]
+    f = _fleet([(1, 197, 0), (0, 202, 0)])  # at the merge point: it merges
+    lane_change_step(f, np.full(300, 4, dtype=np.int64), np.zeros(2, bool), params, m,
+                     np.random.default_rng(0))  # fmt: skip
+    assert f.lane.tolist() == [0, 0]
+
+
+def test_non_compliant_drivers_admit_nobody() -> None:
+    """Without consent a forced merge needs a free gap (the follower need not brake)."""
+    params = LaneChangeParams("asymmetric", 1, 0.0, True)
+    merge = MergeParams(MergeStrategy.ZIP, 0, 30, 20, 20)
+    lookback = np.full(40, 4, dtype=np.int64)
+    # follower right behind, moving at 2: squeezing in would make him brake
+    f = _fleet([(0, 22, 2), (1, 25, 0)])
+    lane_change_step(f, lookback, np.zeros(2, bool), params, merge,
+                     np.random.default_rng(0), admits=np.array([False, True]))  # fmt: skip
+    assert f.lane.tolist() == [0, 1]
+    # the same follower far back (free gap): the car merges even without consent
+    f = _fleet([(0, 12, 2), (1, 25, 0)])
+    lane_change_step(f, lookback, np.zeros(2, bool), params, merge,
+                     np.random.default_rng(0), admits=np.array([False, True]))  # fmt: skip
+    assert f.lane.tolist() == [0, 0]

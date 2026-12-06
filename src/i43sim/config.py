@@ -178,6 +178,13 @@ class MergeConfig(_Cfg):
         "lets the first waiting left-lane vehicle in (when the vehicle ahead of him did not "
         "itself come from the left); 0 = merging into gaps only [-]",
     )
+    zip_merge_m: float | None = Field(
+        default=None,
+        gt=0,
+        description="zip: the merge point – the last metres before the lane end where the "
+        "left-lane vehicles merge (one by one); before it both lanes are used. "
+        "null = the whole zip zone (older model) [m]",
+    )
 
 
 class SignalConfig(_Cfg):

@@ -197,7 +197,11 @@ def test_signal_creates_queue_in_signal_zone() -> None:
 def test_buses_serve_all_stops_and_leave() -> None:
     """Stops without bays: the bus dwells in the lane."""
     e, traj = run_recorded(
-        config(signal={"enabled": False}, buses={"bay_capacity": {"Lažany": 0, "Lipůvka": 0}}),
+        config(
+            signal={"enabled": False},
+            buses={"bay_capacity": {"Lažany": 0, "Lipůvka": 0}},
+            side_road={"demand_share_of_main": None},  # CSD inflow: every line leaves in time
+        ),
         seed=4,
     )
     ev = e.events_table()

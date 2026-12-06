@@ -33,11 +33,13 @@ class Assumption:
 
 
 def _peak_profile(factor: float) -> str:
-    """``demand.scale_profile`` of the default config with another peak factor (YAML)."""
-    periods = [list(p) for p in load_default_config().demand.scale_profile]
-    for p in periods:
-        if p[0] == "06:45":
-            p[2] = factor
+    """``demand.scale_profile`` of the default config with another peak factor (YAML).
+
+    The peak is the period with the highest factor (6:30–8:15 by default).
+    """
+    profile = load_default_config().demand.scale_profile
+    peak = max(range(len(profile)), key=lambda i: profile[i][2])
+    periods = [[a, b, factor if i == peak else f] for i, (a, b, f) in enumerate(profile)]
     return json.dumps(periods)
 
 
@@ -48,7 +50,7 @@ def default_assumptions() -> list[Assumption]:
                    "15", "60"),
         Assumption("signal.pedestrian_peak_rate_per_h", "chodci u P6 ve špičce [skupin/h]",
                    "60", "240"),
-        Assumption("demand.scale_profile", "poptávka ve špičce 6:45–8:15 [násobek]",
+        Assumption("demand.scale_profile", "poptávka ve špičce 6:30–8:15 [násobek]",
                    _peak_profile(1.6), _peak_profile(2.2), "1,6 / 2,2 (výchozí 2,05)"),
         Assumption("signal.red_duration_s", "délka červené [s]", "14", "20",
                    "naměřeno 17 s (Londin 2022)"),

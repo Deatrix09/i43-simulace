@@ -4,8 +4,10 @@ Responsibility (zadání, Rozšíření modelu):
     * a vehicle changes lane when a slower vehicle is ahead in its lane and there is room
       ahead and behind in the other lane; trucks keep right,
     * the left (climbing) lane ends at a fixed cell (P4, or P6 in S2),
-    * ``zip`` – vehicles use both lanes and merge at the end of the lane (inside the
-      marked merge zone P3–P4),
+    * ``zip`` – vehicles use both lanes up to the merge point (the last
+      ``merge.zip_merge_m`` before the lane end) and merge there one by one; inside the
+      marked zone P3–P4 nobody enters the left lane any more (zákon 361/2000 Sb.,
+      „pravidlo zipu“),
       ``early`` – drivers merge already ``early_merge_distance_m`` before the end and do not
       enter the left lane there.
 
@@ -33,10 +35,12 @@ Driver heterogeneity (own observation on I/43, 11/2026; shares are assumptions):
   continues the single lane from Lažany, sign IP 20), so only slow vehicles (trucks, buses)
   return right whenever it is safe; cars move right only when their lane is blocked
   (own observation 11/2026: with trucks or a queue on the right, cars always go left).
-* **strict zip 1:1** (``admits``): a forced merge (mandatory or cut-in) may only squeeze in
-  front of a right-lane follower who admits it. A zip-compliant driver admits one vehicle
-  and then closes up (he does not admit when the vehicle directly ahead of him came from
-  the left); without ``admits`` every follower admits (merging into any gap).
+* **zip 1:1** (``admits``): a forced merge (mandatory or cut-in) squeezes in front of a
+  right-lane follower (who then brakes) only if he admits it; without his consent only into
+  a free gap where he need not brake. A zip-compliant driver admits one vehicle and then
+  closes up (not when the vehicle directly ahead of him came from the left); a
+  non-compliant one admits nobody. Without ``admits`` every follower admits (merging into
+  any gap, the model before 11/2026).
 
 Entry at P2 (:func:`entry_lane`): the single lane before P2 splits into the left (through)
 lane and the right (climbing) lane. The vehicle at the head of the single lane drives on
@@ -131,16 +135,25 @@ class MergeParams:
         zip_zone_cells: int,
         early_merge_cells: int | None,
         cut_in_cells: int = 0,
+        zip_merge_cells: int | None = None,
     ) -> MergeParams:
-        """Derive the mandatory / no-entry / cut-in cells from the strategy."""
+        """Derive the mandatory / no-entry / cut-in cells from the strategy.
+
+        Zip: nobody enters the left lane in the marked zone (``zip_zone_cells`` before the
+        end); the left-lane vehicles merge at the merge point, the last ``zip_merge_cells``
+        (the whole zone if ``None``). Early merge: both from ``early_merge_cells``.
+        """
         if strategy is MergeStrategy.EARLY:
             if early_merge_cells is None:
                 raise ValueError("early merge needs merge.early_merge_distance_m")
             start = max(lane_start_cell, lane_end_cell - early_merge_cells)
+            no_entry = start
         else:
-            start = max(lane_start_cell, lane_end_cell - zip_zone_cells)
-        cut = max(lane_start_cell, start - max(0, cut_in_cells))
-        return cls(strategy, lane_start_cell, lane_end_cell, start, start, cut)
+            no_entry = max(lane_start_cell, lane_end_cell - zip_zone_cells)
+            merge_cells = zip_zone_cells if zip_merge_cells is None else zip_merge_cells
+            start = max(no_entry, lane_end_cell - merge_cells)
+        cut = max(lane_start_cell, no_entry - max(0, cut_in_cells))
+        return cls(strategy, lane_start_cell, lane_end_cell, start, no_entry, cut)
 
     @property
     def cut_in_start(self) -> int:
@@ -346,7 +359,9 @@ def lane_change_step(
             ok = np.ones(left.size, dtype=bool)
             has = foll >= 0
             ok[has] = admits[right[foll[has]]]
-            squeeze &= ok
+            # without his consent only into a free gap: the follower need not brake
+            free = (g.ahead >= 0) & (g.back > g.v_back + extra)
+            squeeze = free | (squeeze & ok)
         forced = (must | early_cut) & squeeze
         to_right[left] = voluntary | forced
         mandatory[left] = forced & ~voluntary & must

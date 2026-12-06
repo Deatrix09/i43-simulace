@@ -23,6 +23,12 @@ Původní podklady jsou uložené v `data/raw/`:
   řetěz cest `ref=43` z OSM API 0.6 (`map?bbox`) od uzlu 464716696 (P0) k uzlu 3339688939 (P8),
   převzorkováno po 10 m, výšky z DMR 5G (ImageServer `identify`, ags.cuzk.cz/arcgis2). Kontrola:
   všech 17 bodů `usek.json` v modelu leží na ose do 0,1 m (odsun i staničení).
+* Budovy pro 3D přehrávač (`data/raw/budovy_osm.json`, `viewer3d/public/map/buildings.json`,
+  `scripts/fetch_buildings.py`, staženo 6. 12. 2026): OSM přes Overpass API, všechny
+  `building=*` a `landuse=residential` do 260 m od osy (658 budov, 2 obytné zóny); půdorysy
+  v ČR pocházejí převážně z importů RÚIAN (ČÚZK). © přispěvatelé OpenStreetMap, ODbL –
+  přehrávač uvádí zdroj v pravém dolním rohu. Google Mapy nelze použít (data nejsou volná
+  a podmínky zakazují jejich vytěžování).
 * Směrnice Rady 96/53/ES (rozměry vozidel); zákon č. 361/2000 Sb., §18 (nejvyšší rychlosti)
 
 ## Literatura

@@ -3,9 +3,10 @@
 id: S10
 name: Zip 1:1 (střídání)
 description: >-
-  Všichni řidiči v pravém pruhu dodržují zip: v zóně spojení P3–P4 pustí vždy jedno auto
-  z končícího levého pruhu, pokud auto před nimi samo nepřijelo zleva. S0 se zařazuje jen do
-  mezer, které se zrovna objeví (merge.zip_compliance = 0).
+  Všichni řidiči v pravém pruhu dodržují zip: na konci pruhu (místo zipu, posledních 30 m
+  před P4) pustí vždy jedno auto z končícího levého pruhu, pokud auto před nimi samo
+  nepřijelo zleva. V S0 to dělá 85 % řidičů (pozorování 11/2026), zbytek nepustí nikoho
+  (merge.zip_compliance = 0,85).
 research_questions: [3]
 overrides:
   merge:

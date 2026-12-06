@@ -118,7 +118,8 @@ def run(cfg: SimulationConfig, seed: int = 5) -> tuple[SimulationEngine, pd.Data
 
 
 def test_side_road_share_from_csd_and_entry_at_p7() -> None:
-    e, veh = run(config())
+    assert load_default_config().side_road.demand_share_of_main == 0.29
+    e, veh = run(config(side_road={"demand_share_of_main": None}))
     assert e.side_share == pytest.approx((18290 - 16007) / 16007)
     side = veh[(veh["trait"] & TRAIT_SIDE_ROAD) > 0]
     main = veh[((veh["trait"] & TRAIT_SIDE_ROAD) == 0) & (veh["trip"] == "")]

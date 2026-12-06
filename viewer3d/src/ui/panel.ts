@@ -13,6 +13,7 @@ export interface PanelActions {
   setColorMode(m: ColorMode): void;
   setLabels(v: boolean): void;
   setExaggeration(x: number): void;
+  setBuildings(v: boolean): void;
   setCamera(mode: 'orbit' | 'top' | 'follow'): void;
   preset(p: CameraPreset): void;
   snapshot(): void;
@@ -26,6 +27,7 @@ export interface PanelState {
   jump: string;
   color: ColorMode;
   labels: boolean;
+  buildings: boolean;
   exaggeration: number;
   camera: 'orbit' | 'top' | 'follow';
   view: CameraPreset;
@@ -60,6 +62,7 @@ export class Panel {
       jump: '7:30',
       color: 'kind',
       labels: true,
+      buildings: true,
       exaggeration: DEFAULT_EXAGGERATION,
       camera: 'orbit',
       view: 'overview',
@@ -113,6 +116,10 @@ export class Panel {
       .add(s, 'labels')
       .name('popisky a staničení')
       .onChange((v: boolean) => a.setLabels(v));
+    fView
+      .add(s, 'buildings')
+      .name('budovy (OpenStreetMap)')
+      .onChange((v: boolean) => a.setBuildings(v));
     fView
       .add(s, 'exaggeration', 1, 5, 0.5)
       .name('převýšení ×')

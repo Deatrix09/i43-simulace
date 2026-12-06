@@ -7,6 +7,8 @@ import { httpFetcher, loadIndex, loadRun, seriesAt } from './data/loader';
 import type { RunData, RunIndexEntry } from './data/types';
 import { PlaybackClock } from './playback/clock';
 import { SignalTimeline } from './playback/events';
+import { buildMap, type MapData, type MapLayer } from './scene/buildings';
+import { textSprite } from './scene/labels';
 import { buildProps, type Props } from './scene/props';
 import { PedestrianLayer } from './scene/pedestrians';
 import { buildRoad, RoadFrame, RoadLayout, type ParkingLot, type Stub } from './scene/road';
@@ -44,6 +46,31 @@ interface World {
   stubs: Stub[];
   lots: ParkingLot[];
   decor: Decor;
+  /** Buildings and built-up areas from OSM (null without public/map/buildings.json). */
+  map: MapLayer | null;
+}
+
+/** Buildings along the section (scripts/fetch_buildings.py); null when missing. */
+async function loadMapData(): Promise<MapData | null> {
+  try {
+    const res = await fetch('./map/buildings.json');
+    if (!res.ok) return null;
+    const data = (await res.json()) as MapData;
+    return data.format === 'i43-buildings' ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** OSM attribution (ODbL) in the bottom-right corner. */
+function showAttribution(text: string): void {
+  const el = document.createElement('a');
+  el.className = 'map-credit';
+  el.href = 'https://www.openstreetmap.org/copyright';
+  el.target = '_blank';
+  el.rel = 'noopener';
+  el.textContent = `Budovy: ${text}`;
+  document.body.append(el);
 }
 
 function disposeTree(obj: THREE.Object3D): void {
@@ -77,6 +104,8 @@ class App {
   world: World | null = null;
   colorMode: ColorMode = 'kind';
   labels = true;
+  buildings = true;
+  mapData: MapData | null = null;
   exaggeration = DEFAULT_EXAGGERATION;
   selectedId = -1;
   hoveredId = -1;
@@ -120,6 +149,8 @@ class App {
 
   async init(): Promise<void> {
     this.runs = await loadIndex(this.fetcher);
+    this.mapData = await loadMapData();
+    if (this.mapData) showAttribution(this.mapData.attribution);
     const params = new URLSearchParams(location.search);
     const wanted = params.get('run');
     const entry =
@@ -138,6 +169,10 @@ class App {
         if (this.world) this.world.props.labels.visible = v;
       },
       setExaggeration: (x) => this.setExaggeration(x),
+      setBuildings: (v) => {
+        this.buildings = v;
+        if (this.world?.map) this.world.map.group.visible = v;
+      },
       setCamera: (m) => this.setCameraMode(m),
       preset: (p) => this.rig.preset(p),
       snapshot: () => void this.savePng(),
@@ -154,7 +189,7 @@ class App {
     const stress = Number(params.get('stress') ?? 0);
     if (stress > 0 && this.world) this.world.sampler.stressTarget = stress;
     const view = params.get('view') as CameraPreset | null;
-    this.rig.preset(view ?? 'overview');
+    this.rig.preset(view ?? 'overview', false);
     if (view) this.panel.state.view = view;
     this.ready = true;
     requestAnimationFrame((t) => this.loop(t));
@@ -199,6 +234,26 @@ class App {
     const props = buildProps(run.manifest, frame, layout, road.bays);
     props.labels.visible = this.labels;
     group.add(buildTerrain(frame), road.group, props.group, props.labels);
+    const map = this.mapData
+      ? buildMap(this.mapData, frame, (text) => {
+          // village names keep their size on screen (readable from the overview too)
+          const l = textSprite(text, {
+            height: 0.05,
+            color: '#1f2a1a',
+            background: 'rgba(255,255,255,0.85)',
+            font: '700 52px system-ui, sans-serif',
+          });
+          const mat = l.material as THREE.SpriteMaterial;
+          mat.sizeAttenuation = false;
+          mat.depthTest = false;
+          l.renderOrder = 10;
+          return l;
+        })
+      : null;
+    if (map) {
+      map.group.visible = this.buildings;
+      group.add(map.group);
+    }
     const sampler = new VehicleSampler(run, layout, road.bays);
     const layer = new VehicleLayer(run, frame, sampler.capacity);
     group.add(layer.group);
@@ -241,6 +296,7 @@ class App {
       stubs: road.stubs,
       lots: road.lots,
       decor,
+      map,
     };
     if (this.rig) this.rig.rebind(frame, layout, run.manifest);
     else this.rig = new CameraRig(this.camera, this.canvas, frame, layout, run.manifest);
@@ -259,7 +315,7 @@ class App {
   }
 
   setCameraMode(m: 'orbit' | 'top' | 'follow'): void {
-    if (m === 'top') this.rig.top();
+    if (m === 'top') this.rig.top(true);
     else if (m === 'orbit') this.rig.orbit();
     else if (this.selectedId >= 0) this.rig.follow(this.selectedId);
     else {
@@ -300,6 +356,7 @@ class App {
       }
     }
     this.rig.update(followPos, followDir);
+    w.map?.update(this.camera.position, this.rig.controls.target);
     this.hud.update(w.clock, w.signal, this.colorMode);
     if (this.hoverDirty) this.updateHover();
     if (this.selectedId >= 0) this.updateInfo();
@@ -547,7 +604,7 @@ const api = {
   pause: () => {
     if (app.world!.clock.playing) app.togglePlay();
   },
-  preset: (p: CameraPreset) => app.rig.preset(p),
+  preset: (p: CameraPreset) => app.rig.preset(p, false),
   setColorMode: (m: ColorMode) => (app.colorMode = m),
   /** Render time t now and return the canvas as a PNG data URL. */
   renderAt: (t: number): string => {

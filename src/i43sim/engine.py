@@ -258,6 +258,9 @@ class SimulationEngine:
                 zip_zone_cells=zip_cells,
                 early_merge_cells=None if early is None else round(early / self.cell_m),
                 cut_in_cells=round(cfg.merge.cut_in_distance_m / self.cell_m),
+                zip_merge_cells=None
+                if cfg.merge.zip_merge_m is None
+                else max(1, round(cfg.merge.zip_merge_m / self.cell_m)),
             )
             self.lane_params = LaneChangeParams(
                 rule_set=cfg.lanes.rule_set,
@@ -707,7 +710,7 @@ class SimulationEngine:
             )
             # remember who merged right inside the zip zone (order at the merge point)
             merged = (
-                (lane_before == 1) & (f.lane == 0) & (f.head_cell >= self.merge.mandatory_from_cell)
+                (lane_before == 1) & (f.lane == 0) & (f.head_cell >= self.merge.no_entry_from_cell)
             )
             if merged.any():
                 f.trait = np.where(merged, f.trait | TRAIT_ZIP_LEFT, f.trait)
@@ -972,12 +975,14 @@ class SimulationEngine:
         return decided
 
     def _zip_admits(self, f: Fleet) -> NDArray[np.bool_] | None:
-        """Strict zip: which right-lane drivers let a forced merge in front of them.
+        """Zip 1:1: which right-lane drivers let a forced merge in front of them.
 
-        A complying driver in or just before the zip zone admits only if neither he nor the
-        vehicle directly ahead of him came from the left (one in, then close up), so two
-        vehicles from the left never follow each other.
-        ``None`` (everybody admits) when the strict zip is off.
+        A complying driver (``merge.zip_compliance``) in or just before the zip zone admits
+        only if neither he nor the vehicle directly ahead of him came from the left (one in,
+        then close up), so two vehicles from the left do not follow each other. A
+        non-complying driver admits nobody (he closes the gap); a left-lane vehicle then gets
+        in front of him only through a free gap. ``None`` (everybody admits, merging into any
+        gap) when the zip compliance is 0.
         """
         m = self.merge
         if (
@@ -996,7 +1001,7 @@ class SimulationEngine:
             leader_left = k + 1 < right.size and bool(
                 int(f.trait[int(right[k + 1])]) & TRAIT_ZIP_LEFT
             )
-            if (came_left or leader_left) and self._zip_complies(f, i):
+            if came_left or leader_left or not self._zip_complies(f, i):
                 admits[i] = False
         return admits
 

@@ -52,6 +52,59 @@ function signPlate(name: string, end: boolean): THREE.Sprite {
   return s;
 }
 
+/**
+ * IP 19 "uspořádání jízdních pruhů": blue plate, the left lane bends into the right one.
+ * A plane facing the approaching traffic (local −z) with a grey back.
+ */
+function laneEndSign(poleMat: THREE.Material): THREE.Group {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = '#0b5cad';
+  ctx.fillRect(5, 5, 118, 118);
+  ctx.strokeStyle = '#ffffff';
+  ctx.fillStyle = '#ffffff';
+  ctx.lineWidth = 11;
+  ctx.lineCap = 'butt';
+  // right lane: straight arrow
+  ctx.beginPath();
+  ctx.moveTo(82, 116);
+  ctx.lineTo(82, 40);
+  ctx.stroke();
+  const head = (x: number, y: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x - 15, y + 2);
+    ctx.lineTo(x, y - 22);
+    ctx.lineTo(x + 15, y + 2);
+    ctx.closePath();
+    ctx.fill();
+  };
+  head(82, 38);
+  // left lane: ends, bends into the right one
+  ctx.beginPath();
+  ctx.moveTo(44, 116);
+  ctx.lineTo(44, 84);
+  ctx.bezierCurveTo(44, 64, 76, 66, 77, 50);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const g = new THREE.Group();
+  g.add(pole(2.7, poleMat));
+  const face = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.0, 1.0),
+    new THREE.MeshBasicMaterial({ map: tex }),
+  );
+  face.rotation.y = Math.PI;
+  face.position.set(0, 2.2, -0.08);
+  g.add(face);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), poleMat);
+  back.position.set(0, 2.2, -0.07);
+  g.add(back);
+  return g;
+}
+
 function pole(height: number, mat: THREE.Material): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, height, 8), mat);
   m.position.y = height / 2;
@@ -84,6 +137,13 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
     plate.position.y = 1.9;
     g.add(plate);
     group.add(place(g, p.s_m, layout.right(p.s_m) + 1.5));
+  }
+
+  // IP 19 on both sides ~75 m before the end of the left lane (P4), as on the real road
+  if (Number.isFinite(layout.p4) && layout.p4 - 75 > layout.p2) {
+    const s = layout.p4 - 75;
+    group.add(place(laneEndSign(poleMat), s, layout.right(s) + 1.5));
+    group.add(place(laneEndSign(poleMat), s, layout.left(s) - 1.5));
   }
 
   // pedestrian signal at P6 (head on the right before the crossing)
