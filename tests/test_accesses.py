@@ -181,7 +181,12 @@ def test_pedestrians_and_turns_reach_the_viewer(tmp_path: Path) -> None:
     out = tmp_path / "runs" / "x"
     export_for_viewer(d, out)
     m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
-    assert {a["name"] for a in m["accesses"]} == {"II/379", "parkoviste", "ulice_u_prechodu"}
+    assert {a["name"] for a in m["accesses"]} == {
+        "II/379",
+        "parkoviste",
+        "ulice_u_zs",
+        "ulice_u_prechodu",
+    }
     assert [c["code"] for c in m["crossings"]] == ["P6", "ZEBRA_LIP"]
     assert len(m["pedestrians"]) > 0 and len(m["pedestrians"][0]) == 7
     assert len(m["turns"]) == next(a.n_out for a in e.accesses if a.name == "parkoviste")

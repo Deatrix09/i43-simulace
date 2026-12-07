@@ -290,11 +290,13 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
     const sign = a.side === 'right' ? 1 : -1;
     const edge = sign > 0 ? layout.right(a.s_m) : layout.left(a.s_m);
     const label = textSprite(a.parking ? `🅿 ${a.label}` : a.label, {
-      height: 3,
+      height: 2.0,
       background: 'rgba(10,79,163,0.92)',
       color: '#ffffff',
     });
-    labels.add(place(label, a.s_m + (a.parking ? 26 : 0), edge + sign * (a.parking ? 29 : 24), 4));
+    const above = a.parking ? 5 : 8.5;
+    const latOffset = a.parking ? 22 : 20;
+    labels.add(place(label, a.s_m + (a.parking ? 24 : 0), edge + sign * latOffset, above));
   }
   return { group, labels, setSignal, signalHead, signalShowsRed: () => signalShowsRed() };
 }

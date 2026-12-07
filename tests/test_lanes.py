@@ -259,8 +259,8 @@ def test_cars_continue_left_and_slow_vehicles_turn_right_at_p2() -> None:
     """Where each vehicle enters the two-lane section (first record past P2)."""
     road = load_road_data()
     rec = TrajectoryRecorder(build_road(road, 7.5).n_cells, N_LANES, 7.5, 1.0)
-    # the side road at P7 (after the climbing lane) is not part of this question: CSD inflow
-    cfg = config(side_road={"demand_share_of_main": None})
+    # downstream Lipůvka accesses / II/379 are not part of the P2 lane-entry question
+    cfg = config(side_road={"demand_share_of_main": None}, accesses=[])
     engine = SimulationEngine(cfg, road, load_inputs(), seed=3, recorder=rec)
     engine.run()
     merge = engine.merge

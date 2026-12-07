@@ -601,22 +601,24 @@ export function buildRoad(m: Manifest, frame: RoadFrame, layout: RoadLayout): Ro
     const sign = a.side === 'right' ? 1 : -1;
     const edge = (s: number) => (sign > 0 ? layout.right(s) : layout.left(s));
     const e0 = edge(a.s_m);
-    const len = a.parking ? 16 : 60;
-    // stub perpendicular to the road: rectangle s ± 3.5, lateral edge … edge ± len
-    pave.add(a.s_m - 3.5, a.s_m + 3.5, e0 - sign * 0.01, e0 + sign * len, 0.05);
-    marks.add(a.s_m - 3.6, a.s_m - 3.2, e0 + sign * 0.3, e0 + sign * 3.5, 0.07); // give-way line
+    const isLocal = !a.parking && a.side === 'left';
+    const halfW = isLocal ? 2.4 : 3.5;
+    const len = a.parking ? 10 : isLocal ? 46 : 60;
+    // stub perpendicular to the road: rectangle s ± halfW, lateral edge … edge ± len
+    pave.add(a.s_m - halfW, a.s_m + halfW, e0 - sign * 0.01, e0 + sign * len, 0.05);
+    marks.add(a.s_m - halfW - 0.1, a.s_m - halfW + 0.3, e0 + sign * 0.3, e0 + sign * 3.2, 0.07); // give-way line
     stubs.push({ name: a.name, s: a.s_m, edge: e0, sign });
     if (a.parking) {
-      // lot opposite the bus stop: along the road behind the access, behind a verge
-      const s0 = a.s_m - 4;
-      const s1 = a.s_m + 56;
-      const near = e0 + sign * 16;
-      const far = e0 + sign * 42;
+      // lot opposite the bus stop: inside the open courtyard west of COOP / fire station buildings
+      const s0 = a.s_m - 6;
+      const s1 = a.s_m + 54;
+      const near = e0 + sign * 10;
+      const far = e0 + sign * 34;
       pave.add(s0, s1, near, far, 0.05);
       const slots: { s: number; lat: number }[] = [];
-      for (const row of [near + sign * 6, far - sign * 6]) {
+      for (const row of [near + sign * 5.5, far - sign * 5.5]) {
         for (let s = s0 + 3; s + 2.5 <= s1; s += 2.7) {
-          marks.add(s - 1.3, s - 1.2, row - 2.6, row + 2.6, 0.07);
+          marks.add(s - 1.3, s - 1.2, row - 2.4, row + 2.4, 0.07);
           slots.push({ s, lat: row });
         }
       }

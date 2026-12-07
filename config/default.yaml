@@ -157,10 +157,17 @@ accesses:
     turn_out_share: 0.03          # PŘEDPOKLAD: P+R ráno – parkují a jdou na autobus
     inflow_share_of_main: 0.0     # ráno se z parkoviště téměř neodjíždí (předpoklad)
     parking: true
+  - name: ulice_u_zs
+    label: "Ulice od ZŠ / Svinošic"
+    point: P6
+    offset_m: -59                 # vjezd u parkoviště / ZŠ Lipůvka (s ≈ 2431 m, vjezd busu 152)
+    side: left
+    turn_out_share: 0.02          # PŘEDPOKLAD: odbočení z hlavní do obce / k ZŠ
+    inflow_share_of_main: 0.05    # zadavatel 12/2026: frekventovanější vedlejší cesta (~5 % hl. proudu, řidiči je pouštějí)
   - name: ulice_u_prechodu
-    label: "Místní komunikace u přechodu v Lipůvce"
+    label: "Místní komunikace u obecního úřadu"
     point: ZEBRA_LIP
-    offset_m: 0
+    offset_m: -12                 # reálná mezera severně od obecního úřadu (s ≈ 2317 m, bez kolize s budovami)
     side: left
     turn_out_share: 0.01          # „extrémně malý podíl“ (zadavatel) – předpoklad 1 %
     inflow_share_of_main: 0.01    # vyjíždějící auta zleva – předpoklad 1 % hlavního proudu
