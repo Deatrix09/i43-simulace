@@ -516,6 +516,16 @@ class SimulationEngine:
             if rng.random() * lam < rate:
                 self._ped_arrive(idx, t, "walk")
 
+    def _ped_green_window(self, sig: PedestrianSignal) -> tuple[float, float]:
+        """``[start, end)`` of pedestrian green inside the current car red phase [s]."""
+        sc = self.config.signal
+        start = sig.red_since_s + sc.all_red_before_ped_s
+        end_cap = sig.red_since_s + max(
+            sc.all_red_before_ped_s + 1.0, sig.params.red_duration_s - sc.red_yellow_s
+        )
+        end = min(start + self.config.pedestrians.signal_green_s, end_cap)
+        return start, end
+
     def _ped_arrive(self, idx: int, t_s: float, source: str) -> None:
         """A group reaches crossing ``idx`` (walk-in, from a bus or from the parking lot)."""
         pc = self.config.pedestrians
@@ -526,7 +536,8 @@ class SimulationEngine:
                        source, direction)  # fmt: skip
         if c.kind == "signal" and self.signal is not None:
             sig = self.signal
-            if sig.is_red and t_s < sig.red_since_s + pc.signal_green_s:
+            pg_start, pg_end = self._ped_green_window(sig)
+            if sig.is_red and pg_start <= t_s < pg_end:
                 c.start(g, t_s)
                 return
             c.waiting.append(g)
@@ -548,7 +559,6 @@ class SimulationEngine:
     def _update_crossings(self, t_s: float, f: Fleet) -> list[int]:
         """Start waiting groups when allowed; return zebra cells blocked by people now."""
         blocked: list[int] = []
-        green = self.config.pedestrians.signal_green_s
         r = f.lane == 0
         for c in self.crossings:
             c.finish(t_s)
@@ -556,7 +566,8 @@ class SimulationEngine:
                 continue
             if c.kind == "signal" and self.signal is not None:
                 sig = self.signal
-                if sig.is_red and t_s < sig.red_since_s + green:
+                pg_start, pg_end = self._ped_green_window(sig)
+                if sig.is_red and pg_start <= t_s < pg_end:
                     c.start_all_waiting(t_s)
                 elif c.waiting and sig.phase is SignalPhase.GREEN:
                     sig.press(t_s)  # missed the pedestrian green: request the next one

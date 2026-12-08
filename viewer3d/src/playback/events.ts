@@ -15,15 +15,21 @@ function lastStartingBefore(starts: ArrayLike<number>, t: number): number {
   return ans;
 }
 
-/** Signal state for vehicles at time t: red in [start, end), exactly as exported. */
+export type SignalAspect = 'green' | 'yellow' | 'red' | 'red_yellow';
+
+/** Signal state for vehicles at time t: red in [start, end), plus 2 s yellow / red-yellow. */
 export class SignalTimeline {
   private readonly starts: Float64Array;
   private readonly ends: Float64Array;
+  readonly yellowS: number;
+  readonly redYellowS: number;
 
   constructor(signal: SignalInfo | null) {
     const red = signal?.red ?? [];
     this.starts = Float64Array.from(red.map((r) => r[0]));
     this.ends = Float64Array.from(red.map((r) => r[1]));
+    this.yellowS = signal?.yellow_s ?? 2.0;
+    this.redYellowS = signal?.red_yellow_s ?? 2.0;
   }
 
   isRed(t: number): boolean {
@@ -31,7 +37,21 @@ export class SignalTimeline {
     return i >= 0 && t < this.ends[i];
   }
 
-  /** Seconds of red remaining at t (0 when green). */
+  /** Full Czech 4-aspect state at time t (green → yellow → red → red+yellow → green). */
+  aspectAt(t: number): SignalAspect {
+    const i = lastStartingBefore(this.starts, t);
+    if (i >= 0 && t < this.ends[i]) {
+      const rem = this.ends[i] - t;
+      return this.redYellowS > 0 && rem <= this.redYellowS ? 'red_yellow' : 'red';
+    }
+    const next = i + 1;
+    if (next < this.starts.length && this.yellowS > 0 && t >= this.starts[next] - this.yellowS) {
+      return 'yellow';
+    }
+    return 'green';
+  }
+
+  /** Seconds of red remaining at t (0 when green / yellow). */
   redRemaining(t: number): number {
     const i = lastStartingBefore(this.starts, t);
     return i >= 0 && t < this.ends[i] ? this.ends[i] - t : 0;

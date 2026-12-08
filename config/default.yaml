@@ -94,10 +94,10 @@ signal:
   # SSZ Psáry PS.02, DIP Marek 2017 – „chodci jen na výzvu, jinak trvale zelená pro vozidla;
   # výzva po uplynutí min. délky hlavní fáze se realizuje ihned“. Vše pro Lipůvku NEOVĚŘENO.
   red_duration_s: 17              # DP Londin 2022, s. 81: „dle dopravního průzkumu délka
-                                  # červeného signálu na přechodu 17 vteřin“ (zelená chodců 7 s);
-                                  # zadání uvádělo „cca 10 s“
-  request_delay_s: 3              # žlutá 3 s před červenou (SSZ Psáry, příloha 3.e; TP 81);
-                                  # vozidla během ní ještě jedou – doměřit
+                                  # červeného signálu na přechodu 17 vteřin“ (2 s pauza + 7 s zelená chodců + 6 s vyklizení + 2 s červeno-žlutá)
+  request_delay_s: 2              # žlutá 2 s před červenou (vozidla během ní ještě dojíždějí)
+  all_red_before_ped_s: 2         # všeobecná červená 2 s před vykročením chodců (pauza po červené aut)
+  red_yellow_s: 2                 # červeno-žlutá 2 s na konci červené pro auta (auta ještě stojí)
   min_green_gap_s: 30             # min. délka fáze vozidel před fází chodců N2 = 30 s
                                   # (SSZ Psáry, příloha 3.4); S4 zkouší 60 / 90 / 120 s – doměřit
   # Stisky tlačítka (Poissonův proces; jeden stisk = skupina chodců, kteří se u přechodu
@@ -205,15 +205,13 @@ demand:
   mix: profile                    # podíly typů z čtvrthodinového profilu
   # Časový násobek poptávky navíc ke `scale` (profil TP 189 × CSD podceňuje ranní špičku na
   # dojížďkové trase; kolona do Lažan vzniká až při ~1 200–1 300 voz/h, viz oddíl 12).
-  # Špička: zadavatel (11/2026) – základ 6:30–8:15 ×2,05 → 1 130–1 300 voz/h (6:30–7:00 už
-  # ≥ 1 100 voz/h, průměr špičky ~1 240); 6:00–6:30 ×1,7 → ~780–870 voz/h (průměr ~825);
-  # 8:15–9:00 ×1,45 → ~900–910 voz/h. Vlastní pozorování (11/2026): kolem 6:25 se už stojí
-  # s autobusem u druhé zastávky v Lažanech, tj. před stoupacím pruhem. Dříve 5:45–6:45 ×1,4
-  # a špička až od 6:45. Ostatní hodnoty jsou PŘEDPOKLAD tak, aby nejnižší poptávka byla 9–10 h.
+  # Špička: zadavatel (12/2026) – základ 6:30–8:15 ×1,95 → 1 076–1 234 voz/h (průměr ~1 179);
+  # 6:00–6:30 ×1,7 → ~778–871 voz/h (průměr ~824); 8:15–9:00 ×1,45 → ~901–912 voz/h.
+  # Ostatní hodnoty jsou PŘEDPOKLAD tak, aby nejnižší poptávka byla 9–10 h.
   scale_profile:
     - ["05:45", "06:00", 1.4]       # zahřívání
     - ["06:00", "06:30", 1.7]
-    - ["06:30", "08:15", 2.05]
+    - ["06:30", "08:15", 1.95]
     - ["08:15", "09:00", 1.45]
     - ["09:00", "10:00", 1.0]
 

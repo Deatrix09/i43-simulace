@@ -113,6 +113,16 @@ button {
   box-shadow: 0 0 10px var(--signal-red);
 }
 
+.signal[data-state='yellow'] .lamp {
+  background: var(--merge-amber);
+  box-shadow: 0 0 10px var(--merge-amber);
+}
+
+.signal[data-state='red_yellow'] .lamp {
+  background: linear-gradient(135deg, var(--signal-red) 50%, var(--merge-amber) 50%);
+  box-shadow: 0 0 10px #ff7a1a;
+}
+
 .signal[data-state='green'] .lamp {
   background: var(--signal-green);
 }

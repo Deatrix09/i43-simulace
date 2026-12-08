@@ -1,4 +1,4 @@
-"""config/default.yaml and all scenarios S0–S10 load and validate."""
+"""config/default.yaml and all scenarios S0–S12 load and validate."""
 
 import pytest
 
@@ -13,7 +13,7 @@ from i43sim.config import (
     set_dotted,
 )
 
-ALL = [f"S{i}" for i in range(11)]
+ALL = [f"S{i}" for i in range(13)]
 
 
 def test_default_config() -> None:
@@ -64,6 +64,8 @@ def test_expected_variant_counts() -> None:
         "S8": 4,
         "S9": 1,
         "S10": 1,
+        "S11": 3,
+        "S12": 1,
     }
 
 
@@ -88,6 +90,11 @@ def test_scenario_overrides_applied() -> None:
     assert s2.config.lanes.second_lane_end_point == "P6"
     s4 = scenario_variants(load_scenario("S4"))
     assert [v.config.signal.min_green_gap_s for v in s4] == [60, 90, 120]
+    s11 = scenario_variants(load_scenario("S11"))
+    assert [v.config.signal.red_duration_s for v in s11] == [10, 13, 20]
+    (s12,) = scenario_variants(load_scenario("S12"))
+    assert s12.config.signal.red_duration_s == 12
+    assert s12.config.signal.min_green_gap_s == 60
 
 
 def test_s7_range() -> None:

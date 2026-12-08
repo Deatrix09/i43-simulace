@@ -74,6 +74,10 @@ describe('signal', () => {
       expect(sig.isRed(a)).toBe(true);
       expect(sig.isRed(b - 1e-3)).toBe(true);
       expect(sig.isRed(b)).toBe(false);
+      expect(sig.aspectAt(a - 0.5)).toBe('yellow');
+      expect(sig.aspectAt(a + 1.0)).toBe('red');
+      expect(sig.aspectAt(b - 0.5)).toBe('red_yellow');
+      expect(sig.aspectAt(b + 0.5)).toBe('green');
     }
   });
 });

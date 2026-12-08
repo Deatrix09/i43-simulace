@@ -403,6 +403,8 @@ def export_for_viewer(
             "s_m": meta.signal_s_m,
             "red": [[x, y] for x, y in red],
             "presses_s": presses.tolist(),
+            "yellow_s": float(cfg.get("signal", {}).get("request_delay_s") or 2.0),
+            "red_yellow_s": float(cfg.get("signal", {}).get("red_yellow_s", 2.0)),
         },
         "bays": bays,
         "accesses": accesses,

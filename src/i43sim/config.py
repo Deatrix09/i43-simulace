@@ -194,6 +194,16 @@ class SignalConfig(_Cfg):
     point: str = Field(description="point code of the signalised crossing")
     red_duration_s: float | None = Field(default=None, gt=0)
     request_delay_s: float | None = Field(default=None, ge=0)
+    all_red_before_ped_s: float = Field(
+        default=2.0,
+        ge=0,
+        description="all-red clearance pause between car red and pedestrian green [s]",
+    )
+    red_yellow_s: float = Field(
+        default=2.0,
+        ge=0,
+        description="red + yellow aspect at the end of car red before green [s]",
+    )
     min_green_gap_s: float | None = Field(default=None, ge=0)
     pedestrian_rate_per_h: float | None = Field(
         default=None, ge=0, description="button presses outside the peak window [1/h]"

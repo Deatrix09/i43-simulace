@@ -2,6 +2,7 @@ import GUI, { type Controller } from 'lil-gui';
 import type { RunIndexEntry } from '../data/types';
 import { PRESET_LABELS, type CameraPreset } from '../camera/controls';
 import type { ColorMode } from '../scene/vehicles';
+import { describeRun } from '../scenarioLabels';
 
 /** Actions the panel can trigger (implemented by the app). */
 export interface PanelActions {
@@ -54,7 +55,7 @@ export class Panel {
     private readonly actions: PanelActions,
   ) {
     const a = actions;
-    this.gui = new GUI({ title: 'I/43 přehrávač', width: 320 });
+    this.gui = new GUI({ title: 'I/43 přehrávač', width: 340 });
     this.state = {
       run: current,
       speed: 10,
@@ -70,7 +71,7 @@ export class Panel {
     const s = this.state;
     this.runCtrl = this.gui
       .add(s, 'run', Panel.runOptions(runs))
-      .name('běh')
+      .name('scénář')
       .onChange((id: string) => a.selectRun(id));
 
     const fPlay = this.gui.addFolder('Přehrávání');
@@ -152,17 +153,9 @@ export class Panel {
     this.recCtrl.name(rec ? '⏹ zastavit nahrávání' : '⏺ nahrávat WebM');
   }
 
-  /** „S0 · seed 43“ (the sample: „ukázka S0 · 7:00–7:30“); the time range is in the HUD. */
+  /** Clear Czech scenario names (hides seed unless the same scenario has multiple runs). */
   static runOptions(runs: RunIndexEntry[]): Record<string, string> {
-    const hm = (c: string) => c.slice(0, 5).replace(/^0/, '');
-    return Object.fromEntries(
-      runs.map((r) => [
-        r.id === 'sample_S0'
-          ? `ukázka S0 · ${hm(r.from)}–${hm(r.to)}`
-          : `${r.label} · seed ${r.seed}`,
-        r.id,
-      ]),
-    );
+    return Object.fromEntries(runs.map((r) => [describeRun(r, runs), r.id]));
   }
 
   /** Replace the list of runs (after a new simulation) and select `current`. */
@@ -170,7 +163,7 @@ export class Panel {
     this.state.run = current;
     this.runCtrl = this.runCtrl
       .options(Panel.runOptions(runs))
-      .name('běh')
+      .name('scénář')
       .onChange((id: string) => this.actions.selectRun(id));
   }
 

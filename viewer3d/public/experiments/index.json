@@ -3,8 +3,8 @@
     {
       "name": "validation_S0",
       "kind": "validation",
-      "title": "Srovnání průběhu rána s měřením: S0 × Londin 2022",
-      "created_utc": "2026-12-07T15:57:43+00:00",
+      "title": "Průběh rána: dnešní stav (S0) × měření Londin 2022",
+      "created_utc": "2026-12-08T09:52:47+00:00",
       "scenarios": [
         "S0"
       ],
@@ -12,10 +12,52 @@
       "file": "validation_S0.json"
     },
     {
+      "name": "sensitivity_S0_S9",
+      "kind": "sensitivity",
+      "title": "Citlivostní analýza: podchod vs. semafor (9 předpokladů)",
+      "created_utc": "2026-12-08T09:51:40+00:00",
+      "scenarios": [
+        "S0",
+        "S9"
+      ],
+      "runs": 6,
+      "file": "sensitivity_S0_S9.json"
+    },
+    {
+      "name": "compare_priciny_kolon",
+      "kind": "compare",
+      "title": "Příčiny kolon: zúžení pruhů, styl zipu vs. semafor",
+      "created_utc": "2026-12-08T09:44:39+00:00",
+      "scenarios": [
+        "S0",
+        "S3:early",
+        "S10",
+        "S2",
+        "S9"
+      ],
+      "runs": 30,
+      "file": "compare_priciny_kolon.json"
+    },
+    {
+      "name": "compare_semafor_opt",
+      "kind": "compare",
+      "title": "Optimalizace semaforu: kratší červená a odstup zelených vs. podchod",
+      "created_utc": "2026-12-08T09:39:11+00:00",
+      "scenarios": [
+        "S0",
+        "S11:10",
+        "S4:60",
+        "S12",
+        "S9"
+      ],
+      "runs": 60,
+      "file": "compare_semafor_opt.json"
+    },
+    {
       "name": "compare_S0_S9",
       "kind": "compare",
-      "title": "Porovnání S0 × S9",
-      "created_utc": "2026-12-07T15:56:28+00:00",
+      "title": "Dnešní semafor vs. podchod (60 párových běhů)",
+      "created_utc": "2026-12-08T09:29:20+00:00",
       "scenarios": [
         "S0",
         "S9"

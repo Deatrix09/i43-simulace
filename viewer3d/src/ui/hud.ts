@@ -11,6 +11,7 @@ import {
 } from '../scene/vehicles';
 import { PED_COLORS, PED_LABELS } from '../scene/pedestrians';
 import { vehicleIcon } from './icons';
+import { describeScenario } from '../scenarioLabels';
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
@@ -97,7 +98,8 @@ export class Hud {
     this.lastValues = {};
     this.image = this.buildImage(run, clock);
     const r = run.manifest.run;
-    this.set('run', `Scénář ${r.label}, seed ${r.seed}, buňka ${r.cell_length_m} m`);
+    const cell = String(r.cell_length_m).replace('.', ',');
+    this.set('run', `${describeScenario(r.label)} · buňka ${cell} m (seed ${r.seed})`);
     this.fields.sideBox.hidden = !run.series.columns.side_queue;
     this.fields.pedBox.hidden = !run.series.columns.pedestrians_on_road;
     this.fields.parkBox.hidden = !run.series.columns.parked;
@@ -179,17 +181,21 @@ export class Hud {
     this.set('clock', clock.clock());
     this.status.classList.toggle('warmup', t < run.manifest.run.warmup_s);
     const hasSignal = run.manifest.signal !== null;
-    const red = hasSignal && signal.isRed(t);
-    this.fields.signal.dataset.state = hasSignal ? (red ? 'red' : 'green') : 'off';
+    const aspect = hasSignal ? signal.aspectAt(t) : null;
+    this.fields.signal.dataset.state = aspect ?? 'off';
     this.set(
       'signalText',
       !hasSignal
         ? run.manifest.crossings?.some((c) => c.kind === 'underpass')
           ? 'podchod místo semaforu'
           : 'semafor vypnutý'
-        : red
+        : aspect === 'red'
           ? `červená, ještě ${Math.ceil(signal.redRemaining(t))} s`
-          : 'zelená',
+          : aspect === 'red_yellow'
+            ? `červená + žlutá, ještě ${Math.ceil(signal.redRemaining(t))} s`
+            : aspect === 'yellow'
+              ? 'žlutá'
+              : 'zelená',
     );
     this.set('onRoad', fmt(seriesAt(run.series, 'on_road', t)));
     this.set('entry', fmt(seriesAt(run.series, 'entry_queue', t)));

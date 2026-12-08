@@ -1,0 +1,13 @@
+# S12 – optimalizovaný semafor (zadavatel 12/2026): kratší červená + delší odstup zelených.
+# Kolik % efektu podchodu (S9) lze získat „zadarmo“ pouhým přeprogramováním řadiče semaforu.
+id: S12
+name: Optimalizovaný semafor (12 s / 60 s)
+description: >-
+  Kombinovaná úprava signálního plánu na přechodu P6 bez stavebních úprav: zkrácení červené
+  pro vozidla ze 17 na 12 s a prodloužení minimálního odstupu mezi červenými z 30 na 60 s
+  (chodci se shlukují, méně časté zastavování proudu).
+research_questions: [2]
+overrides:
+  signal:
+    red_duration_s: 12
+    min_green_gap_s: 60

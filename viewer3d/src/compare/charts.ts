@@ -13,7 +13,7 @@ import type { ExperimentData, ProfileSeries, SensitivityRow } from './types';
 
 const SLOT = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9'];
 /** Fixed scenario → slot mapping (stable across experiments and filters). */
-const ORDER = ['S0', 'S9', 'S1', 'S4', 'S2', 'S3', 'S5', 'S6', 'S7', 'S8', 'S10'];
+const ORDER = ['S0', 'S9', 'S1', 'S4', 'S2', 'S3', 'S5', 'S6', 'S7', 'S8', 'S10', 'S11', 'S12'];
 export const INK = '#f3f2ee';
 export const INK_DIM = '#b9bcc1';
 export const SURFACE = '#2d3034';

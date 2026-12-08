@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Manifest } from '../data/types';
+import type { SignalAspect } from '../playback/events';
 import { textSprite } from './labels';
 import { type Bay, type RoadFrame, type RoadLayout } from './road';
 
@@ -12,8 +13,8 @@ import { type Bay, type RoadFrame, type RoadLayout } from './road';
 export interface Props {
   group: THREE.Group;
   labels: THREE.Group;
-  /** Set the signal head: red or green for vehicles. */
-  setSignal(red: boolean): void;
+  /** Set the signal head: green, yellow, red, or red+yellow for vehicles. */
+  setSignal(aspect: SignalAspect): void;
   /** World position of the signal head (verification). */
   signalHead: THREE.Object3D | null;
   /** State shown by the lamps right now (true = red lamp lit), for verification. */
@@ -147,7 +148,7 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
   }
 
   // pedestrian signal at P6 (head on the right before the crossing)
-  let setSignal = (_red: boolean) => {};
+  let setSignal = (_aspect: SignalAspect) => {};
   let signalHead: THREE.Object3D | null = null;
   let signalShowsRed = () => false;
   if (m.signal) {
@@ -172,7 +173,7 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
       return mat;
     };
     const red = lamp(0xff2a1f, 0.38);
-    lamp(0xffb000, 0); // amber is not modelled (always off)
+    const amber = lamp(0xffb000, 0);
     const green = lamp(0x22e05a, -0.38);
     head.position.y = 3.6;
     g.add(head);
@@ -186,12 +187,21 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
     g.add(beacon);
     group.add(place(g, s, layout.right(s) + 1.2));
     signalHead = head;
-    setSignal = (isRed: boolean) => {
-      red.emissiveIntensity = isRed ? 3 : 0;
-      green.emissiveIntensity = isRed ? 0 : 3;
-      (beacon.material as THREE.MeshBasicMaterial).color.setHex(isRed ? 0xff2a1f : 0x22e05a);
+    setSignal = (aspect: SignalAspect) => {
+      red.emissiveIntensity = aspect === 'red' || aspect === 'red_yellow' ? 3 : 0;
+      amber.emissiveIntensity = aspect === 'yellow' || aspect === 'red_yellow' ? 3 : 0;
+      green.emissiveIntensity = aspect === 'green' ? 3 : 0;
+      const col =
+        aspect === 'red'
+          ? 0xff2a1f
+          : aspect === 'red_yellow'
+            ? 0xff7a1a
+            : aspect === 'yellow'
+              ? 0xffb000
+              : 0x22e05a;
+      (beacon.material as THREE.MeshBasicMaterial).color.setHex(col);
     };
-    setSignal(false);
+    setSignal('green');
     signalShowsRed = () => red.emissiveIntensity > 0 && green.emissiveIntensity === 0;
   }
 

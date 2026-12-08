@@ -3,34 +3,36 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>I/43 · porovnání scénářů</title>
+    <title>I/43 Lažany → Lipůvka · Přehled výsledků simulace</title>
     <link rel="icon" href="data:," />
   </head>
   <body>
-    <header class="top">
-      <button
-        type="button"
-        class="side-toggle"
-        aria-controls="side"
-        aria-expanded="false"
-        title="Seznam experimentů a nový experiment"
-      >
-        <span aria-hidden="true">☰</span> Experimenty
-      </button>
-      <div class="brand">
-        <strong>I/43 Lažany → Lipůvka</strong>
-        <span>porovnání scénářů</span>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <div>
+            <strong>I/43 Lažany → Lipůvka</strong>
+            <span class="brand-sub">Výsledky mikrosimulace</span>
+          </div>
+        </div>
+        <nav class="topnav">
+          <a class="nav-link" href="./index.html">← Zpět do 3D přehrávače</a>
+        </nav>
       </div>
-      <nav><a href="./index.html">3D přehrávač</a></nav>
     </header>
-    <div class="layout side-collapsed">
-      <aside class="side" id="side">
-        <h3>Experimenty</h3>
-        <div class="exp-list"></div>
-        <div id="runner" class="runner"></div>
-      </aside>
-      <main id="content" class="content"></main>
+
+    <div class="shell">
+      <section class="controls" aria-label="Výběr porovnání">
+        <div class="tabs" id="mode-tabs" role="tablist"></div>
+        <div class="chips" id="scenario-chips" aria-label="Zobrazené scénáře"></div>
+      </section>
+
+      <main id="content" class="dashboard"></main>
+
+      <footer class="foot" id="foot"></footer>
     </div>
+
     <script type="module" src="/src/compare/main.ts"></script>
   </body>
 </html>

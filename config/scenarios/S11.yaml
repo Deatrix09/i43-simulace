@@ -1,0 +1,11 @@
+# S11 – délka červené na semaforu (zadavatel 12/2026): jaký dopad má zkrácení/prodloužení
+# červené fáze na přechodu P6 při zachování dnešního odstupu zelených (30 s).
+id: S11
+name: Délka červené
+description: >-
+  Zkrácení nebo prodloužení červeného signálu pro vozidla na semaforu v Lipůvce (P6)
+  při výchozím minimálním odstupu zelených 30 s. Výchozí S0 má 17 s (Londin 2022).
+research_questions: [2]
+sweep:
+  parameter: signal.red_duration_s
+  values: [10, 13, 20]

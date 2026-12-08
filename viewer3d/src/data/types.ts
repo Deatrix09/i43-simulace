@@ -84,6 +84,10 @@ export interface SignalInfo {
   /** Red for vehicles: [start, end) intervals [s]. */
   red: [number, number][];
   presses_s: number[];
+  /** Yellow before red [s] (default 2). */
+  yellow_s?: number;
+  /** Red + yellow at the end of red [s] (default 2). */
+  red_yellow_s?: number;
 }
 
 export interface AxisInfo {

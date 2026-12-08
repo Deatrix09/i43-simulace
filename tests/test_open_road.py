@@ -168,9 +168,9 @@ def test_demand_time_factors_and_extension_to_10() -> None:
     at = lambda clock: profile.rate_vph(units.clock_to_s(clock) - units.clock_to_s("05:45"))  # noqa: E731
     assert at("05:45") == pytest.approx(q["05:45"] * 1.4)
     assert at("06:15") == pytest.approx(q["06:15"] * 1.7)
-    assert at("06:30") == pytest.approx(q["06:30"] * 2.05)
-    assert at("06:30") >= 1100  # zadavatel 11/2026: od 6:30 aspoň 1 100 voz/h
-    assert at("07:30") == pytest.approx(q["07:30"] * 2.05)
+    assert at("06:30") == pytest.approx(q["06:30"] * 1.95)
+    assert at("06:30") >= 1050  # zadavatel 12/2026: špička ×1,95 (6:30–8:15)
+    assert at("07:30") == pytest.approx(q["07:30"] * 1.95)
     assert at("08:30") == pytest.approx(q["08:30"] * 1.45)
     assert at("09:30") == pytest.approx(h9)  # beyond the quarter-hourly data: hourly TP 189
     peak = [at(c) for c in ("06:45", "07:00", "07:30", "08:00")]

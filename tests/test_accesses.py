@@ -142,9 +142,10 @@ def test_signal_pedestrians_cross_only_on_their_green() -> None:
     sig = peds[(peds["crossing"] == "P6") & peds["t_start_s"].notna()]
     assert len(sig) > 20
     green = e.config.pedestrians.signal_green_s
+    pause = e.config.signal.all_red_before_ped_s
     reds = np.array([*e.signal.red_intervals, (e.signal.red_since_s, math.inf)])
     for t in sig["t_start_s"].to_numpy(np.float64):
-        inside = (reds[:, 0] - 1.0 <= t) & (t <= reds[:, 0] + green + 1.0)
+        inside = (reds[:, 0] + pause - 1.0 <= t) & (t <= reds[:, 0] + pause + green + 1.0)
         assert inside.any(), t
     assert (sig["t_start_s"] >= sig["t_arrive_s"] - 1e-3).all()
     assert (sig["t_end_s"] > sig["t_start_s"]).all()

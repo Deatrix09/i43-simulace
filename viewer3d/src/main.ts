@@ -27,6 +27,7 @@ import { vehicleIcon } from './ui/icons';
 import { VehicleCard } from './ui/vehicleCard';
 import { DEFAULT_EXAGGERATION, Panel } from './ui/panel';
 import { fetchCatalog, SimPanel } from './ui/simPanel';
+import { describeScenario } from './scenarioLabels';
 
 const RUNS_BASE = './runs/';
 
@@ -205,10 +206,11 @@ class App {
   async selectRun(id: string): Promise<void> {
     const entry = this.runs.find((r) => r.id === id);
     if (!entry) throw new Error(`běh ${id} není v index.json`);
+    const title = describeScenario(entry.label);
     this.loading.hidden = false;
-    this.loading.textContent = `Načítám ${entry.label}…`;
+    this.loading.textContent = `Načítám ${title}…`;
     const run = await loadRun(entry, this.fetcher, (d, n) => {
-      this.loading.textContent = `Načítám ${entry.label}… ${d}/${n}`;
+      this.loading.textContent = `Načítám ${title}… ${d}/${n}`;
     });
     const prevT = this.world?.clock.t;
     this.buildWorld(run);
@@ -345,7 +347,7 @@ class App {
     this.fillDecor(w, t);
     w.layer.update(st, w.kindLength, w.decor, performance.now() / 1000);
     w.peds?.update(t);
-    w.props.setSignal(w.signal.isRed(t));
+    w.props.setSignal(w.signal.aspectAt(t));
     let followPos: THREE.Vector3 | null = null;
     let followDir: THREE.Vector3 | null = null;
     if (this.rig.mode === 'follow') {
