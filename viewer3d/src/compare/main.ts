@@ -204,7 +204,8 @@ function renderKpis(data: ExperimentData, ids: string[]): HTMLElement {
   const grid = el('div', 'kpi-grid');
   const base = data.meta.baseline ?? ids[0];
   const target = ids.includes('S9') ? 'S9' : (ids.find((x) => x !== base) ?? base);
-  const compareLabel = target === 'S9' ? 'podchod proti semaforu' : `${tinyOf(target)} proti ${tinyOf(base)}`;
+  const compareLabel =
+    target === 'S9' ? 'podchod proti semaforu' : `${tinyOf(target)} proti ${tinyOf(base)}`;
 
   const kpiSpec = [
     {
@@ -410,7 +411,14 @@ function renderMorningCard(data: ExperimentData, ids: string[]): HTMLElement {
   const host = el('div', 'chart-host');
   body.append(host);
 
-  const pts: { t: number; clock: string; scenario: string; mean: number; low: number; high: number }[] = [];
+  const pts: {
+    t: number;
+    clock: string;
+    scenario: string;
+    mean: number;
+    low: number;
+    high: number;
+  }[] = [];
   for (const id of ids) {
     const prof = data.profiles[id];
     const ser = prof?.[morningMode] as ProfileSeries | undefined;
@@ -548,7 +556,12 @@ function renderBusCard(data: ExperimentData, ids: string[]): HTMLElement {
   const all = busTripRows(data)
     .map((r) => ({ ...r, t: minutes(r.clock) }))
     .filter(
-      (r) => r.measure === busMode && ids.includes(r.scenario) && (r.line === '301' || r.line === '313') && r.t >= 360 && r.t <= 505,
+      (r) =>
+        r.measure === busMode &&
+        ids.includes(r.scenario) &&
+        (r.line === '301' || r.line === '313') &&
+        r.t >= 360 &&
+        r.t <= 505,
     );
   const line301 = all.filter((r) => r.line === '301');
   const line313 = all.filter((r) => r.line === '313');
@@ -658,7 +671,11 @@ function renderBusCard(data: ExperimentData, ids: string[]): HTMLElement {
   const base = ids[0];
   const mid = ids.includes('S12') ? 'S12' : ids.includes('S11:10') ? 'S11:10' : null;
   const target = ids.includes('S9') ? 'S9' : (ids.at(-1) ?? base);
-  const cols = [base, ...(mid && mid !== base && mid !== target ? [mid] : []), ...(target !== base ? [target] : [])];
+  const cols = [
+    base,
+    ...(mid && mid !== base && mid !== target ? [mid] : []),
+    ...(target !== base ? [target] : []),
+  ];
 
   const lookup = new Map<string, number>();
   for (const r of line301) lookup.set(`${r.clock}|${r.scenario}`, r.mean);
@@ -872,13 +889,69 @@ function renderMetricsTableCard(data: ExperimentData, ids: string[]): HTMLElemen
 
   const base = data.meta.baseline ?? ids[0];
   const rowsSpec = [
-    { key: 'mean_travel_time_s', label: 'Průměrný průjezd (celkem)', sub: 'vč. čekání před Lažany', scale: 1 / 60, unit: 'min', digits: 1, lowerBetter: true },
-    { key: 'mean_travel_time_road_s', label: 'Doba jízdy na silnici', sub: 'jen úsek Lažany–Lipůvka', scale: 1 / 60, unit: 'min', digits: 1, lowerBetter: true },
-    { key: 'bus_travel_time_s', label: 'Průměrný průjezd autobusu', sub: 'linky IDS JMK', scale: 1 / 60, unit: 'min', digits: 1, lowerBetter: true },
-    { key: 'throughput_vph', label: 'Propustnost koridoru', sub: 'vozidel za hodinu', scale: 1, unit: 'voz/h', digits: 0, lowerBetter: false },
-    { key: 'max_queue_length_m', label: 'Nejdelší kolona v úseku', sub: 'špičkové maximum', scale: 1, unit: 'm', digits: 0, lowerBetter: true },
-    { key: 'stops_per_vehicle', label: 'Zastavení na vozidlo', sub: 'průměrný počet stop-and-go', scale: 1, unit: '×', digits: 0, lowerBetter: true },
-    { key: 'ped_wait_mean_s.P6', label: 'Čekání chodců u P6', sub: 'průměr u semaforu / podchodu', scale: 1, unit: 's', digits: 1, lowerBetter: true },
+    {
+      key: 'mean_travel_time_s',
+      label: 'Průměrný průjezd (celkem)',
+      sub: 'vč. čekání před Lažany',
+      scale: 1 / 60,
+      unit: 'min',
+      digits: 1,
+      lowerBetter: true,
+    },
+    {
+      key: 'mean_travel_time_road_s',
+      label: 'Doba jízdy na silnici',
+      sub: 'jen úsek Lažany–Lipůvka',
+      scale: 1 / 60,
+      unit: 'min',
+      digits: 1,
+      lowerBetter: true,
+    },
+    {
+      key: 'bus_travel_time_s',
+      label: 'Průměrný průjezd autobusu',
+      sub: 'linky IDS JMK',
+      scale: 1 / 60,
+      unit: 'min',
+      digits: 1,
+      lowerBetter: true,
+    },
+    {
+      key: 'throughput_vph',
+      label: 'Propustnost koridoru',
+      sub: 'vozidel za hodinu',
+      scale: 1,
+      unit: 'voz/h',
+      digits: 0,
+      lowerBetter: false,
+    },
+    {
+      key: 'max_queue_length_m',
+      label: 'Nejdelší kolona v úseku',
+      sub: 'špičkové maximum',
+      scale: 1,
+      unit: 'm',
+      digits: 0,
+      lowerBetter: true,
+    },
+    {
+      key: 'stops_per_vehicle',
+      label: 'Zastavení na vozidlo',
+      sub: 'průměrný počet stop-and-go',
+      scale: 1,
+      unit: '×',
+      digits: 0,
+      lowerBetter: true,
+    },
+    {
+      key: 'ped_wait_mean_s.P6',
+      label: 'Čekání chodců u P6',
+      sub: 'průměr u semaforu / podchodu',
+      scale: 1,
+      unit: 's',
+      digits: 1,
+      lowerBetter: true,
+    },
   ];
 
   const wrap = el('div', 'tbl-wrap');
@@ -905,7 +978,13 @@ function renderMetricsTableCard(data: ExperimentData, ids: string[]): HTMLElemen
               let cls = 'num';
               if (id !== base) {
                 const p = getPaired(data, id, m.key);
-                if (p && p.diff !== null && p.diff_low !== null && p.diff_high !== null && (p.diff_low > 0 || p.diff_high < 0)) {
+                if (
+                  p &&
+                  p.diff !== null &&
+                  p.diff_low !== null &&
+                  p.diff_high !== null &&
+                  (p.diff_low > 0 || p.diff_high < 0)
+                ) {
                   const good = m.lowerBetter ? p.diff < 0 : p.diff > 0;
                   cls = good ? 'num val-good' : 'num val-bad';
                 }
@@ -931,10 +1010,19 @@ function renderSensitivityView(data: ExperimentData): HTMLElement {
   const baseRow = rows.find((r) => r.key === 'base');
   const baseDiff = baseRow && baseRow.diff !== null ? baseRow.diff / 60 : -17;
 
-  const byKey = new Map<string, { label: string; low: number; high: number; min: number; max: number }>();
+  const byKey = new Map<
+    string,
+    { label: string; low: number; high: number; min: number; max: number }
+  >();
   for (const r of rows) {
     if (r.key === 'base' || r.diff === null) continue;
-    const cur = byKey.get(r.key) ?? { label: r.label, low: baseDiff, high: baseDiff, min: baseDiff, max: baseDiff };
+    const cur = byKey.get(r.key) ?? {
+      label: r.label,
+      low: baseDiff,
+      high: baseDiff,
+      min: baseDiff,
+      max: baseDiff,
+    };
     const v = r.diff / 60;
     if (r.level === 'low') cur.low = v;
     if (r.level === 'high') cur.high = v;
@@ -942,7 +1030,7 @@ function renderSensitivityView(data: ExperimentData): HTMLElement {
     cur.max = Math.max(cur.low, cur.high);
     byKey.set(r.key, cur);
   }
-  const items = [...byKey.values()].sort((a, b) => (b.max - b.min) - (a.max - a.min));
+  const items = [...byKey.values()].sort((a, b) => b.max - b.min - (a.max - a.min));
   const minVal = Math.min(...items.map((x) => x.min), baseDiff);
   const maxVal = Math.max(...items.map((x) => x.max), 0);
 
@@ -962,8 +1050,20 @@ function renderSensitivityView(data: ExperimentData): HTMLElement {
   body.append(host);
 
   const bars = items.flatMap((x) => [
-    { label: x.label, x1: Math.min(x.low, baseDiff), x2: Math.max(x.low, baseDiff), side: 'low', val: x.low },
-    { label: x.label, x1: Math.min(x.high, baseDiff), x2: Math.max(x.high, baseDiff), side: 'high', val: x.high },
+    {
+      label: x.label,
+      x1: Math.min(x.low, baseDiff),
+      x2: Math.max(x.low, baseDiff),
+      side: 'low',
+      val: x.low,
+    },
+    {
+      label: x.label,
+      x1: Math.min(x.high, baseDiff),
+      x2: Math.max(x.high, baseDiff),
+      side: 'high',
+      val: x.high,
+    },
   ]);
 
   const draw = () => {
@@ -1133,7 +1233,8 @@ async function init(): Promise<void> {
     }
 
     const wanted = new URLSearchParams(location.search).get('tab');
-    const start = availableTabs.find((x) => x.tab.id === wanted)?.tab.id ?? availableTabs[0]?.tab.id;
+    const start =
+      availableTabs.find((x) => x.tab.id === wanted)?.tab.id ?? availableTabs[0]?.tab.id;
     if (start) await selectTab(start);
   } catch (err) {
     $('#content').innerHTML = `<div class="error-box">${esc(String(err))}</div>`;

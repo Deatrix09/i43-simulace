@@ -1,31 +1,11 @@
-"""Export of run results for analysis and for the future 3D viewer (Three.js).
-
-Responsibility: define and write/read the on-disk format of one run. The format is the
-contract between the Python model and ``viewer3d/`` – see ``docs/architektura.md``.
-
-Directory of one run::
-
-    outputs/<variant_label>/run_<seed>/
-        meta.json              ExportMeta (this module), UTF-8
-        trajectories.parquet   one row per vehicle per recorded tick (TRAJECTORY_COLUMNS)
-        vehicles.parquet       one row per vehicle: arrival, first/last tick, bus trip
-        events.parquet         signal / bus events (EVENT_COLUMNS)
-        occupancy.npz          dense space-time arrays for 2D plots (OCCUPANCY_ARRAYS)
-        timeseries.parquet     per-tick totals: vehicles on road, entry queue, longest queue
-        metrics.json           RunMetrics
-
-Positions: ``s_m`` is the stationing of the vehicle *front* [m] = downstream edge of its
-head cell, ``(head_cell + 1) · cell_length_m``. The viewer interpolates linearly between
-ticks and maps ``s_m`` to 3D through the road polyline in ``meta.json``. The browser
-cannot read Parquet: ``i43sim.export_viewer`` converts a run directory into the compact
-binary format of ``viewer3d/`` (``i43 export``).
-"""
+"""Run export (Parquet/NPZ/JSON) and compact binary export for ``viewer3d/``."""
 
 from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -34,63 +14,79 @@ import pandas as pd
 from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict
 
-from i43sim.vehicles.fleet import Fleet
+from i43sim import units
+from i43sim.config import DATA_DIR, PROJECT_ROOT, load_inputs, load_road_data
+from i43sim.vehicles import Fleet
 
 FORMAT_NAME: Final = "i43sim-run"
-FORMAT_VERSION: Final = 3  # 2: vehicles.parquet, point kinds; 3: pedestrians, accesses
+FORMAT_VERSION: Final = 3
+VIEWER_FORMAT: Final = "i43sim-viewer"
+VIEWER_FORMAT_VERSION: Final = 1
+AXIS_FILE: Final = DATA_DIR / "osa_i43.json"
+INDEX_FILE: Final = "index.json"
+DEFAULT_CHUNK_FRAMES: Final = 600
+_TYPE_CODES: Final[dict[str, str]] = {"<u4": "u32", "<i4": "i32", "<f4": "f32", "|u1": "u8"}
 
-#: Columns of ``trajectories.parquet`` → Arrow/NumPy dtype.
 TRAJECTORY_COLUMNS: Final[dict[str, str]] = {
-    "step": "int32",  # tick index k [-]
-    "t_s": "float32",  # simulation time (k + 1)·Δt [s] since window.start_clock
-    "vehicle_id": "int32",  # unique within the run
-    "kind": "uint8",  # VehicleKind code (see meta.vehicle_types)
-    "lane": "int8",  # 0 = right/main, 1 = left/climbing
-    "head_cell": "int32",  # cell of the vehicle front [cells]
-    "s_m": "float32",  # stationing of the front [m]
-    "speed_cells": "int8",  # speed [cells/step]
-    "v_ms": "float32",  # speed [m/s]
+    "step": "int32",
+    "t_s": "float32",
+    "vehicle_id": "int32",
+    "kind": "uint8",
+    "lane": "int8",
+    "head_cell": "int32",
+    "s_m": "float32",
+    "speed_cells": "int8",
+    "v_ms": "float32",
 }
 
-#: Columns of ``events.parquet``.
 EVENT_COLUMNS: Final[dict[str, str]] = {
-    "t_s": "float32",  # event time [s]
-    "event": "string",  # button_press | red_start | red_end | bus_stop_start | ...
-    "s_m": "float32",  # where it happened [m]
-    "ref": "string",  # e.g. bus trip id
+    "t_s": "float32",
+    "event": "string",
+    "s_m": "float32",
+    "ref": "string",
 }
 
-#: Columns of ``vehicles.parquet``.
 VEHICLE_COLUMNS: Final[dict[str, str]] = {
     "vehicle_id": "int32",
-    "kind": "uint8",  # VehicleKind code
-    "t_arrival_s": "float32",  # arrival at the model start (entry queue) [s]
-    "t_enter_s": "float32",  # first recorded tick on the road [s]
-    "t_exit_s": "float32",  # last recorded tick on the road [s]; nan = still on the road
-    "trip": "string",  # bus trip id (GTFS), "" for other vehicles
-    "trait": "uint8",  # driver behaviour flags at entry (vehicles.fleet.TRAIT_*)
-    "origin": "int8",  # access index it joined from, −1 = model entry / bus
-    "exit_idx": "int8",  # access index it turns into, −1 = drives through
+    "kind": "uint8",
+    "t_arrival_s": "float32",
+    "t_enter_s": "float32",
+    "t_exit_s": "float32",
+    "trip": "string",
+    "trait": "uint8",
+    "origin": "int8",
+    "exit_idx": "int8",
 }
 
-#: Columns of ``pedestrians.parquet`` (one row per group).
 PEDESTRIAN_COLUMNS: Final[dict[str, str]] = {
-    "crossing": "string",  # point code (P6, ZEBRA_LIP, …)
+    "crossing": "string",
     "s_m": "float32",
     "t_arrive_s": "float32",
-    "t_start_s": "float32",  # nan = still waiting at the end of the run
+    "t_start_s": "float32",
     "t_end_s": "float32",
     "size": "int8",
-    "direction": "int8",  # +1 from the right edge (bus-stop side) to the left, −1 back
-    "source": "string",  # walk | bus | parking
+    "direction": "int8",
+    "source": "string",
 }
 
-#: Arrays in ``occupancy.npz`` (shape: ticks × lanes × cells).
 OCCUPANCY_ARRAYS: Final[dict[str, str]] = {
-    "kind": "int8",  # VehicleKind code + 1 in occupied cells, 0 = empty
-    "speed": "int8",  # speed [cells/step], -1 = empty
-    "t_s": "float32",  # time of each tick [s], shape (ticks,)
+    "kind": "int8",
+    "speed": "int8",
+    "t_s": "float32",
 }
+
+FILES: Final[dict[str, str]] = {
+    "trajectories": "trajectories.parquet",
+    "events": "events.parquet",
+    "occupancy": "occupancy.npz",
+    "timeseries": "timeseries.parquet",
+    "metrics": "metrics.json",
+    "vehicles": "vehicles.parquet",
+    "pedestrians": "pedestrians.parquet",
+}
+
+
+# ========================================================================= run metadata & files
 
 
 class _Meta(BaseModel):
@@ -98,18 +94,18 @@ class _Meta(BaseModel):
 
 
 class PolylinePoint(_Meta):
-    """Point of the road centre line for 3D placement (from usek.json points)."""
+    """Road centre-line point for 3D placement."""
 
     code: str
     s_m: float
     lat: float
     lon: float
     z_m: float
-    kind: str = ""  # usek.json point kind (model_start, bus_stop, signalized_crossing, …)
+    kind: str = ""
 
 
 class AccessMeta(_Meta):
-    """Side road / parking / local street joining the modelled road."""
+    """Side road, parking or local street metadata."""
 
     name: str
     label: str
@@ -119,7 +115,7 @@ class AccessMeta(_Meta):
 
 
 class CrossingMeta(_Meta):
-    """Pedestrian crossing with simulated pedestrians."""
+    """Pedestrian crossing metadata."""
 
     code: str
     kind: str
@@ -128,7 +124,7 @@ class CrossingMeta(_Meta):
 
 
 class SegmentMeta(_Meta):
-    """Segment summary for the viewer (lanes, limit)."""
+    """Road segment metadata."""
 
     code: str
     s_start_m: float
@@ -138,7 +134,7 @@ class SegmentMeta(_Meta):
 
 
 class VehicleTypeMeta(_Meta):
-    """Vehicle type as needed for rendering."""
+    """Vehicle type metadata."""
 
     code: int
     name: str
@@ -147,7 +143,7 @@ class VehicleTypeMeta(_Meta):
 
 
 class ExportMeta(_Meta):
-    """Content of ``meta.json``."""
+    """Schema of ``meta.json`` in a run directory."""
 
     format: Literal["i43sim-run"] = FORMAT_NAME
     format_version: int = FORMAT_VERSION
@@ -177,24 +173,12 @@ class ExportMeta(_Meta):
     crossings: list[CrossingMeta] = []
 
 
-FILES: Final[dict[str, str]] = {
-    "trajectories": "trajectories.parquet",
-    "events": "events.parquet",
-    "occupancy": "occupancy.npz",
-    "timeseries": "timeseries.parquet",
-    "metrics": "metrics.json",
-    "vehicles": "vehicles.parquet",
-    "pedestrians": "pedestrians.parquet",
-}
-
-
 class TrajectoryRecorder:
-    """Collects the fleet state after every recorded tick (engine ``StateRecorder``)."""
+    """Collects per-tick fleet states for trajectory, occupancy and vehicle tables."""
 
     def __init__(
         self, n_cells: int, n_lanes: int, cell_length_m: float, time_step_s: float, every: int = 1
-    ):
-        """Create a recorder for a road of ``n_cells`` × ``n_lanes``; record every k-th tick."""
+    ) -> None:
         if every < 1:
             raise ValueError("every must be >= 1")
         self.n_cells = n_cells
@@ -206,11 +190,10 @@ class TrajectoryRecorder:
         self._speed: list[NDArray[np.int8]] = []
         self._kind: list[NDArray[np.int8]] = []
         self._t: list[float] = []
-        # vehicle id → [kind, t_arrival, first t, last t, trait, origin, exit]
         self._veh: dict[int, list[float]] = {}
 
     def record(self, step: int, t_s: float, state: Fleet) -> None:
-        """Store the state of tick ``step`` at time ``t_s`` [s]."""
+        """Record tick ``step`` at time ``t_s`` [s]."""
         if step % self.every:
             return
         f = state
@@ -256,23 +239,18 @@ class TrajectoryRecorder:
         return len(self._t)
 
     def trajectories(self) -> pd.DataFrame:
-        """All recorded rows as a DataFrame with :data:`TRAJECTORY_COLUMNS`."""
+        """All recorded rows as a DataFrame."""
         if not self._rows:
             return pd.DataFrame({c: pd.Series(dtype=t) for c, t in TRAJECTORY_COLUMNS.items()})
-        data = {c: np.concatenate([r[c] for r in self._rows]) for c in TRAJECTORY_COLUMNS}
-        return pd.DataFrame(data)
+        return pd.DataFrame({c: np.concatenate([r[c] for r in self._rows]) for c in TRAJECTORY_COLUMNS})
 
     def vehicles(self, bus_trips: dict[str, int] | None = None) -> pd.DataFrame:
-        """One row per recorded vehicle (:data:`VEHICLE_COLUMNS`).
-
-        Args:
-            bus_trips: Bus trip id → vehicle id (``SimulationEngine.bus_vid``).
-        """
+        """One summary row per recorded vehicle."""
         trip_of = {vid: trip for trip, vid in (bus_trips or {}).items()}
         last_t = self._t[-1] if self._t else float("nan")
         ids = sorted(self._veh)
         rows = [self._veh[v] for v in ids]
-        df = pd.DataFrame(
+        return pd.DataFrame(
             {
                 "vehicle_id": ids,
                 "kind": [int(r[0]) for r in rows],
@@ -284,8 +262,7 @@ class TrajectoryRecorder:
                 "origin": [int(r[5]) for r in rows],
                 "exit_idx": [int(r[6]) for r in rows],
             }
-        )
-        return df.astype(VEHICLE_COLUMNS)
+        ).astype(VEHICLE_COLUMNS)
 
     def occupancy(self) -> dict[str, NDArray[Any]]:
         """Dense arrays for ``occupancy.npz``."""
@@ -298,7 +275,7 @@ class TrajectoryRecorder:
 
 
 def safe_label(label: str) -> str:
-    """File-system friendly version of a variant label."""
+    """File-system safe version of a variant label."""
     return re.sub(r"[^A-Za-z0-9_.=-]+", "_", label).strip("_")
 
 
@@ -308,8 +285,27 @@ def run_dir(output_root: Path, label: str, seed: int) -> Path:
 
 
 def empty_events() -> pd.DataFrame:
-    """An events table with the right columns and no rows."""
+    """Empty events DataFrame with canonical dtypes."""
     return pd.DataFrame({c: pd.Series(dtype=t) for c, t in EVENT_COLUMNS.items()})
+
+
+def _write_table(table: pd.DataFrame, path: Path) -> None:
+    try:
+        table.to_parquet(path, index=False)
+    except ImportError:
+        path.unlink(missing_ok=True)
+        table.reset_index(drop=True).to_pickle(path.with_suffix(".pkl"))
+
+
+def _read_table(path: Path) -> pd.DataFrame:
+    if not path.exists() and path.with_suffix(".pkl").exists():
+        table: pd.DataFrame = pd.read_pickle(path.with_suffix(".pkl"))
+        return table
+    return pd.read_parquet(path)
+
+
+def _table_exists(path: Path) -> bool:
+    return path.exists() or path.with_suffix(".pkl").exists()
 
 
 def write_run(
@@ -323,7 +319,7 @@ def write_run(
     vehicles: pd.DataFrame | None = None,
     pedestrians: pd.DataFrame | None = None,
 ) -> None:
-    """Write all files of one run (Parquet via pyarrow, NPZ compressed, JSON)."""
+    """Write all files of one simulation run."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "meta.json").write_text(meta.model_dump_json(indent=2) + "\n", encoding="utf-8")
     _write_table(trajectories, directory / FILES["trajectories"])
@@ -340,48 +336,23 @@ def write_run(
     )
 
 
-def _write_table(table: pd.DataFrame, path: Path) -> None:
-    """Parquet; ``<name>.pkl`` (pandas pickle) when pyarrow's Parquet cannot be loaded.
-
-    Windows application control (Smart App Control / WDAC) can block pyarrow's ``_parquet``
-    DLL; the run must still be written.
-    """
-    try:
-        table.to_parquet(path, index=False)
-    except ImportError:
-        path.unlink(missing_ok=True)
-        table.reset_index(drop=True).to_pickle(path.with_suffix(".pkl"))
-
-
-def _read_table(path: Path) -> pd.DataFrame:
-    """Read a table written by :func:`_write_table` (Parquet or the ``.pkl`` fallback)."""
-    if not path.exists() and path.with_suffix(".pkl").exists():
-        table: pd.DataFrame = pd.read_pickle(path.with_suffix(".pkl"))
-        return table
-    return pd.read_parquet(path)
-
-
-def _table_exists(path: Path) -> bool:
-    return path.exists() or path.with_suffix(".pkl").exists()
-
-
 def read_meta(directory: Path) -> ExportMeta:
-    """Read and validate ``meta.json`` of a run."""
+    """Read and validate ``meta.json``."""
     return ExportMeta.model_validate_json((directory / "meta.json").read_text(encoding="utf-8"))
 
 
 def read_trajectories(directory: Path) -> pd.DataFrame:
-    """Read ``trajectories.parquet`` as a pandas DataFrame."""
+    """Read ``trajectories.parquet``."""
     return _read_table(directory / FILES["trajectories"])
 
 
 def read_vehicles(directory: Path) -> pd.DataFrame:
-    """Read ``vehicles.parquet`` (format version ≥ 2)."""
+    """Read ``vehicles.parquet``."""
     return _read_table(directory / FILES["vehicles"])
 
 
 def read_pedestrians(directory: Path) -> pd.DataFrame:
-    """Read ``pedestrians.parquet`` (format version ≥ 3; empty table before)."""
+    """Read ``pedestrians.parquet`` (empty DataFrame if missing)."""
     path = directory / FILES["pedestrians"]
     if not _table_exists(path):
         return pd.DataFrame({c: pd.Series(dtype=t) for c, t in PEDESTRIAN_COLUMNS.items()})
@@ -389,12 +360,12 @@ def read_pedestrians(directory: Path) -> pd.DataFrame:
 
 
 def read_timeseries(directory: Path) -> pd.DataFrame:
-    """Read ``timeseries.parquet`` (per-tick totals and queue lengths)."""
+    """Read ``timeseries.parquet``."""
     return _read_table(directory / FILES["timeseries"])
 
 
 def read_events(directory: Path) -> pd.DataFrame:
-    """Read ``events.parquet`` (signal and bus events)."""
+    """Read ``events.parquet``."""
     return _read_table(directory / FILES["events"])
 
 
@@ -402,3 +373,378 @@ def read_occupancy(directory: Path) -> dict[str, NDArray[Any]]:
     """Read ``occupancy.npz``."""
     with np.load(directory / FILES["occupancy"]) as data:
         return {k: data[k] for k in data.files}
+
+
+# ========================================================================= 3D viewer export
+
+
+@dataclass(frozen=True, slots=True)
+class ViewerExport:
+    """Summary of one exported 3D viewer directory."""
+
+    directory: Path
+    n_frames: int
+    n_rows: int
+    n_vehicles: int
+    bytes_total: int
+
+
+def _columns_blob(columns: dict[str, NDArray[Any]]) -> tuple[bytes, dict[str, dict[str, Any]]]:
+    parts: list[bytes] = []
+    layout: dict[str, dict[str, Any]] = {}
+    offset = 0
+    for name, arr in columns.items():
+        a = np.ascontiguousarray(arr)
+        dt = a.dtype.newbyteorder("<") if a.dtype.byteorder == ">" else a.dtype
+        a = a.astype(dt, copy=False)
+        raw = a.tobytes()
+        layout[name] = {"offset": offset, "type": _TYPE_CODES[a.dtype.str], "length": int(a.size)}
+        pad = (-len(raw)) % 4
+        parts.append(raw + b"\0" * pad)
+        offset += len(raw) + pad
+    return b"".join(parts), layout
+
+
+def _clock_window(meta: ExportMeta, clock: str | None) -> float | None:
+    if clock is None:
+        return None
+    return float(units.clock_to_s(clock) - units.clock_to_s(meta.start_clock))
+
+
+def _red_intervals(events: pd.DataFrame, t_end: float) -> list[tuple[float, float]]:
+    starts = np.sort(events.loc[events["event"] == "red_start", "t_s"].to_numpy(np.float64))
+    ends = np.sort(events.loc[events["event"] == "red_end", "t_s"].to_numpy(np.float64))
+    return [(float(a), float(ends[i]) if i < len(ends) else t_end) for i, a in enumerate(starts)]
+
+
+def _bay_intervals(
+    events: pd.DataFrame, vehicles: pd.DataFrame, cell_m: float, t_end: float
+) -> list[dict[str, Any]]:
+    vid_of = {
+        str(t): int(v) for t, v in zip(vehicles["trip"], vehicles["vehicle_id"], strict=True) if t
+    }
+    out: list[dict[str, Any]] = []
+    ev = events[events["event"].isin(["bus_bay_in", "bus_bay_out"])].sort_values(
+        "t_s", kind="stable"
+    )
+    open_: dict[str, dict[str, Any]] = {}
+    for t, event, s, trip in zip(ev["t_s"], ev["event"], ev["s_m"], ev["ref"], strict=True):
+        trip = str(trip)
+        if event == "bus_bay_in":
+            front = (units.m_to_cell_index(float(s), cell_m) + 1) * cell_m
+            open_[trip] = {
+                "trip": trip,
+                "vehicle_id": vid_of.get(trip, -1),
+                "stop_s_m": round(float(s), 2),
+                "front_s_m": round(float(front), 2),
+                "t_in_s": float(t),
+                "t_out_s": t_end,
+            }
+        elif trip in open_:
+            item = open_.pop(trip)
+            item["t_out_s"] = float(t)
+            out.append(item)
+    out.extend(open_.values())
+    return sorted(out, key=lambda b: b["t_in_s"])
+
+
+def _finite(obj: Any) -> Any:
+    if isinstance(obj, float):
+        return obj if np.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _finite(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_finite(v) for v in obj]
+    return obj
+
+
+def _relative(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def _axis() -> dict[str, Any] | None:
+    if not AXIS_FILE.exists():
+        return None
+    doc = json.loads(AXIS_FILE.read_text(encoding="utf-8"))
+    return {
+        "s_m": doc["s_m"],
+        "lat": doc["lat"],
+        "lon": doc["lon"],
+        "z_m": doc["z_m"],
+        "source": doc["provenance"]["zdroj"],
+        "downloaded_utc": doc["provenance"]["stazeno_utc"],
+    }
+
+
+def _pedestrian_rows(
+    peds: pd.DataFrame, crossings: list[dict[str, Any]], t0: float, t1: float
+) -> list[list[Any]]:
+    code_idx = {c["code"]: i for i, c in enumerate(crossings)}
+    sources = ["walk", "bus", "parking"]
+    rows = []
+    for cr, ta, ts_, te, size, direction, src in zip(
+        peds["crossing"].astype(str),
+        peds["t_arrive_s"].to_numpy(np.float64),
+        peds["t_start_s"].to_numpy(np.float64),
+        peds["t_end_s"].to_numpy(np.float64),
+        peds["size"].to_numpy(np.int64),
+        peds["direction"].to_numpy(np.int64),
+        peds["source"].astype(str),
+        strict=True,
+    ):
+        t_a = float(ta)
+        t_st = float(ts_) if np.isfinite(ts_) else t1 + 3600.0
+        t_e = float(te) if np.isfinite(te) else t_st + 10.0
+        if t_e < t0 or t_a > t1 or cr not in code_idx:
+            continue
+        rows.append(
+            [
+                code_idx[cr],
+                round(t_a, 2),
+                round(t_st, 2),
+                round(t_e, 2),
+                int(size),
+                int(direction),
+                sources.index(src) if src in sources else 0,
+            ]
+        )
+    return rows
+
+
+def export_for_viewer(
+    run_dir: Path,
+    out_dir: Path,
+    *,
+    clock_from: str | None = None,
+    clock_to: str | None = None,
+    chunk_frames: int = DEFAULT_CHUNK_FRAMES,
+    run_id: str | None = None,
+) -> ViewerExport:
+    """Convert ``run_dir`` into the binary format loaded by ``viewer3d/``."""
+    if chunk_frames < 1:
+        raise ValueError("chunk_frames must be >= 1")
+    meta = read_meta(run_dir)
+    if meta.format_version < 2:
+        raise ValueError(f"{run_dir}: formát běhu v{meta.format_version}, spusť běh znovu (v2+)")
+    traj = read_trajectories(run_dir)
+    events = read_events(run_dir)
+    vehicles = read_vehicles(run_dir)
+    series = read_timeseries(run_dir)
+    t_frames = read_occupancy(run_dir)["t_s"].astype(np.float64)
+    if t_frames.size < 2:
+        raise ValueError(f"{run_dir}: méně než 2 zaznamenané kroky")
+    dt = float(np.median(np.diff(t_frames)))
+
+    a, b = _clock_window(meta, clock_from), _clock_window(meta, clock_to)
+    keep = np.ones(t_frames.size, dtype=bool)
+    if a is not None:
+        keep &= t_frames >= a - 1e-6
+    if b is not None:
+        keep &= t_frames <= b + 1e-6
+    if not keep.any():
+        raise ValueError("časový výřez neobsahuje žádný krok")
+    t_frames = t_frames[keep]
+    t0, t1 = float(t_frames[0]), float(t_frames[-1])
+
+    t_rows = traj["t_s"].to_numpy(np.float64)
+    traj = traj[(t_rows >= t0 - 1e-6) & (t_rows <= t1 + 1e-6)]
+    frame = np.rint((traj["t_s"].to_numpy(np.float64) - t0) / dt).astype(np.int64)
+    order = np.argsort(frame, kind="stable")
+    frame = frame[order]
+    tr = traj.iloc[order]
+    ids = tr["vehicle_id"].to_numpy(np.int32)
+    s = tr["s_m"].to_numpy(np.float32)
+    v = tr["v_ms"].to_numpy(np.float32)
+    kind = tr["kind"].to_numpy(np.uint8)
+    lane = tr["lane"].to_numpy(np.int8).astype(np.uint8)
+    n_frames = t_frames.size
+    counts = np.bincount(frame, minlength=n_frames)
+    row_start = np.concatenate([[0], np.cumsum(counts)])
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.glob("frames_*.bin"):
+        old.unlink()
+    chunks: list[dict[str, Any]] = []
+    total = 0
+    for i, f0 in enumerate(range(0, n_frames, chunk_frames)):
+        f1 = min(f0 + chunk_frames, n_frames)
+        r0, r1 = int(row_start[f0]), int(row_start[f1])
+        blob, layout = _columns_blob(
+            {
+                "offsets": (row_start[f0 : f1 + 1] - r0).astype(np.uint32),
+                "id": ids[r0:r1],
+                "s": s[r0:r1],
+                "v": v[r0:r1],
+                "kind": kind[r0:r1],
+                "lane": lane[r0:r1],
+            }
+        )
+        name = f"frames_{i:03d}.bin"
+        (out_dir / name).write_bytes(blob)
+        total += len(blob)
+        chunks.append(
+            {
+                "file": name,
+                "frame_start": f0,
+                "frame_count": f1 - f0,
+                "row_count": r1 - r0,
+                "bytes": len(blob),
+                "layout": layout,
+            }
+        )
+
+    bays = [
+        bi
+        for bi in _bay_intervals(events, vehicles, meta.cell_length_m, t1)
+        if bi["t_out_s"] >= t0 and bi["t_in_s"] <= t1
+    ]
+    seen = set(np.unique(ids).tolist()) | {bi["vehicle_id"] for bi in bays}
+    veh = vehicles[vehicles["vehicle_id"].isin(seen)].sort_values("vehicle_id")
+    vblob, vlayout = _columns_blob(
+        {
+            "id": veh["vehicle_id"].to_numpy(np.int32),
+            "t_arrival": veh["t_arrival_s"].to_numpy(np.float32),
+            "t_enter": veh["t_enter_s"].to_numpy(np.float32),
+            "t_exit": veh["t_exit_s"].to_numpy(np.float32),
+            "kind": veh["kind"].to_numpy(np.uint8),
+            **({"trait": veh["trait"].to_numpy(np.uint8)} if "trait" in veh else {}),
+            **(
+                {
+                    "origin": (veh["origin"].to_numpy(np.int16) + 1).astype(np.uint8),
+                    "exit": (veh["exit_idx"].to_numpy(np.int16) + 1).astype(np.uint8),
+                }
+                if "origin" in veh
+                else {}
+            ),
+        }
+    )
+    (out_dir / "vehicles.bin").write_bytes(vblob)
+    total += len(vblob)
+
+    ts = series[(series["t_s"] >= t0 - dt - 1e-6) & (series["t_s"] <= t1 + 1e-6)]
+    sblob, slayout = _columns_blob({c: ts[c].to_numpy(np.float32) for c in ts.columns})
+    (out_dir / "series.bin").write_bytes(sblob)
+    total += len(sblob)
+
+    red = [(x, y) for x, y in _red_intervals(events, t1) if y >= t0 and x <= t1]
+    presses = events.loc[events["event"] == "button_press", "t_s"].to_numpy(np.float64)
+    presses = presses[(presses >= t0) & (presses <= t1)]
+    cfg = meta.config
+    bay_cap: dict[str, int] = cfg.get("buses", {}).get("bay_capacity", {})
+    stops = [
+        {"name": st.name, "s_m": st.s_m, "bay_capacity": int(bay_cap.get(st.name, 0))}
+        for st in load_inputs().buses.stops
+    ]
+    desc = {pt.code: pt.description for pt in load_road_data().points}
+    accesses = [a.model_dump() for a in meta.accesses]
+    crossings = [c.model_dump() for c in meta.crossings]
+    acc_idx = {a["name"]: i for i, a in enumerate(accesses)}
+    turns = [
+        [int(vid), round(float(t), 2), acc_idx[name]]
+        for t, ref in zip(
+            events.loc[events["event"] == "turn_off", "t_s"],
+            events.loc[events["event"] == "turn_off", "ref"],
+            strict=True,
+        )
+        for name, _, vid in [str(ref).rpartition(":")]
+        if t0 - 10 <= float(t) <= t1 and name in acc_idx
+    ]
+    metrics_file = run_dir / "metrics.json"
+    manifest: dict[str, Any] = {
+        "format": VIEWER_FORMAT,
+        "format_version": VIEWER_FORMAT_VERSION,
+        "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
+        "source_run": _relative(run_dir),
+        "run": {
+            "id": run_id or out_dir.name,
+            "scenario_id": meta.scenario_id,
+            "label": meta.label,
+            "seed": meta.seed,
+            "cell_length_m": meta.cell_length_m,
+            "time_step_s": meta.time_step_s,
+            "start_clock": meta.start_clock,
+            "warmup_s": meta.warmup_s,
+            "duration_s": meta.duration_s,
+            "road_length_m": meta.road_length_m,
+            "n_lanes": meta.n_lanes,
+            "i43sim_version": meta.i43sim_version,
+        },
+        "frames": {
+            "t0_s": t0,
+            "dt_s": dt,
+            "count": n_frames,
+            "max_rows": int(counts.max(initial=0)),
+            "rows": int(row_start[-1]),
+        },
+        "chunks": chunks,
+        "vehicles": {
+            "file": "vehicles.bin",
+            "count": len(veh),
+            "layout": vlayout,
+            "bus_trips": {
+                str(int(i)): str(t)
+                for i, t in zip(veh["vehicle_id"], veh["trip"], strict=True)
+                if t
+            },
+        },
+        "series": {"file": "series.bin", "count": len(ts), "layout": slayout},
+        "vehicle_types": [vt.model_dump() for vt in meta.vehicle_types],
+        "points": [p.model_dump() | {"description": desc.get(p.code, "")} for p in meta.polyline],
+        "segments": [sg.model_dump() for sg in meta.segments],
+        "bus_stops": stops,
+        "signal": None
+        if meta.signal_s_m is None
+        else {
+            "s_m": meta.signal_s_m,
+            "red": [[x, y] for x, y in red],
+            "presses_s": presses.tolist(),
+            "yellow_s": float(cfg.get("signal", {}).get("request_delay_s") or 2.0),
+            "red_yellow_s": float(cfg.get("signal", {}).get("red_yellow_s", 2.0)),
+        },
+        "bays": bays,
+        "accesses": accesses,
+        "crossings": crossings,
+        "pedestrians": _pedestrian_rows(read_pedestrians(run_dir), crossings, t0, t1),
+        "turns": turns,
+        "queue_zones": cfg.get("metrics", {}).get("queue_zones", {}),
+        "axis": _axis(),
+        "metrics": _finite(json.loads(metrics_file.read_text(encoding="utf-8")))
+        if metrics_file.exists()
+        else None,
+    }
+    text = json.dumps(manifest, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    (out_dir / "manifest.json").write_text(text, encoding="utf-8")
+    total += len(text.encode("utf-8"))
+    update_index(out_dir.parent, manifest)
+    return ViewerExport(out_dir, n_frames, int(row_start[-1]), len(veh), total)
+
+
+def update_index(runs_root: Path, manifest: dict[str, Any]) -> Path:
+    """Add or update the run entry in ``<runs_root>/index.json``."""
+    path = runs_root / INDEX_FILE
+    runs: list[dict[str, Any]] = []
+    if path.exists():
+        runs = json.loads(path.read_text(encoding="utf-8")).get("runs", [])
+    run = manifest["run"]
+    t0 = manifest["frames"]["t0_s"]
+    t1 = t0 + (manifest["frames"]["count"] - 1) * manifest["frames"]["dt_s"]
+    start = units.clock_to_s(run["start_clock"])
+    entry = {
+        "id": run["id"],
+        "label": run["label"],
+        "scenario_id": run["scenario_id"],
+        "seed": run["seed"],
+        "cell_length_m": run["cell_length_m"],
+        "from": units.s_to_clock(start + t0),
+        "to": units.s_to_clock(start + t1),
+        "manifest": f"{run['id']}/manifest.json",
+    }
+    runs = [r for r in runs if r.get("id") != run["id"]] + [entry]
+    runs.sort(key=lambda r: str(r["id"]))
+    path.write_text(
+        json.dumps({"runs": runs}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return path

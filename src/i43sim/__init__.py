@@ -1,20 +1,21 @@
 """i43sim – Nagel–Schreckenberg + SimPy microsimulation of I/43 Lažany → Lipůvka.
 
-Layers (bottom-up, each testable on its own):
-
-    units      – the only place with unit conversions
-    schemas    – pydantic schemas of data/usek.json and data/vstupy.json
-    config     – YAML configs (default + scenarios S0–S7), loading of data files
-    road       – segments and per-cell maps (speed limit, lanes, grade)
-    vehicles   – vehicle types and the fleet (structure-of-arrays state)
-    ca         – cellular automaton rules (NaSch, lanes/merge, grade)
-    events     – SimPy processes (arrivals, buses, pedestrian signal)
-    engine     – SimPy environment stepping the CA every time step
-    metrics    – travel time, queue length, throughput, stops
-    experiments– replications, confidence intervals
-    ring       – layer 2 verification on a closed ring (fundamental diagram)
-    export     – trajectory files for analysis and the 3D viewer
-    viz        – space-time diagram, fundamental diagram, 2D animation
+Flat module layout:
+    units       – physical ↔ model unit conversions
+    schemas     – pydantic schemas for data/usek.json and data/vstupy.json
+    config      – YAML configuration (default + scenarios S0–S12)
+    road        – road segments and per-cell maps (speed limit, lanes, grade)
+    vehicles    – vehicle types, mix sampling and NumPy fleet arrays
+    ca          – cellular automaton rules (NaSch, two lanes/zip, grade cap)
+    events      – SimPy processes (arrivals, pedestrian signal, buses, crossings, accesses)
+    metrics     – travel time, queues, throughput, stops and zip order
+    engine      – SimulationEngine connecting SimPy events and CA ticks
+    export      – run output (Parquet/NPZ/JSON) and binary export for viewer3d
+    experiments – replications, confidence intervals, sweep, sensitivity, validation
+    report      – experiment storage and JSON builder for viewer3d/compare.html
+    catalog     – editable scenario parameters and saved presets
+    plots       – space-time, fundamental diagram and ring experiment
+    cli         – Typer CLI (`i43`)
 """
 
 __version__ = "0.1.0"

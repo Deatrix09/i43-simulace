@@ -1,40 +1,50 @@
-"""Scenarios, replications, confidence intervals and paired scenario comparison.
-
-Responsibility (zadání, Experimenty): run every scenario variant ``runs`` times with
-independent seeds and report each metric with a 95 % confidence interval (Student t).
-Seeds are derived from ``experiment.base_seed`` via ``numpy.random.SeedSequence`` so the
-whole experiment is reproducible. Two scenarios run with the *same* seeds are compared
-pairwise (common random numbers): the CI of the per-seed difference is much narrower than
-the difference of two independent CIs.
-"""
+"""Replications, confidence intervals, paired comparison, sweep, sensitivity and validation."""
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, fields
+from pathlib import Path
+from typing import Any, Final
 
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 from scipy import stats
 
-from i43sim.config import Variant, load_inputs, load_road_data, load_scenario, scenario_variants
+from i43sim.catalog import apply_sets
+from i43sim.config import (
+    DATA_DIR,
+    Variant,
+    load_default_config,
+    load_inputs,
+    load_road_data,
+    load_scenario,
+    scenario_variants,
+)
 from i43sim.metrics import RunMetrics
+
+LONDIN_FILE: Final = DATA_DIR / "validation" / "londin2022_zdrzeni_pondeli_rano.csv"
+CONGESTED_MIN: Final = 2.0
+
+SENSITIVITY_METRICS: Final = (
+    "mean_travel_time_s",
+    "mean_delay_s",
+    "max_queue_length_m",
+    "max_entry_queue_veh",
+    "bus_travel_time_s",
+)
+
+
+# ========================================================================= replications & CIs
 
 
 @dataclass(frozen=True, slots=True)
 class ConfidenceInterval:
-    """Mean with a two-sided confidence interval.
-
-    Attributes:
-        mean: Sample mean.
-        low: Lower bound.
-        high: Upper bound.
-        level: Confidence level (e.g. 0.95).
-        n: Number of replications.
-    """
+    """Sample mean with two-sided Student-t confidence interval."""
 
     mean: float
     low: float
@@ -50,20 +60,18 @@ class VariantResult:
     label: str
     seeds: tuple[int, ...]
     runs: tuple[RunMetrics, ...]
-    #: course of each run in clock bins (``SimulationEngine.time_profile``), same order
     profiles: tuple[pd.DataFrame, ...] = ()
 
 
 def run_seeds(base_seed: int, runs: int) -> list[int]:
-    """Independent 32-bit seeds for ``runs`` replications (``SeedSequence.spawn``)."""
+    """Generate ``runs`` independent 32-bit seeds from ``base_seed``."""
     if runs < 1:
         raise ValueError("runs must be >= 1")
-    children = np.random.SeedSequence(base_seed).spawn(runs)
-    return [int(c.generate_state(1)[0]) for c in children]
+    return [int(c.generate_state(1)[0]) for c in np.random.SeedSequence(base_seed).spawn(runs)]
 
 
 def confidence_interval(samples: NDArray[np.float64], level: float) -> ConfidenceInterval:
-    """Student-t confidence interval of the mean (NaN samples are ignored)."""
+    """Student-t confidence interval of the mean (non-finite values ignored)."""
     x = np.asarray(samples, dtype=np.float64)
     x = x[np.isfinite(x)]
     n = int(x.size)
@@ -78,12 +86,7 @@ def confidence_interval(samples: NDArray[np.float64], level: float) -> Confidenc
 
 
 def required_runs(samples: NDArray[np.float64], level: float, rel: float = 0.05) -> int:
-    """Replications needed for a CI half-width of at most ``rel`` × |mean|.
-
-    FHWA Traffic Analysis Toolbox III, App. B (also Law & Kelton): from a pilot sample,
-    ``n = (t_{n−1} · s / (rel · mean))²``; at least the pilot size itself. Returns 0 when the
-    mean is zero or undefined (relative precision has no meaning there).
-    """
+    """Replications needed for CI half-width ≤ ``rel`` × |mean| (FHWA formula)."""
     x = np.asarray(samples, dtype=np.float64)
     x = x[np.isfinite(x)]
     if x.size < 2 or abs(float(x.mean())) < 1e-12:
@@ -93,25 +96,8 @@ def required_runs(samples: NDArray[np.float64], level: float, rel: float = 0.05)
     return max(int(x.size), math.ceil(n))
 
 
-def precision_report(
-    results: list[VariantResult], metric: str, level: float, rel: float = 0.05
-) -> list[dict[str, float | int | str]]:
-    """Per variant: runs, relative CI half-width of ``metric`` and runs needed for ``rel``."""
-    out: list[dict[str, float | int | str]] = []
-    for r in results:
-        x = np.array([flat_metrics(m).get(metric, np.nan) for m in r.runs], dtype=np.float64)
-        ci = confidence_interval(x, level)
-        half = (ci.high - ci.low) / 2 if ci.n > 1 else float("nan")
-        out.append({
-            "variant": r.label, "runs": ci.n,
-            "rel_half_width": half / abs(ci.mean) if ci.mean else float("nan"),
-            "required_runs": required_runs(x, level, rel),
-        })  # fmt: skip
-    return out
-
-
 def flat_metrics(m: RunMetrics) -> dict[str, float]:
-    """Scalar view of one run: numbers as they are, dicts as ``name.key``."""
+    """Flatten scalar and dict fields of :class:`RunMetrics` into ``name.key`` floats."""
     out: dict[str, float] = {}
     for f in fields(m):
         v = getattr(m, f.name)
@@ -123,8 +109,27 @@ def flat_metrics(m: RunMetrics) -> dict[str, float]:
     return out
 
 
+def precision_report(
+    results: list[VariantResult], metric: str, level: float, rel: float = 0.05
+) -> list[dict[str, float | int | str]]:
+    """Per-variant relative CI half-width and required run count for ``metric``."""
+    out: list[dict[str, float | int | str]] = []
+    for r in results:
+        x = np.array([flat_metrics(m).get(metric, np.nan) for m in r.runs], dtype=np.float64)
+        ci = confidence_interval(x, level)
+        half = (ci.high - ci.low) / 2 if ci.n > 1 else float("nan")
+        out.append(
+            {
+                "variant": r.label,
+                "runs": ci.n,
+                "rel_half_width": half / abs(ci.mean) if ci.mean else float("nan"),
+                "required_runs": required_runs(x, level, rel),
+            }
+        )
+    return out
+
+
 def _run_one(job: tuple[dict[str, object], int, float]) -> tuple[RunMetrics, pd.DataFrame]:
-    """One replication (top-level so that worker processes can pickle it)."""
     from i43sim.config import SimulationConfig
     from i43sim.engine import SimulationEngine
 
@@ -141,7 +146,7 @@ def run_jobs(
     workers: int = 1,
     progress: Callable[[int, int], None] | None = None,
 ) -> list[tuple[RunMetrics, pd.DataFrame]]:
-    """Run replications, in parallel processes when ``workers`` > 1 (results in job order)."""
+    """Run replications sequentially or in a process pool, preserving job order."""
     out: list[tuple[RunMetrics, pd.DataFrame] | None] = [None] * len(jobs)
     if workers <= 1 or len(jobs) == 1:
         for i, job in enumerate(jobs):
@@ -166,7 +171,7 @@ def run_variant(
     workers: int = 1,
     bin_s: float = 600.0,
 ) -> VariantResult:
-    """Run ``runs`` replications of one variant (no files written)."""
+    """Run ``runs`` replications of ``variant`` without exporting trajectories."""
     seeds = run_seeds(base_seed, runs)
     cfg = variant.config.model_dump()
     res = run_jobs([(cfg, seed, bin_s) for seed in seeds], workers, progress)
@@ -176,17 +181,16 @@ def run_variant(
 
 
 def run_scenario(scenario_id: str, runs: int | None = None) -> list[VariantResult]:
-    """Run all variants of a scenario; ``runs`` overrides ``experiment.runs``."""
-    variants = scenario_variants(load_scenario(scenario_id))
+    """Run all variants of ``scenario_id``."""
     out = []
-    for v in variants:
+    for v in scenario_variants(load_scenario(scenario_id)):
         n = runs if runs is not None else v.config.experiment.runs
         out.append(run_variant(v, n, v.config.experiment.base_seed))
     return out
 
 
 def summarize(results: list[VariantResult], level: float) -> pd.DataFrame:
-    """Table: one row per variant × metric with mean and CI bounds."""
+    """Mean and CI bounds for every variant × metric."""
     rows = []
     for r in results:
         table = pd.DataFrame([flat_metrics(m) for m in r.runs])
@@ -206,10 +210,7 @@ def summarize(results: list[VariantResult], level: float) -> pd.DataFrame:
 
 
 def compare_paired(base: VariantResult, other: VariantResult, level: float) -> pd.DataFrame:
-    """Per metric: mean of both and the CI of the paired difference ``other − base``.
-
-    Both results must use the same seeds (common random numbers).
-    """
+    """Paired comparison ``other − base`` using common random numbers."""
     if base.seeds != other.seeds:
         raise ValueError("paired comparison needs the same seeds in both variants")
     a = pd.DataFrame([flat_metrics(m) for m in base.runs])
@@ -231,3 +232,245 @@ def compare_paired(base: VariantResult, other: VariantResult, level: float) -> p
             }
         )
     return pd.DataFrame(rows)
+
+
+# ========================================================================= sweep
+
+
+def sweep_table(
+    by_level: dict[tuple[str, int], VariantResult], baseline: str, level: float = 0.95
+) -> pd.DataFrame:
+    """Aggregate demand-sweep results into one table with paired differences."""
+    from i43sim.report import METRICS
+
+    rows = []
+    for (sid, vph), res in by_level.items():
+        summary = summarize([res], level)
+        summary = summary[summary["metric"].isin(METRICS)]
+        base = by_level.get((baseline, vph))
+        diff = (
+            compare_paired(base, res, level)[["metric", "diff", "diff_low", "diff_high"]].set_index(
+                "metric"
+            )
+            if base is not None and sid != baseline
+            else None
+        )
+        diffs: dict[str, dict[str, float]] = (
+            {str(k): {str(c): float(v) for c, v in row.items()} for k, row in diff.iterrows()}
+            if diff is not None
+            else {}
+        )
+        nan = float("nan")
+        for r in summary.itertuples(index=False):
+            d = diffs.get(str(r.metric))
+            rows.append(
+                {
+                    "scenario": sid,
+                    "vph": vph,
+                    "metric": r.metric,
+                    "mean": r.mean,
+                    "ci_low": r.ci_low,
+                    "ci_high": r.ci_high,
+                    "n": r.n,
+                    "diff": float(d["diff"]) if d is not None else nan,
+                    "diff_low": float(d["diff_low"]) if d is not None else nan,
+                    "diff_high": float(d["diff_high"]) if d is not None else nan,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def break_point(rows: pd.DataFrame, threshold_s: float = 120.0) -> float | None:
+    """First demand [veh/h] where mean delay reaches ``threshold_s`` (linearly interpolated)."""
+    r = rows.sort_values("vph")
+    v, m = r["vph"].to_numpy(float), r["mean"].to_numpy(float)
+    for i in range(len(v)):
+        if m[i] < threshold_s:
+            continue
+        if i == 0:
+            return float(v[0])
+        return float(v[i - 1] + (threshold_s - m[i - 1]) / (m[i] - m[i - 1]) * (v[i] - v[i - 1]))
+    return None
+
+
+# ========================================================================= sensitivity
+
+
+@dataclass(frozen=True, slots=True)
+class Assumption:
+    """One model assumption tested at low and high values."""
+
+    key: str
+    label: str
+    low: str
+    high: str
+    note: str = ""
+
+
+def _peak_profile(factor: float) -> str:
+    profile = load_default_config().demand.scale_profile
+    peak = max(range(len(profile)), key=lambda i: profile[i][2])
+    periods = [[a, b, factor if i == peak else f] for i, (a, b, f) in enumerate(profile)]
+    return json.dumps(periods)
+
+
+def default_assumptions() -> list[Assumption]:
+    """Assumptions varied in one-at-a-time sensitivity analysis."""
+    return [
+        Assumption("signal.pedestrian_rate_per_h", "chodci u P6 mimo špičku [skupin/h]",
+                   "15", "60"),
+        Assumption("signal.pedestrian_peak_rate_per_h", "chodci u P6 ve špičce [skupin/h]",
+                   "60", "240"),
+        Assumption("demand.scale_profile", "poptávka ve špičce 6:30–8:15 [násobek]",
+                   _peak_profile(1.6), _peak_profile(2.2), "1,6 / 2,2 (výchozí 1,95)"),
+        Assumption("signal.red_duration_s", "délka červené [s]", "14", "20",
+                   "naměřeno 17 s (Londin 2022)"),
+        Assumption("signal.min_green_gap_s", "min. odstup červených [s]", "20", "60"),
+        Assumption("pedestrians.underpass_extra_m", "delší cesta podchodem [m]", "20", "80"),
+        Assumption("side_road.courtesy_probability_listed", "ochota pouštět (kamion, bus)",
+                   "0.2", "0.7"),
+        Assumption("merge.cut_in_share", "podíl vřezávajících se řidičů", "0", "0.3"),
+        Assumption("lanes.heavy_left_share", "kamiony a busy v levém pruhu", "0", "0.5"),
+    ]  # fmt: skip
+
+
+def run_sensitivity(
+    base_id: str = "S0",
+    alt_id: str = "S9",
+    assumptions: list[Assumption] | None = None,
+    runs: int = 5,
+    workers: int = 1,
+    level: float = 0.95,
+    progress: Callable[[int, int], None] | None = None,
+    extra_sets: list[str] | None = None,
+) -> tuple[list[VariantResult], pd.DataFrame]:
+    """Run one-at-a-time sensitivity analysis of ``alt − base``."""
+    assumptions = assumptions if assumptions is not None else default_assumptions()
+    base_v = scenario_variants(load_scenario(base_id))[0]
+    alt_v = scenario_variants(load_scenario(alt_id))[0]
+    seeds = run_seeds(base_v.config.experiment.base_seed, runs)
+    cases: list[tuple[str, str, str, str, list[str]]] = [("base", "výchozí", "base", "", [])]
+    for a in assumptions:
+        for level_name, value in (("low", a.low), ("high", a.high)):
+            cases.append((a.key, a.label, level_name, value, [f"{a.key}={value}"]))
+    jobs = []
+    for _, _, _, _, sets in cases:
+        b = apply_sets([base_v], [*(extra_sets or []), *sets])[0]
+        c = apply_sets([alt_v], [*(extra_sets or []), *sets])[0]
+        for v in (b, c):
+            cfg = v.config.model_dump()
+            jobs += [(cfg, seed, 600.0) for seed in seeds]
+    results = run_jobs(jobs, workers, progress)
+    rows = []
+    base_results: list[VariantResult] = []
+    n = len(seeds)
+    for i, (key, label, level_name, value, _) in enumerate(cases):
+        chunk = results[i * 2 * n : (i + 1) * 2 * n]
+        rb = VariantResult(
+            base_id, tuple(seeds), tuple(m for m, _ in chunk[:n]), tuple(p for _, p in chunk[:n])
+        )
+        ra = VariantResult(
+            alt_id, tuple(seeds), tuple(m for m, _ in chunk[n:]), tuple(p for _, p in chunk[n:])
+        )
+        if key == "base":
+            base_results = [rb, ra]
+        table = compare_paired(rb, ra, level)
+        by_metric = {str(r["metric"]): r for r in table.to_dict(orient="records")}
+        for metric in SENSITIVITY_METRICS:
+            row = by_metric.get(metric)
+            if row is None:
+                continue
+            rows.append(
+                {
+                    "key": key,
+                    "label": label,
+                    "level": level_name,
+                    "value": value if len(value) < 40 else "",
+                    "metric": metric,
+                    "base": float(row[base_id]),
+                    "alt": float(row[alt_id]),
+                    "diff": float(row["diff"]),
+                    "diff_low": float(row["diff_low"]),
+                    "diff_high": float(row["diff_high"]),
+                    "n": int(row["n"]),
+                }
+            )
+    return base_results, pd.DataFrame(rows)
+
+
+# ========================================================================= validation (Londin 2022)
+
+
+def load_reference(path: Path = LONDIN_FILE) -> pd.DataFrame:
+    """Load Londin 2022 Monday morning reference curve."""
+    df = pd.read_csv(path, comment="#")
+    return pd.DataFrame(
+        {
+            "clock": df["cas"].astype(str).map(lambda c: c.zfill(5)),
+            "delay_min": df["zdrzeni_min"].astype(float),
+            "restricted_km": df["delka_omezene_dopravy_km"].astype(float),
+        }
+    )
+
+
+def profile_ci(
+    result: VariantResult, column: str, level: float = 0.95, scale: float = 1.0
+) -> pd.DataFrame:
+    """Mean and CI over seeds for one ``time_profile`` column per clock bin."""
+    if not result.profiles:
+        return pd.DataFrame(columns=["clock", "mean", "low", "high", "n"])
+    table = pd.concat([p[["clock", column]].assign(seed=i) for i, p in enumerate(result.profiles)])
+    rows = []
+    for clock, g in table.groupby("clock", sort=True):
+        ci = confidence_interval(g[column].to_numpy(np.float64) * scale, level)
+        rows.append({"clock": clock, "mean": ci.mean, "low": ci.low, "high": ci.high, "n": ci.n})
+    return pd.DataFrame(rows)
+
+
+def _first_last(clocks: pd.Series, values: pd.Series) -> tuple[str, str]:
+    over = clocks[values.to_numpy() >= CONGESTED_MIN]
+    if over.empty:
+        return "", ""
+    return str(over.iloc[0]), str(over.iloc[-1])
+
+
+def _clock_of_max(df: pd.DataFrame, column: str) -> str:
+    if df.empty:
+        return ""
+    return str(df["clock"].iloc[int(np.nanargmax(df[column].to_numpy(np.float64)))])
+
+
+def compare_to_reference(
+    model: pd.DataFrame, reference: pd.DataFrame
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Join model delay [min] with Londin 2022 reference and compute error/timing stats."""
+    joined = reference.merge(model, on="clock", how="left").rename(
+        columns={"mean": "model_min", "low": "model_low", "high": "model_high", "delay_min": "ref_min"}
+    )
+    joined["diff_min"] = joined["model_min"] - joined["ref_min"]
+    ok = joined.dropna(subset=["model_min"])
+    diff = ok["diff_min"].to_numpy(np.float64)
+    nan = float("nan")
+    corr = (
+        float(np.corrcoef(ok["model_min"], ok["ref_min"])[0, 1])
+        if len(ok) > 2 and ok["model_min"].std() > 0
+        else nan
+    )
+    onset_m, end_m = _first_last(ok["clock"], ok["model_min"])
+    onset_r, end_r = _first_last(joined["clock"], joined["ref_min"])
+    stats = {
+        "bins": len(ok),
+        "bias_min": float(diff.mean()) if diff.size else nan,
+        "rmse_min": float(math.sqrt(float((diff**2).mean()))) if diff.size else nan,
+        "corr": corr,
+        "peak_model": _clock_of_max(ok, "model_min"),
+        "peak_ref": _clock_of_max(joined, "ref_min"),
+        "peak_model_min": float(ok["model_min"].max()) if len(ok) else nan,
+        "peak_ref_min": float(joined["ref_min"].max()),
+        "onset_model": onset_m,
+        "onset_ref": onset_r,
+        "end_model": end_m,
+        "end_ref": end_r,
+        "threshold_min": CONGESTED_MIN,
+    }
+    return joined, stats

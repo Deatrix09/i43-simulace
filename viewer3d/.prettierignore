@@ -3,5 +3,6 @@ node_modules/
 .npm-cache/
 captures/
 public/runs/
+public/map/
 package-lock.json
 public/experiments/

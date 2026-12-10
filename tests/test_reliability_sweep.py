@@ -11,9 +11,9 @@ import pytest
 from typer.testing import CliRunner
 
 from i43sim import cli
+from i43sim.catalog import command_args, parse_preset
 from i43sim.experiments import VariantResult, flat_metrics
 from i43sim.metrics import MetricsCollector, QueueDefinition
-from i43sim.presets import command_args, parse_preset
 
 
 def _collector() -> MetricsCollector:
@@ -95,7 +95,7 @@ def test_sweep_table_pairs_each_level_with_the_baseline() -> None:
 
 
 def test_cli_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
-    import i43sim.store as store
+    import i43sim.report as report
 
     saved: dict[str, Any] = {}
 
@@ -104,7 +104,7 @@ def test_cli_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
         saved.update(name=name, kind=kind, scenarios=scenarios, results=results, **kw)
         return Path(name)
 
-    monkeypatch.setattr(store, "save_experiment", fake_save)
+    monkeypatch.setattr(report, "save_experiment", fake_save)
     monkeypatch.setattr(cli, "_rebuild_report", lambda: None)
     args = ["sweep", "--from", "600", "--to", "1000", "--step", "400", "-n", "2", "-j", "1",
             "--set", "window.warmup_s=60", "--set", "window.duration_s=600"]  # fmt: skip

@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pytest
 
-from i43sim.ca.lanes import (
+from i43sim.ca import (
     LaneChangeParams,
     MergeParams,
     MergeStrategy,
@@ -22,8 +22,7 @@ from i43sim.config import (
 )
 from i43sim.engine import SimulationEngine
 from i43sim.metrics import zip_order
-from i43sim.vehicles.fleet import Fleet
-from i43sim.vehicles.types import VehicleKind, build_vehicle_types
+from i43sim.vehicles import Fleet, VehicleKind, build_vehicle_types
 
 
 def _seq(pattern: str, dt: float = 2.0) -> list[tuple[float, bool]]:

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from i43sim import units
-from i43sim.ca.grade import (
+from i43sim.ca import (
     NO_CAP,
     GradeParams,
     apply_climb_cap,
@@ -23,7 +23,7 @@ from i43sim.config import (
     load_road_data,
 )
 from i43sim.engine import SimulationEngine
-from i43sim.vehicles.types import VehicleKind
+from i43sim.vehicles import VehicleKind
 
 K = VehicleKind
 

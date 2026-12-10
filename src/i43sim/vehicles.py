@@ -1,52 +1,117 @@
-"""Vehicle mix sampling and the fleet state (structure of NumPy arrays).
-
-Responsibility:
-    * :class:`VehicleMix` – draws the type of a newly arriving vehicle from the share of
-      types in the current 15-minute interval (or a scenario override, S5),
-    * :class:`Fleet` – the state of all vehicles currently on the road as parallel NumPy
-      arrays, kept sorted by head cell (upstream → downstream), so the CA rules can be
-      applied vectorially.
-
-All randomness comes from an explicitly passed ``numpy.random.Generator``.
-"""
+"""Vehicle types, arrival mix sampling and NumPy fleet state."""
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, fields
+from enum import IntEnum
 
 import numpy as np
 from numpy.typing import NDArray
 
-from i43sim.vehicles.types import VehicleKind, VehicleType
+from i43sim import units
+from i43sim.config import VehicleConfig
+from i43sim.schemas import InputsData
 
 IntArray = NDArray[np.int64]
 FloatArray = NDArray[np.float64]
 
 #: Driver / vehicle behaviour flags (``Fleet.trait`` bit mask).
-TRAIT_CUT_IN = 1  # forces its way right already before the merge zone
-TRAIT_LEFT_HEAVY = 2  # heavy vehicle / bus that uses the left lane until the merge
-TRAIT_SIDE_ROAD = 4  # entered from the side road (not part of the corridor metrics)
-TRAIT_COURTEOUS = 8  # lets one side-road vehicle in
-TRAIT_ZIP_LEFT = 16  # came from the climbing lane: merged right inside the zip zone
+TRAIT_CUT_IN = 1
+TRAIT_LEFT_HEAVY = 2
+TRAIT_SIDE_ROAD = 4
+TRAIT_COURTEOUS = 8
+TRAIT_ZIP_LEFT = 16
+
+
+# --------------------------------------------------------------------------- vehicle types
+
+
+class VehicleKind(IntEnum):
+    """Vehicle type code stored in fleet arrays and exports."""
+
+    AUTO = 0
+    DODAVKA = 1
+    LEHKE_NAKLADNI = 2
+    NAKLADNI_SOLO = 3
+    SOUPRAVA = 4
+    AUTOBUS = 5
+
+    @property
+    def data_name(self) -> str:
+        """Name used in ``vstupy.json`` (e.g. ``"souprava"``)."""
+        return self.name.lower()
+
+    @classmethod
+    def from_data_name(cls, name: str) -> VehicleKind:
+        """Inverse of :attr:`data_name`."""
+        return cls[name.upper()]
+
+
+@dataclass(frozen=True, slots=True)
+class VehicleType:
+    """Parameters of one vehicle type for a given cell length."""
+
+    kind: VehicleKind
+    length_m: float
+    length_cells: int
+    max_speed_kmh: float | None
+    p_slowdown: float
+    is_heavy: bool
+
+
+def build_vehicle_types(
+    inputs: InputsData, vehicles: VehicleConfig, cell_length_m: float
+) -> dict[VehicleKind, VehicleType]:
+    """Combine static input data and config into :class:`VehicleType` objects."""
+    key = f"{cell_length_m:g}"
+    out: dict[VehicleKind, VehicleType] = {}
+    for spec in inputs.vehicle_types:
+        kind = VehicleKind.from_data_name(spec.type)
+        if spec.type not in vehicles.p_slowdown:
+            raise KeyError(f"config vehicles.p_slowdown has no value for {spec.type!r}")
+        out[kind] = VehicleType(
+            kind=kind,
+            length_m=spec.length_m,
+            length_cells=spec.length_cells[key],  # type: ignore[index]
+            max_speed_kmh=None if spec.max_speed_kmh is None else float(spec.max_speed_kmh),
+            p_slowdown=vehicles.p_slowdown[spec.type],
+            is_heavy=spec.type in vehicles.heavy_types,
+        )
+    return out
+
+
+def vmax_map_for(
+    vtype: VehicleType, speed_limit_kmh: NDArray[np.float64], cell_length_m: float, dt_s: float
+) -> NDArray[np.int64]:
+    """Per-cell v_max [cells/step] of a vehicle type (road limit capped by legal max)."""
+    limit = (
+        speed_limit_kmh
+        if vtype.max_speed_kmh is None
+        else np.minimum(speed_limit_kmh, vtype.max_speed_kmh)
+    )
+    return np.array([units.vmax_cells(v, cell_length_m, dt_s) for v in limit], dtype=np.int64)
+
+
+# --------------------------------------------------------------------------- mix & fleet
+
+
+def _normalise(shares: dict[VehicleKind, float]) -> dict[VehicleKind, float]:
+    total = sum(shares.values())
+    if total <= 0 or any(v < 0 for v in shares.values()):
+        raise ValueError("shares must be non-negative with a positive sum")
+    return {k: v / total for k, v in shares.items()}
 
 
 class VehicleMix:
-    """Probability of each vehicle type at the entry, possibly time-dependent."""
+    """Time-dependent probability distribution of arriving vehicle types."""
 
     def __init__(
         self,
         shares_by_interval: list[dict[VehicleKind, float]],
         interval_s: float,
         t0_s: float = 0.0,
-    ):
-        """Create the mix.
-
-        Args:
-            shares_by_interval: Type shares [-] for each demand interval (normalised here).
-            interval_s: Interval length [s] (900 s for the 15-minute profile).
-            t0_s: Simulation time at which the first interval starts [s].
-        """
+    ) -> None:
         if not shares_by_interval:
             raise ValueError("at least one interval is required")
         if interval_s <= 0:
@@ -56,27 +121,19 @@ class VehicleMix:
         self.t0_s = t0_s
 
     def shares_at(self, t_s: float) -> dict[VehicleKind, float]:
-        """Type shares valid at simulation time ``t_s`` [s] (clamped to the profile)."""
+        """Type shares valid at simulation time ``t_s`` [s]."""
         i = int((t_s - self.t0_s) // self.interval_s)
-        i = min(max(i, 0), len(self.shares_by_interval) - 1)
-        return self.shares_by_interval[i]
+        return self.shares_by_interval[min(max(i, 0), len(self.shares_by_interval) - 1)]
 
     def sample(self, t_s: float, rng: np.random.Generator) -> VehicleKind:
-        """Draw a vehicle type for an arrival at simulation time ``t_s`` [s].
-
-        Exactly one uniform number is drawn per call (reproducible stream).
-        """
+        """Draw one vehicle type at ``t_s`` [s] using a single uniform draw."""
         shares = self.shares_at(t_s)
         kinds = sorted(shares)
         cum = np.cumsum([shares[k] for k in kinds])
-        u = rng.random()
-        return kinds[min(int(np.searchsorted(cum, u, side="right")), len(kinds) - 1)]
+        return kinds[min(int(np.searchsorted(cum, rng.random(), side="right")), len(kinds) - 1)]
 
     def with_heavy_share(self, heavy_share: float, heavy: set[VehicleKind]) -> VehicleMix:
-        """Return a copy where heavy types have total share ``heavy_share`` [-] (S5).
-
-        The split among heavy types and among the other types keeps their original ratios.
-        """
+        """Return a copy rescaled so heavy types have total share ``heavy_share``."""
         if not 0.0 <= heavy_share <= 1.0:
             raise ValueError("heavy_share must be in [0, 1]")
         out = []
@@ -94,13 +151,6 @@ class VehicleMix:
         return VehicleMix(out, self.interval_s, self.t0_s)
 
 
-def _normalise(shares: dict[VehicleKind, float]) -> dict[VehicleKind, float]:
-    total = sum(shares.values())
-    if total <= 0 or any(v < 0 for v in shares.values()):
-        raise ValueError("shares must be non-negative with a positive sum")
-    return {k: v / total for k, v in shares.items()}
-
-
 def _ints() -> IntArray:
     return np.empty(0, dtype=np.int64)
 
@@ -111,24 +161,7 @@ def _floats() -> FloatArray:
 
 @dataclass
 class Fleet:
-    """State of all vehicles on the road (aligned arrays, sorted by ``head_cell``).
-
-    Attributes:
-        vid: Unique vehicle id.
-        kind: :class:`VehicleKind` code.
-        lane: Lane index (0 = right/main, 1 = left/climbing).
-        head_cell: Cell index of the vehicle front [cells].
-        speed: Current speed [cells/step].
-        length_cells: Occupied cells [cells].
-        p_slowdown: Slowdown probability [-].
-        t_arrival_s: Time the vehicle arrived at the entry (incl. waiting) [s].
-        t_enter_s: Time the vehicle was inserted into the first cells [s].
-        n_stops: Number of times the vehicle came to a stop (v > 0 → v = 0).
-        climb_cap: Fractional speed cap on the climb [cells/step]; ``inf`` = none.
-        trait: Behaviour flags (``TRAIT_*`` bit mask).
-        origin: Index of the access it came from (−1 = model entry or timetable bus).
-        exit_idx: Index of the access it will turn into (−1 = drives through to the end).
-    """
+    """State of all vehicles on the road as parallel arrays sorted by ``head_cell``."""
 
     vid: IntArray = field(default_factory=_ints)
     kind: IntArray = field(default_factory=_ints)
@@ -164,7 +197,7 @@ class Fleet:
         origin: int = -1,
         exit_idx: int = -1,
     ) -> None:
-        """Insert a vehicle keeping the order by head cell; caller checks free cells."""
+        """Insert a vehicle while preserving head-cell order."""
         i = int(np.searchsorted(self.head_cell, head_cell, side="left"))
         values: dict[str, float] = {
             "vid": vid,
@@ -187,18 +220,15 @@ class Fleet:
             setattr(self, f.name, np.insert(arr, i, values[f.name]).astype(arr.dtype))
 
     def select(self, mask: NDArray[np.bool_] | NDArray[np.intp] | NDArray[np.int64]) -> Fleet:
-        """Return a fleet with the vehicles selected by a mask or an index array."""
+        """Return a fleet subset selected by boolean mask or index array."""
         return Fleet(**{f.name: getattr(self, f.name)[mask] for f in fields(self)})
 
     def remove(self, mask: NDArray[np.bool_]) -> Fleet:
-        """Return the fleet without vehicles selected by ``mask`` (e.g. exited)."""
+        """Return the fleet without vehicles selected by ``mask``."""
         return self.select(~mask)
 
     def occupancy(self, n_cells: int, n_lanes: int) -> IntArray:
-        """Lane × cell grid with vehicle id in occupied cells and -1 elsewhere.
-
-        Parts of vehicles outside ``0 … n_cells-1`` are clipped.
-        """
+        """Lane × cell grid with vehicle id in occupied cells and -1 elsewhere."""
         grid = np.full((n_lanes, n_cells), -1, dtype=np.int64)
         for k in range(int(self.length_cells.max(initial=0))):
             has = self.length_cells > k

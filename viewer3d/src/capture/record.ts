@@ -19,15 +19,6 @@ export function snapshot(canvas: HTMLCanvasElement, render: () => void): Promise
   );
 }
 
-export async function blobToBase64(blob: Blob): Promise<string> {
-  const buf = new Uint8Array(await blob.arrayBuffer());
-  let s = '';
-  for (let i = 0; i < buf.length; i += 0x8000) {
-    s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-  }
-  return btoa(s);
-}
-
 export function webmMimeType(): string {
   for (const t of ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']) {
     if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t)) return t;

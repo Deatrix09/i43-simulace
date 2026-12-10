@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from i43sim import units
-from i43sim.ca.nasch import FREE_GAP, gaps_open, step_open
+from i43sim.ca import FREE_GAP, gaps_open, step_open
 from i43sim.config import (
     SimulationConfig,
     deep_merge,
@@ -16,7 +16,7 @@ from i43sim.config import (
     load_road_data,
 )
 from i43sim.engine import N_LANES, RandomStreams, SimulationEngine
-from i43sim.events.arrivals import DemandProfile, arrival_times, build_demand
+from i43sim.events import DemandProfile, arrival_times, build_demand
 from i43sim.export import (
     TrajectoryRecorder,
     read_events,
@@ -24,9 +24,8 @@ from i43sim.export import (
     read_occupancy,
     read_trajectories,
 )
-from i43sim.road.loader import build_road
-from i43sim.vehicles.fleet import Fleet, VehicleMix
-from i43sim.vehicles.types import VehicleKind, build_vehicle_types, vmax_map_for
+from i43sim.road import build_road
+from i43sim.vehicles import Fleet, VehicleKind, VehicleMix, build_vehicle_types, vmax_map_for
 
 
 def a(*vals: int) -> np.ndarray:

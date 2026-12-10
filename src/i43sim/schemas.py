@@ -1,16 +1,4 @@
-"""Pydantic schemas for the static data files ``data/usek.json`` and ``data/vstupy.json``.
-
-Responsibility: validate structure *and* internal consistency of the measured/estimated
-input data (contiguous stationing, total length 2 737.5 m, cell maps of the right size,
-quarter-hour demand totals, …). The files are produced by ``scripts/convert_raw.py`` from
-``data/raw/``; nothing here invents numbers.
-
-Units are part of every field name: ``_m`` metres, ``_s`` seconds, ``_kmh`` km/h,
-``_vph`` vehicles per hour, ``_pct`` percent, ``cells`` cell counts/indices.
-
-Every record carries a :class:`Provenance` block; ``overeno=False`` marks values flagged as
-unverified in the sources (podklady_I43.pdf §8).
-"""
+"""Pydantic schemas for ``data/usek.json`` and ``data/vstupy.json``."""
 
 from __future__ import annotations
 
@@ -22,88 +10,13 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-#: Tolerance for comparing lengths/stationing given with 0.1 m precision [m].
 LENGTH_TOL_M = 0.11
-#: Tolerance for sums of rounded (0.1) per-type intensities [veh/h].
 VPH_SUM_TOL = 0.6
-#: Tolerance for percentage shares summing to 100 [%].
 PCT_SUM_TOL = 0.05
 
 CellKey = Literal["7.5", "2.5"]
 _HHMM = re.compile(r"^\d{2}:\d{2}$")
 _HMMSS = re.compile(r"^\d{1,2}:\d{2}(:\d{2})?$")
-
-
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class Provenance(_Strict):
-    """Where a value comes from and whether it has been verified.
-
-    Attributes:
-        stav: ``zmereno`` (measured/open data), ``odhad`` (documented estimate),
-            ``navrh`` (proposed model parameter) or ``doplnit`` (missing – to be filled in).
-        overeno: ``False`` for anything flagged as unverified in the sources.
-        zdroj: Source or method.
-        neoverene_polozky: Names of the specific fields of the record that are unverified.
-        poznamka: Free-text note.
-    """
-
-    stav: Literal["zmereno", "odhad", "navrh", "doplnit"]
-    overeno: bool
-    zdroj: str
-    neoverene_polozky: list[str] = Field(default_factory=list)
-    poznamka: str | None = None
-
-    @model_validator(mode="after")
-    def _verified_only_if_measured(self) -> Self:
-        if self.overeno and (self.stav != "zmereno" or self.neoverene_polozky):
-            raise ValueError(
-                "overeno=True is only allowed for stav='zmereno' without neoverene_polozky"
-            )
-        return self
-
-
-# =============================================================================== usek.json
-
-
-class SegmentCells(_Strict):
-    """Cell index range of a segment for one cell length (start inclusive, end exclusive)."""
-
-    start: int = Field(ge=0)
-    end: int = Field(ge=0)
-    vmax_car_exact: float = Field(gt=0, description="limit / (cell · 1 s) [cells/s]")
-    vmax_car: int = Field(gt=0, description="rounded vmax for cars [cells/s]")
-
-
-class Segment(_Strict):
-    """One homogeneous part of the road (U1–U7)."""
-
-    code: str = Field(pattern=r"^U\d+$")
-    name: str
-    s_start_m: float = Field(ge=0)
-    s_end_m: float = Field(gt=0)
-    length_m: float = Field(gt=0)
-    lanes: Literal[1, 2]
-    lane_drop: bool = Field(description="True where the left (climbing) lane ends: 2 → 1")
-    speed_limit_kmh: int = Field(gt=0)
-    z_start_m: float
-    z_end_m: float
-    grade_mean_pct: float
-    grade_max50_pct: float | None
-    grade_max100_pct: float | None
-    cells: dict[CellKey, SegmentCells]
-    provenance: Provenance
-
-    @model_validator(mode="after")
-    def _length_consistent(self) -> Self:
-        if not math.isclose(self.s_end_m - self.s_start_m, self.length_m, abs_tol=LENGTH_TOL_M):
-            raise ValueError(f"{self.code}: s_end_m - s_start_m != length_m")
-        if self.lane_drop and self.lanes != 2:
-            raise ValueError(f"{self.code}: lane_drop requires lanes == 2")
-        return self
-
 
 PointKind = Literal[
     "model_start",
@@ -120,9 +33,59 @@ PointKind = Literal[
     "boundary",
 ]
 
+VehicleTypeName = Literal[
+    "auto", "dodavka", "lehke_nakladni", "nakladni_solo", "souprava", "autobus"
+]
+RANDOM_VEHICLE_TYPES: tuple[str, ...] = (
+    "auto",
+    "dodavka",
+    "lehke_nakladni",
+    "nakladni_solo",
+    "souprava",
+)
 
-class Point(_Strict):
-    """Key point on the road (sign, crossing, stop, …) with stationing and GPS."""
+
+class _DataModel(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+
+# --------------------------------------------------------------------------- usek.json
+
+
+class SegmentCells(_DataModel):
+    """Cell index range of a segment for one cell length."""
+
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    vmax_car_exact: float = Field(gt=0)
+    vmax_car: int = Field(gt=0)
+
+
+class Segment(_DataModel):
+    """Homogeneous road segment (U1–U7)."""
+
+    code: str = Field(pattern=r"^U\d+$")
+    name: str
+    s_start_m: float = Field(ge=0)
+    s_end_m: float = Field(gt=0)
+    length_m: float = Field(gt=0)
+    lanes: Literal[1, 2]
+    lane_drop: bool
+    speed_limit_kmh: int = Field(gt=0)
+    grade_mean_pct: float
+    cells: dict[CellKey, SegmentCells]
+
+    @model_validator(mode="after")
+    def _length_consistent(self) -> Self:
+        if not math.isclose(self.s_end_m - self.s_start_m, self.length_m, abs_tol=LENGTH_TOL_M):
+            raise ValueError(f"{self.code}: s_end_m - s_start_m != length_m")
+        if self.lane_drop and self.lanes != 2:
+            raise ValueError(f"{self.code}: lane_drop requires lanes == 2")
+        return self
+
+
+class Point(_DataModel):
+    """Named point on the road with stationing and GPS coordinates."""
 
     code: str
     kind: PointKind
@@ -132,28 +95,10 @@ class Point(_Strict):
     lon: float = Field(ge=-180, le=180)
     z_m: float
     in_model: bool
-    provenance: Provenance
 
 
-class Climb(_Strict):
-    """Summary statistics of a grade section from the DMR 5G elevation profile."""
-
-    name: str
-    s_start_m: float
-    s_end_m: float
-    length_m: float
-    z_start_m: float
-    z_end_m: float
-    rise_m: float
-    grade_mean_pct: float
-    grade_max20_pct: float
-    grade_max50_pct: float
-    grade_max100_pct: float
-    provenance: Provenance
-
-
-class CellMap(_Strict):
-    """Per-cell reference maps for one cell length, as computed in the sources."""
+class CellMap(_DataModel):
+    """Precomputed per-cell maps for one cell length."""
 
     cell_length_m: float = Field(gt=0)
     n_cells: int = Field(gt=0)
@@ -168,26 +113,19 @@ class CellMap(_Strict):
             if len(getattr(self, name)) != self.n_cells:
                 raise ValueError(f"cell map {name} has wrong length (expected {self.n_cells})")
         for code, idx in self.point_cells.items():
-            # end point of the model sits exactly on n_cells (exclusive bound)
             if not 0 <= idx <= self.n_cells:
                 raise ValueError(f"point {code} cell {idx} outside 0..{self.n_cells}")
         return self
 
 
-class RoadData(_Strict):
+class RoadData(_DataModel):
     """Root schema of ``data/usek.json``."""
 
     schema_version: Literal[1]
-    description: str
-    data_state: str
-    direction: str
     length_m: float = Field(gt=0)
     segments: list[Segment] = Field(min_length=1)
     points: list[Point]
-    climbs: list[Climb]
     cell_maps: dict[CellKey, CellMap]
-    cell_maps_provenance: Provenance
-    sources: list[str]
 
     @model_validator(mode="after")
     def _geometry_consistent(self) -> Self:
@@ -225,19 +163,7 @@ class RoadData(_Strict):
         raise KeyError(code)
 
 
-# ============================================================================= vstupy.json
-
-VehicleTypeName = Literal[
-    "auto", "dodavka", "lehke_nakladni", "nakladni_solo", "souprava", "autobus"
-]
-#: Vehicle types generated randomly at the entry (buses come from the timetable).
-RANDOM_VEHICLE_TYPES: tuple[str, ...] = (
-    "auto",
-    "dodavka",
-    "lehke_nakladni",
-    "nakladni_solo",
-    "souprava",
-)
+# --------------------------------------------------------------------------- vstupy.json
 
 
 def _check_by_type_total(by_type: dict[str, float], total: float, label: str) -> None:
@@ -247,8 +173,8 @@ def _check_by_type_total(by_type: dict[str, float], total: float, label: str) ->
         raise ValueError(f"{label}: sum by type {sum(by_type.values()):.1f} != total {total}")
 
 
-class HourlyDemand(_Strict):
-    """Hourly intensity towards Brno [veh/h] split by vehicle type."""
+class HourlyDemand(_DataModel):
+    """Hourly traffic intensity [veh/h] split by vehicle type."""
 
     start: str = Field(pattern=_HHMM.pattern)
     end: str = Field(pattern=_HHMM.pattern)
@@ -261,8 +187,8 @@ class HourlyDemand(_Strict):
         return self
 
 
-class QuarterHourDemand(_Strict):
-    """15-minute intensity towards Brno, expressed as an hourly rate [veh/h]."""
+class QuarterHourDemand(_DataModel):
+    """15-minute traffic intensity [veh/h]."""
 
     start: str = Field(pattern=_HHMM.pattern)
     by_type_vph: dict[str, float]
@@ -277,18 +203,12 @@ class QuarterHourDemand(_Strict):
         return self
 
 
-class Demand(_Strict):
-    """Estimated morning demand profile (Poisson arrival rates)."""
+class Demand(_DataModel):
+    """Morning demand profile (Poisson arrival rates)."""
 
-    method: str
-    k_bpd: float
     direction_share_to_brno: dict[str, float]
     hourly: list[HourlyDemand]
     quarter_hourly: list[QuarterHourDemand]
-    checks_vph: dict[str, float]
-    scenario_factors: dict[str, float | list[float]]
-    note: str
-    provenance: Provenance
 
     @field_validator("quarter_hourly")
     @classmethod
@@ -300,29 +220,23 @@ class Demand(_Strict):
 
     @model_validator(mode="after")
     def _quarters_add_up_to_hours(self) -> Self:
-        """The four quarters of a full hour must carry the hourly volume (units check)."""
         for hour in self.hourly:
             qs = [q for q in self.quarter_hourly if q.start[:2] == hour.start[:2]]
-            if len(qs) != 4:
-                continue
-            volume = sum(q.vehicles_per_15min for q in qs)
-            if not math.isclose(volume, hour.total_vph, abs_tol=VPH_SUM_TOL):
-                raise ValueError(
-                    f"hour {hour.start}: quarters carry {volume:.1f} vehicles, "
-                    f"hourly intensity is {hour.total_vph} veh/h"
-                )
+            if len(qs) == 4:
+                volume = sum(q.vehicles_per_15min for q in qs)
+                if not math.isclose(volume, hour.total_vph, abs_tol=VPH_SUM_TOL):
+                    raise ValueError(
+                        f"hour {hour.start}: quarters carry {volume:.1f} vehicles, "
+                        f"hourly intensity is {hour.total_vph} veh/h"
+                    )
         return self
 
 
-class VehicleMix(_Strict):
-    """Shares of vehicle types [%] – daily (measured) and 7–8 h (estimated)."""
+class VehicleMix(_DataModel):
+    """Vehicle type shares [%] – daily and 7–8 h morning peak."""
 
     daily_pct: dict[str, float]
-    daily_includes: dict[str, str]
     morning_7_8_pct: dict[str, float]
-    buses: str
-    provenance_daily: Provenance
-    provenance_morning: Provenance
 
     @model_validator(mode="after")
     def _sums(self) -> Self:
@@ -335,153 +249,73 @@ class VehicleMix(_Strict):
         return self
 
 
-class VehicleTypeSpec(_Strict):
-    """Static description of a vehicle type (length, cells, legal max speed, p)."""
+class VehicleTypeSpec(_DataModel):
+    """Static parameters of one vehicle type."""
 
     type: VehicleTypeName
-    includes: str
     length_m: float = Field(gt=0)
     length_cells: dict[CellKey, int]
-    max_speed_kmh: int | None = Field(description="legal cap outside towns; None = road limit")
-    speed_note: str
+    max_speed_kmh: int | None
     p_slowdown: float = Field(ge=0, le=1)
-    share_daily_pct: float | None
-    provenance: Provenance
 
 
-class HeavyGradeResult(_Strict):
-    """Free-flow speed of one heavy vehicle class on the climb (power model)."""
-
-    description: str
-    v_end_lazany_kmh: float
-    v_lane_start_kmh: float
-    v_merge_kmh: float
-    v_lane_end_kmh: float
-    v_min_climb_kmh: float
-    v_mean_climbing_lane_kmh: float
-    vmax_climb_cells: dict[CellKey, int]
-    profile_s_m_v_kmh: list[tuple[float, float]]
-
-
-class Aashto(_Strict):
-    """AASHTO 120 kg/kW design truck steady speeds read from the chart."""
-
-    source: str
-    steady_speed_kmh_by_grade_pct: dict[str, float]
-    accuracy: str
-    critical_length_criterion: str
-
-
-class HeavyRecommendation(_Strict):
-    """Recommended heavy-vehicle speeds on the climb for the model."""
-
-    loaded_semitrailer_kmh: tuple[float, float]
-    other_heavy_kmh: tuple[float, float]
-    loaded_semitrailer_share: float = Field(ge=0, le=1)
-    note: str
-    provenance: Provenance
-
-
-class HeavyOnGrade(_Strict):
-    """Heavy vehicles on the climb: computed profiles, literature, recommendation."""
-
-    method: str
-    results: dict[str, HeavyGradeResult]
-    aashto_120kg_kw: Aashto
-    model_recommendation: HeavyRecommendation
-    provenance: Provenance
-
-
-class BusStop(_Strict):
+class BusStop(_DataModel):
     """Bus stop in the modelled direction."""
 
     name: str
     stop_id: str
     s_m: float = Field(ge=0)
-    lat: float
-    lon: float
-    stop_type_note: str
-    provenance: Provenance
 
 
-class BusStopCall(_Strict):
-    """Scheduled departure of a trip from a stop."""
+class BusStopCall(_DataModel):
+    """Scheduled departure of a bus trip from a stop."""
 
     s_m: float = Field(ge=0)
     name: str
     departure: str = Field(pattern=_HMMSS.pattern)
 
 
-class BusArrival(_Strict):
-    """Deterministic bus trip entering the model (from GTFS)."""
+class BusArrival(_DataModel):
+    """Timetable bus trip entering the model (GTFS)."""
 
     line: str
-    destination: str
-    route_kind: str
     entry_s_m: float = Field(ge=0)
-    entry_description: str
     entry_time: str = Field(pattern=_HMMSS.pattern)
     stops: list[BusStopCall]
     trip_id: str
-    provenance: Provenance
 
 
-class DwellTime(_Strict):
+class DwellTime(_DataModel):
     """Bus dwell time range at a stop [s]."""
 
     min: float = Field(gt=0)
     max: float = Field(gt=0)
-    provenance: Provenance
 
 
-class BusCount(_Strict):
-    """Number of departures in Lipůvka per 15 minutes, by line."""
+class Buses(_DataModel):
+    """Bus lines, stops and timetable trips."""
 
-    start: str = Field(pattern=_HHMM.pattern)
-    by_line: dict[str, int]
-
-
-class Buses(_Strict):
-    """Bus lines, stops and timetable-driven arrivals."""
-
-    lines: dict[str, str]
     stops: list[BusStop]
-    counts_per_15min_lipuvka: list[BusCount]
     arrivals: list[BusArrival]
     dwell_time_s: DwellTime
-    note: str
-    provenance: Provenance
 
 
-class TrafficCounts(_Strict):
-    """ŘSD national traffic census (CSD) data around the model."""
+class TrafficCounts(_DataModel):
+    """Traffic census (CSD) counts around the modelled section."""
 
-    modelled_section: str
     csd_2025: dict[str, dict[str, float | str]]
     csd_2020: dict[str, dict[str, float | str]]
-    provenance: Provenance
 
 
-class TrafficComposition(_Strict):
-    """CSD composition by category (raw tables, kept for the report)."""
-
-    data: dict[str, dict[str, object]]
-    provenance: Provenance
-
-
-class InputsData(_Strict):
+class InputsData(_DataModel):
     """Root schema of ``data/vstupy.json``."""
 
     schema_version: Literal[1]
-    description: str
     length_m: float
-    traffic_composition_csd: TrafficComposition
     demand: Demand
     vehicle_mix: VehicleMix
     vehicle_types: list[VehicleTypeSpec]
-    heavy_vehicles_on_grade: HeavyOnGrade
     buses: Buses
-    sources: list[str]
     traffic_counts: TrafficCounts
 
     @model_validator(mode="after")

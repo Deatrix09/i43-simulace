@@ -55,7 +55,7 @@ python-preference = "system"
 line-length = 100
 target-version = "py313"
 src = ["src", "tests"]
-extend-exclude = ["data/raw", "viewer3d", "notebooks"]
+extend-exclude = ["viewer3d"]
 
 [tool.ruff.lint]
 select = [
@@ -85,7 +85,6 @@ convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D"]
-"scripts/**" = ["D"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "random".msg = "Use numpy.random.Generator passed in explicitly (reproducibility)."

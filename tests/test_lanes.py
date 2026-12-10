@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from i43sim.ca.lanes import (
+from i43sim.ca import (
+    FREE_GAP,
     LEFT,
     RIGHT,
     LaneChangeParams,
@@ -13,7 +14,6 @@ from i43sim.ca.lanes import (
     lane_change_step,
     other_lane_gaps,
 )
-from i43sim.ca.nasch import FREE_GAP
 from i43sim.config import (
     SimulationConfig,
     deep_merge,
@@ -24,9 +24,8 @@ from i43sim.config import (
 )
 from i43sim.engine import N_LANES, SimulationEngine
 from i43sim.export import TrajectoryRecorder
-from i43sim.road.loader import build_road
-from i43sim.vehicles.fleet import TRAIT_LEFT_HEAVY, Fleet
-from i43sim.vehicles.types import VehicleKind, build_vehicle_types
+from i43sim.road import build_road
+from i43sim.vehicles import TRAIT_LEFT_HEAVY, Fleet, VehicleKind, build_vehicle_types
 
 
 def a(*vals: int) -> np.ndarray:

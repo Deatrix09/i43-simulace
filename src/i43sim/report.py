@@ -1,31 +1,23 @@
-"""Build the data of the comparison page (``viewer3d/compare.html``) from the experiment store.
-
-``i43 report build`` reads every ``outputs/experiments/<name>/`` and writes::
-
-    viewer3d/public/experiments/
-        index.json        list of experiments (name, kind, title, scenarios, runs, date)
-        <name>.json       everything one experiment needs for its charts
-
-The metric catalogue (:data:`METRICS`: label, unit, scale, whether lower is better) lives
-here, so the page and the CLI use the same names. NaN / inf become ``null``.
-"""
+"""Experiment store (Parquet/pickle) and JSON builder for ``viewer3d/compare.html``."""
 
 from __future__ import annotations
 
 import json
 import math
+import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
 import numpy as np
 import pandas as pd
 
-from i43sim.config import PROJECT_ROOT
-from i43sim.store import EXPERIMENTS_DIR, list_experiments, load_experiment
+from i43sim.config import OUTPUT_DIR, PROJECT_ROOT
+from i43sim.experiments import VariantResult, compare_paired, flat_metrics, summarize
 
+EXPERIMENTS_DIR: Final = OUTPUT_DIR / "experiments"
 WEB_DIR: Final = PROJECT_ROOT / "viewer3d" / "public" / "experiments"
 
-#: key (``flat_metrics``) → label, unit, factor to the shown unit, lower is better
 METRICS: Final[dict[str, dict[str, Any]]] = {
     "mean_travel_time_s": {"label": "Průměrná doba průjezdu", "unit": "min", "scale": 1 / 60,
                            "lower_better": True, "note": "příjezd k Lažanům až vyústění II/379"},
@@ -70,7 +62,6 @@ METRICS: Final[dict[str, dict[str, Any]]] = {
                            "lower_better": True, "note": ""},
 }  # fmt: skip
 
-#: profile columns shown on the page: label, unit, factor
 PROFILE_COLUMNS: Final[dict[str, dict[str, Any]]] = {
     "delay_s": {"label": "Zdržení podle času příjezdu", "unit": "min", "scale": 1 / 60},
     "travel_s": {"label": "Doba průjezdu podle času příjezdu", "unit": "min", "scale": 1 / 60},
@@ -85,8 +76,131 @@ PROFILE_COLUMNS: Final[dict[str, dict[str, Any]]] = {
 }
 
 
+# ========================================================================= experiment store
+
+
+def git_commit() -> str:
+    """Short git commit hash (empty string if unavailable)."""
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except OSError:
+        return ""
+    return out.stdout.strip()
+
+
+def runs_frame(results: list[VariantResult]) -> pd.DataFrame:
+    """One row per scenario × seed with all scalar metrics."""
+    rows = [
+        {"scenario": r.label, "seed": seed, **flat_metrics(m)}
+        for r in results
+        for seed, m in zip(r.seeds, r.runs, strict=True)
+    ]
+    return pd.DataFrame(rows)
+
+
+def profiles_frame(results: list[VariantResult]) -> pd.DataFrame:
+    """Concatenate per-bin profiles across scenarios and seeds."""
+    frames = [
+        p.assign(scenario=r.label, seed=seed)
+        for r in results
+        for seed, p in zip(r.seeds, r.profiles, strict=False)
+    ]
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+
+def _write(table: pd.DataFrame, directory: Path, stem: str) -> None:
+    try:
+        table.to_parquet(directory / f"{stem}.parquet", index=False)
+    except ImportError:
+        (directory / f"{stem}.parquet").unlink(missing_ok=True)
+        table.reset_index(drop=True).to_pickle(directory / f"{stem}.pkl")
+
+
+def save_experiment(
+    name: str,
+    kind: str,
+    title: str,
+    scenarios: list[dict[str, Any]],
+    results: list[VariantResult],
+    *,
+    baseline: str | None = None,
+    level: float = 0.95,
+    extra: dict[str, pd.DataFrame] | None = None,
+    params: dict[str, Any] | None = None,
+    root: Path = EXPERIMENTS_DIR,
+) -> Path:
+    """Write one experiment directory (overwrites any existing one with the same name)."""
+    directory = root / name
+    directory.mkdir(parents=True, exist_ok=True)
+    for old in [*directory.glob("*.parquet"), *directory.glob("*.pkl")]:
+        old.unlink()
+    seeds = sorted({s for r in results for s in r.seeds})
+    meta = {
+        "name": name,
+        "kind": kind,
+        "title": title,
+        "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
+        "commit": git_commit(),
+        "scenarios": scenarios,
+        "baseline": baseline,
+        "runs_per_scenario": max((len(r.runs) for r in results), default=0),
+        "seeds": seeds,
+        "level": level,
+        "params": params or {},
+    }
+    (directory / "experiment.json").write_text(
+        json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    if results:
+        _write(runs_frame(results), directory, "runs")
+        _write(summarize(results, level), directory, "summary")
+    profiles = profiles_frame(results)
+    if not profiles.empty:
+        _write(profiles, directory, "profiles")
+    if baseline is not None and results:
+        base = next(r for r in results if r.label == baseline)
+        paired = [
+            compare_paired(base, r, level)
+            .rename(columns={baseline: "base", r.label: "other_value"})
+            .assign(other=r.label)
+            for r in results
+            if r.label != baseline
+        ]
+        if paired:
+            _write(pd.concat(paired, ignore_index=True), directory, "paired")
+    for key, table in (extra or {}).items():
+        _write(table, directory, key)
+    return directory
+
+
+def list_experiments(root: Path = EXPERIMENTS_DIR) -> list[Path]:
+    """Experiment directories containing ``experiment.json``, sorted by name."""
+    if not root.exists():
+        return []
+    return sorted(p.parent for p in root.glob("*/experiment.json"))
+
+
+def load_experiment(directory: Path) -> dict[str, Any]:
+    """Load ``experiment.json`` as ``meta`` plus all Parquet/pickle tables."""
+    out: dict[str, Any] = {
+        "meta": json.loads((directory / "experiment.json").read_text(encoding="utf-8"))
+    }
+    for path in sorted([*directory.glob("*.parquet"), *directory.glob("*.pkl")]):
+        out[path.stem] = pd.read_pickle(path) if path.suffix == ".pkl" else pd.read_parquet(path)
+    return out
+
+
+# ========================================================================= web report JSON
+
+
 def _clean(obj: Any) -> Any:
-    """JSON-safe: NaN / inf → None, numpy scalars → Python numbers, recursively."""
     if isinstance(obj, dict):
         return {str(k): _clean(v) for k, v in obj.items()}
     if isinstance(obj, list | tuple):
@@ -105,7 +219,6 @@ def _records(df: pd.DataFrame | None) -> list[dict[str, Any]]:
 
 
 def _profiles(profiles: pd.DataFrame | None, level: float) -> dict[str, Any]:
-    """Per scenario and column: clock bins with mean and CI, plus the per-seed lines."""
     from i43sim.experiments import confidence_interval
 
     out: dict[str, Any] = {}
@@ -135,7 +248,7 @@ def _profiles(profiles: pd.DataFrame | None, level: float) -> dict[str, Any]:
 
 
 def experiment_json(directory: Path) -> dict[str, Any]:
-    """Everything the comparison page needs for one experiment."""
+    """Serialise one stored experiment for ``viewer3d/compare.html``."""
     exp = load_experiment(directory)
     meta = exp["meta"]
     runs = exp.get("runs")
@@ -160,10 +273,10 @@ def experiment_json(directory: Path) -> dict[str, Any]:
 
 
 def build(root: Path = EXPERIMENTS_DIR, out: Path = WEB_DIR) -> list[Path]:
-    """Write ``index.json`` and one JSON per experiment; returns the written files."""
+    """Write ``index.json`` and one JSON file per experiment."""
     out.mkdir(parents=True, exist_ok=True)
-    written = []
-    index = []
+    written: list[Path] = []
+    index: list[dict[str, Any]] = []
     for directory in list_experiments(root):
         data = experiment_json(directory)
         meta = data["meta"]
@@ -186,7 +299,8 @@ def build(root: Path = EXPERIMENTS_DIR, out: Path = WEB_DIR) -> list[Path]:
         )
     index.sort(key=lambda e: str(e["created_utc"]), reverse=True)
     idx = out / "index.json"
-    idx.write_text(json.dumps({"experiments": index}, ensure_ascii=False, indent=2) + "\n",
-                   encoding="utf-8")  # fmt: skip
+    idx.write_text(
+        json.dumps({"experiments": index}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     written.append(idx)
     return written

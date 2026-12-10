@@ -1,39 +1,22 @@
-"""Road segments and per-cell maps of speed limit, number of lanes and grade.
-
-Responsibility: turn the continuous description of the road (segments U1–U7 in metres,
-points P0–P8) into arrays indexed by cell for a chosen cell length. Speed limits are kept
-in km/h per cell; conversion to v_max in cells/step happens via :mod:`i43sim.units` and
-depends on the vehicle type (legal caps, grade).
-
-Lane indexing: lane 0 = right (main) lane, lane 1 = left (climbing) lane, which exists
-only between the configured start/end points (P2 → P4 by default, P2 → P6 in S2).
-"""
+"""Road segments, per-cell maps (speed limit, lanes, grade) and loader for ``usek.json``."""
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
 
 from i43sim import units
+from i43sim.config import ROAD_DATA_FILE
+from i43sim.schemas import RoadData, load_road_data_file
 
 
 @dataclass(frozen=True, slots=True)
 class Segment:
-    """A homogeneous part of the road in continuous coordinates.
-
-    Attributes:
-        code: Segment code (``"U1"`` … ``"U7"``).
-        name: Human-readable name.
-        s_start_m: Start stationing [m].
-        s_end_m: End stationing [m].
-        lanes: Number of lanes in the modelled direction.
-        lane_drop: True if the left lane ends at ``s_end_m`` (2 → 1 merge).
-        speed_limit_kmh: Posted speed limit [km/h].
-        grade_mean_pct: Mean grade [%] (positive = uphill in driving direction).
-    """
+    """Homogeneous road section in continuous coordinates [m]."""
 
     code: str
     name: str
@@ -52,14 +35,7 @@ class Segment:
 
 @dataclass(frozen=True, slots=True)
 class CellMaps:
-    """Per-cell attributes of the road for one cell length.
-
-    Attributes:
-        cell_length_m: Cell length [m].
-        speed_limit_kmh: Posted limit per cell [km/h], shape ``(n_cells,)``.
-        lanes: Number of lanes per cell (1 or 2), shape ``(n_cells,)``.
-        grade_pct: Grade per cell [%], shape ``(n_cells,)``.
-    """
+    """Per-cell road attributes for one cell length."""
 
     cell_length_m: float
     speed_limit_kmh: NDArray[np.float64]
@@ -82,16 +58,6 @@ class Road:
         cell_length_m: float,
         reference_grade_pct: NDArray[np.float64] | None = None,
     ) -> None:
-        """Create the road.
-
-        Args:
-            segments: Contiguous segments from s = 0 to the model end.
-            points_s_m: Stationing of named points [m], e.g. ``{"P6": 2489.9}``.
-            cell_length_m: Cell length [m].
-            reference_grade_pct: Per-cell grade [%] from ``usek.json`` cell maps (the
-                DMR 5G profile itself is not part of the data, so grade per cell is taken
-                from the precomputed map).
-        """
         self.segments = segments
         self.points_s_m = points_s_m
         self.cell_length_m = cell_length_m
@@ -108,13 +74,13 @@ class Road:
         return units.length_m_to_n_cells(self.length_m, self.cell_length_m)
 
     def cell_of(self, s_m: float) -> int:
-        """Cell index of stationing ``s_m`` [m] (the model end maps to ``n_cells``)."""
+        """Cell index containing stationing ``s_m`` [m]."""
         if not 0.0 <= s_m <= self.length_m + 1e-9:
             raise ValueError(f"s = {s_m} m outside the model 0 … {self.length_m} m")
         return units.m_to_cell_index(s_m, self.cell_length_m)
 
     def cell_of_point(self, code: str) -> int:
-        """Cell index of a named point (e.g. ``"P6"`` – signalised crossing)."""
+        """Cell index of a named point (e.g. ``"P6"``)."""
         return self.cell_of(self.points_s_m[code])
 
     def cell_range(self, s_start_m: float, s_end_m: float) -> tuple[int, int]:
@@ -129,19 +95,7 @@ class Road:
         second_lane_cells: tuple[int, int] | None = None,
         limit_overrides_kmh: dict[str, float] | None = None,
     ) -> CellMaps:
-        """Build per-cell maps.
-
-        A cell belongs to the segment that contains its *centre* ``(i + ½)·c`` – the same
-        rule as the reference maps in ``usek.json`` (checked in tests).
-
-        Args:
-            second_lane_cells: ``(start, end)`` cell range of the left lane (end
-                exclusive); ``None`` = single lane everywhere.
-            limit_overrides_kmh: Segment code → replacement speed limit (scenario S6).
-
-        Returns:
-            Per-cell speed limit, lane count and grade.
-        """
+        """Build per-cell maps of speed limit, lane count and grade."""
         n = self.n_cells
         overrides = limit_overrides_kmh or {}
         unknown = set(overrides) - {s.code for s in self.segments}
@@ -153,7 +107,7 @@ class Road:
             if seg is self.segments[-1]:
                 b = n
             limit[a:b] = overrides.get(seg.code, seg.speed_limit_kmh)
-        if np.isnan(limit).any():  # pragma: no cover - guarded by schema contiguity
+        if np.isnan(limit).any():  # pragma: no cover
             raise ValueError("cell map has cells not covered by any segment")
         lanes = np.ones(n, dtype=np.int8)
         if second_lane_cells is not None:
@@ -170,3 +124,33 @@ class Road:
         return CellMaps(
             cell_length_m=self.cell_length_m, speed_limit_kmh=limit, lanes=lanes, grade_pct=grade
         )
+
+
+def load_road_data(path: Path = ROAD_DATA_FILE) -> RoadData:
+    """Read and validate ``usek.json``."""
+    return load_road_data_file(path)
+
+
+def build_road(data: RoadData, cell_length_m: float) -> Road:
+    """Create a :class:`Road` for ``cell_length_m`` [m] from validated road data."""
+    segments = [
+        Segment(
+            code=s.code,
+            name=s.name,
+            s_start_m=s.s_start_m,
+            s_end_m=s.s_end_m,
+            lanes=s.lanes,
+            lane_drop=s.lane_drop,
+            speed_limit_kmh=float(s.speed_limit_kmh),
+            grade_mean_pct=s.grade_mean_pct,
+        )
+        for s in data.segments
+    ]
+    points = {p.code: p.s_m for p in data.points if p.in_model}
+    key = f"{cell_length_m:g}"
+    grade = (
+        np.asarray(data.cell_maps[key].grade_pct, dtype=np.float64)
+        if key in data.cell_maps
+        else None
+    )
+    return Road(segments, points, cell_length_m, reference_grade_pct=grade)

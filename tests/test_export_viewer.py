@@ -23,13 +23,13 @@ from i43sim.engine import N_LANES, SimulationEngine
 from i43sim.export import (
     FORMAT_VERSION,
     TrajectoryRecorder,
+    export_for_viewer,
     read_events,
     read_meta,
     read_trajectories,
     read_vehicles,
 )
-from i43sim.export_viewer import export_for_viewer
-from i43sim.road.loader import build_road
+from i43sim.road import build_road
 
 DTYPES = {"u32": "<u4", "i32": "<i4", "f32": "<f4", "u8": "u1"}
 

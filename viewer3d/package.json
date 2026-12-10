@@ -10,9 +10,7 @@
     "preview": "vite preview",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "test": "vitest run",
-    "record": "node scripts/record.mjs",
-    "check-page": "node scripts/record.mjs --check"
+    "test": "vitest run"
   },
   "dependencies": {
     "@fontsource-variable/overpass": "^5.3.0",

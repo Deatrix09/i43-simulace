@@ -2,7 +2,6 @@
 
 import json
 import math
-from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -51,13 +50,6 @@ def test_only_u4_is_lane_drop(road: RoadData) -> None:
     assert [s.code for s in road.segments if s.lane_drop] == ["U4"]
 
 
-def test_rural_limit_marked_unverified(road: RoadData) -> None:
-    for seg in road.segments:
-        rural = seg.speed_limit_kmh == 90
-        assert seg.provenance.overeno is not rural
-        assert ("speed_limit_kmh" in seg.provenance.neoverene_polozky) is rural
-
-
 def test_key_points(road: RoadData) -> None:
     assert road.point("P0").s_m == 0.0
     assert road.point("P6").s_m == 2489.9  # přechod se semaforem
@@ -98,7 +90,6 @@ def test_demand_profile(inputs: InputsData) -> None:
     hour_7 = next(h for h in inputs.demand.hourly if h.start == "07:00")
     volume = sum(x.vehicles_per_15min for x in q if x.start.startswith("07:"))
     assert volume == pytest.approx(hour_7.total_vph, abs=0.2)
-    assert inputs.demand.provenance.overeno is False
 
 
 def test_quarter_hour_units_are_checked() -> None:
@@ -123,14 +114,6 @@ def test_vehicle_mix_and_types(inputs: InputsData) -> None:
 def test_buses(inputs: InputsData) -> None:
     assert len(inputs.buses.arrivals) == 26
     assert {a.line for a in inputs.buses.arrivals} == {"301", "313", "152"}
-    assert inputs.buses.dwell_time_s.provenance.overeno is False
-
-
-def test_unverified_flag_rejected_when_inconsistent() -> None:
-    raw = json.loads((DATA_DIR / "usek.json").read_text(encoding="utf-8"))
-    raw["segments"][1]["provenance"]["overeno"] = True  # U2 has unverified items
-    with pytest.raises(ValidationError):
-        RoadData.model_validate(raw)
 
 
 def test_broken_geometry_rejected() -> None:
@@ -138,22 +121,3 @@ def test_broken_geometry_rejected() -> None:
     raw["segments"][2]["s_start_m"] += 5.0
     with pytest.raises(ValidationError):
         RoadData.model_validate(raw)
-
-
-def test_data_files_are_generated_from_raw(tmp_path: Path) -> None:
-    """data/*.json must equal the output of scripts/convert_raw.py (no manual edits)."""
-    import importlib.util
-
-    script = Path(__file__).resolve().parents[1] / "scripts" / "convert_raw.py"
-    spec = importlib.util.spec_from_file_location("convert_raw", script)
-    assert spec and spec.loader
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    usek_raw = mod.load("usek_data.json")
-    vstupy_raw = mod.load("vstupni_data.json")
-    vstupy = mod.build_vstupy(vstupy_raw)
-    vstupy["traffic_counts"] = mod.convert_counts(usek_raw["scitani"])
-    on_disk_usek = json.loads((DATA_DIR / "usek.json").read_text(encoding="utf-8"))
-    on_disk_vstupy = json.loads((DATA_DIR / "vstupy.json").read_text(encoding="utf-8"))
-    assert mod.build_usek(usek_raw) == on_disk_usek
-    assert vstupy == on_disk_vstupy

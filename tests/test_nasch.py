@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from i43sim.ca.nasch import (
+from i43sim.ca import (
     NaSchParams,
     accelerate,
     brake_to_gap,

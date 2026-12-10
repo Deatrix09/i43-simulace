@@ -9,7 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from i43sim import cli
-from i43sim.presets import command_args, list_presets, load_preset, parse_preset
+from i43sim.catalog import command_args, list_presets, load_preset, parse_preset
 
 RUN = {
     "format": "i43-preset",
@@ -117,9 +117,9 @@ def test_cli_preset_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_cli_preset_show_and_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import i43sim.presets as presets
+    import i43sim.catalog as catalog
 
-    monkeypatch.setattr(presets, "PRESET_DIR", tmp_path)
+    monkeypatch.setattr(catalog, "PRESET_DIR", tmp_path)
     (tmp_path / "zip-s0-s9.json").write_text(json.dumps(EXPERIMENT), encoding="utf-8")
     res = CliRunner().invoke(cli.app, ["preset", "list"])
     assert res.exit_code == 0 and "zip-s0-s9" in res.output

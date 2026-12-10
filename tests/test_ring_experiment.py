@@ -8,11 +8,16 @@ import pytest
 from matplotlib.figure import Figure
 
 from i43sim import units
-from i43sim.ca.nasch import NaSchParams, init_ring, simulate_ring
-from i43sim.ring import RingExperiment, run_ring_experiment
-from i43sim.viz.fundamental import measure_ring, plot_fundamental
-from i43sim.viz.spacetime import plot_spacetime
-from i43sim.viz.style import cz, speed_colormap
+from i43sim.ca import NaSchParams, init_ring, simulate_ring
+from i43sim.plots import (
+    RingExperiment,
+    cz,
+    measure_ring,
+    plot_fundamental,
+    plot_spacetime,
+    run_ring_experiment,
+    speed_colormap,
+)
 
 
 def test_measure_ring_units() -> None:

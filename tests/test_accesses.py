@@ -19,12 +19,17 @@ from i43sim.config import (
     load_road_data,
 )
 from i43sim.engine import N_LANES, SimulationEngine
-from i43sim.events.accesses import OncomingStream, opposite_share
-from i43sim.events.arrivals import DemandProfile
-from i43sim.events.pedestrians import Crossing, PedGroup, draw_group, zebra_safe
-from i43sim.export import TrajectoryRecorder, read_pedestrians
-from i43sim.export_viewer import export_for_viewer
-from i43sim.road.loader import build_road
+from i43sim.events import (
+    Crossing,
+    DemandProfile,
+    OncomingStream,
+    PedGroup,
+    draw_group,
+    opposite_share,
+    zebra_safe,
+)
+from i43sim.export import TrajectoryRecorder, export_for_viewer, read_pedestrians
+from i43sim.road import build_road
 
 
 def test_oncoming_gaps_follow_poisson() -> None:
