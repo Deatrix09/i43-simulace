@@ -205,13 +205,13 @@ demand:
   mix: profile                    # podíly typů z čtvrthodinového profilu
   # Časový násobek poptávky navíc ke `scale` (profil TP 189 × CSD podceňuje ranní špičku na
   # dojížďkové trase; kolona do Lažan vzniká až při ~1 200–1 300 voz/h, viz oddíl 12).
-  # Špička: zadavatel (12/2026) – základ 6:30–8:15 ×1,95 → 1 076–1 234 voz/h (průměr ~1 179);
-  # 6:00–6:30 ×1,7 → ~778–871 voz/h (průměr ~824); 8:15–9:00 ×1,45 → ~901–912 voz/h.
+  # Špička: základ 6:30–8:15 ×1,8 → 993–1 140 voz/h (průměr ~1 088);
+  # 6:00–6:30 ×1,55 → ~709–794 voz/h (průměr ~752); 8:15–9:00 ×1,45 → ~901–912 voz/h.
   # Ostatní hodnoty jsou PŘEDPOKLAD tak, aby nejnižší poptávka byla 9–10 h.
   scale_profile:
     - ["05:45", "06:00", 1.4]       # zahřívání
-    - ["06:00", "06:30", 1.7]
-    - ["06:30", "08:15", 1.95]
+    - ["06:00", "06:30", 1.55]
+    - ["06:30", "08:15", 1.8]
     - ["08:15", "09:00", 1.45]
     - ["09:00", "10:00", 1.0]
 

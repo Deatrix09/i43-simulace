@@ -3,8 +3,8 @@
     {
       "name": "sensitivity_S0_S9",
       "kind": "sensitivity",
-      "title": "Citlivostní analýza: podchod vs. semafor (9 předpokladů)",
-      "created_utc": "2026-12-08T09:51:40+00:00",
+      "title": "Citlivost rozdílu S9 − S0 na předpoklady",
+      "created_utc": "2026-12-13T16:23:26+00:00",
       "scenarios": [
         "S0",
         "S9"
@@ -15,8 +15,8 @@
     {
       "name": "compare_priciny_kolon",
       "kind": "compare",
-      "title": "Příčiny kolon: zúžení pruhů, styl zipu vs. semafor",
-      "created_utc": "2026-12-08T09:44:39+00:00",
+      "title": "Porovnání S0 × S3:early × S10 × S2 × S9",
+      "created_utc": "2026-12-13T16:16:43+00:00",
       "scenarios": [
         "S0",
         "S3:early",
@@ -28,10 +28,22 @@
       "file": "compare_priciny_kolon.json"
     },
     {
+      "name": "compare_S0_S9",
+      "kind": "compare",
+      "title": "Porovnání S0 × S9",
+      "created_utc": "2026-12-13T16:11:39+00:00",
+      "scenarios": [
+        "S0",
+        "S9"
+      ],
+      "runs": 30,
+      "file": "compare_S0_S9.json"
+    },
+    {
       "name": "compare_semafor_opt",
       "kind": "compare",
-      "title": "Optimalizace semaforu: kratší červená a odstup zelených vs. podchod",
-      "created_utc": "2026-12-08T09:39:11+00:00",
+      "title": "Porovnání S0 × S11:10 × S4:60 × S12 × S9",
+      "created_utc": "2026-12-13T16:09:36+00:00",
       "scenarios": [
         "S0",
         "S11:10",
@@ -39,20 +51,8 @@
         "S12",
         "S9"
       ],
-      "runs": 60,
+      "runs": 30,
       "file": "compare_semafor_opt.json"
-    },
-    {
-      "name": "compare_S0_S9",
-      "kind": "compare",
-      "title": "Dnešní semafor vs. podchod (60 párových běhů)",
-      "created_utc": "2026-12-08T09:29:20+00:00",
-      "scenarios": [
-        "S0",
-        "S9"
-      ],
-      "runs": 60,
-      "file": "compare_S0_S9.json"
     }
   ]
 }
