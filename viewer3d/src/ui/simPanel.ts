@@ -1,6 +1,7 @@
 import type GUI from 'lil-gui';
 import type { Controller } from 'lil-gui';
 import type { SimCatalog, SimParam, SimScenario, SimValue } from '../data/types';
+import { setGuiButton } from './icons';
 import {
   exportPreset,
   importPresetFiles,
@@ -145,9 +146,9 @@ export class SimPanel {
         this.build();
       },
     };
-    pf.add(actions, 'reset').name('↺ vrátit hodnoty varianty');
+    setGuiButton(pf.add(actions, 'reset'), 'rotateCcw', 'vrátit hodnoty varianty');
     this.buildPresets(f);
-    f.add(actions, 'run').name('▶ Spustit simulaci');
+    setGuiButton(f.add(actions, 'run'), 'play', 'Spustit simulaci');
     this.statusCtrl = f.add(this.state, 'status').name('stav').disable();
     if (sc?.description) f.domElement.title = sc.description;
   }
@@ -193,14 +194,16 @@ export class SimPanel {
           .catch(() => alert(cmd));
       },
     };
-    const again = g.add(actions, 'reload').name('↺ načíst vybranou znovu');
+    const again = g.add(actions, 'reload');
+    setGuiButton(again, 'rotateCcw', 'načíst vybranou znovu');
     if (!sel) again.disable();
     g.add(this.presetState, 'name').name('název');
-    g.add(actions, 'save').name('💾 uložit aktuální nastavení');
-    g.add(actions, 'exportJson').name('⤓ exportovat JSON');
-    g.add(actions, 'importJson').name('⤒ importovat JSON…');
-    g.add(actions, 'copy').name('⧉ kopírovat příkaz (CLI)');
-    const del = g.add(actions, 'remove').name('🗑 smazat vybranou');
+    setGuiButton(g.add(actions, 'save'), 'save', 'uložit aktuální nastavení');
+    setGuiButton(g.add(actions, 'exportJson'), 'download', 'exportovat JSON');
+    setGuiButton(g.add(actions, 'importJson'), 'upload', 'importovat JSON…');
+    setGuiButton(g.add(actions, 'copy'), 'copy', 'kopírovat příkaz (CLI)');
+    const del = g.add(actions, 'remove');
+    setGuiButton(del, 'trash', 'smazat vybranou');
     if (!sel) del.disable();
   }
 
@@ -242,7 +245,7 @@ export class SimPanel {
     this.presetState.name = p.name;
     this.build();
     this.setStatus(
-      `načteno „${p.name}“${unknown.length ? ` (neznámé: ${unknown.join(', ')})` : ''} – ▶ Spustit`,
+      `načteno „${p.name}“${unknown.length ? ` (neznámé: ${unknown.join(', ')})` : ''} – Spustit`,
     );
   }
 

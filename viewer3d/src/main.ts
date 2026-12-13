@@ -7,6 +7,7 @@ import { httpFetcher, loadIndex, loadRun, seriesAt } from './data/loader';
 import type { RunData, RunIndexEntry } from './data/types';
 import { PlaybackClock } from './playback/clock';
 import { SignalTimeline } from './playback/events';
+import { PetriModel } from './playback/petri';
 import { buildMap, type MapData, type MapLayer } from './scene/buildings';
 import { textSprite } from './scene/labels';
 import { buildProps, type Props } from './scene/props';
@@ -26,6 +27,7 @@ import { Hud } from './ui/hud';
 import { vehicleIcon } from './ui/icons';
 import { VehicleCard } from './ui/vehicleCard';
 import { DEFAULT_EXAGGERATION, Panel } from './ui/panel';
+import { PetriPanel } from './ui/petriPanel';
 import { fetchCatalog, SimPanel } from './ui/simPanel';
 import { describeScenario } from './scenarioLabels';
 
@@ -40,6 +42,7 @@ interface World {
   sampler: VehicleSampler;
   layer: VehicleLayer;
   signal: SignalTimeline;
+  petri: PetriModel;
   clock: PlaybackClock;
   /** Délka [m] podle kódu typu vozidla. */
   kindLength: Float32Array;
@@ -95,6 +98,7 @@ class App {
   readonly fetcher = httpFetcher(RUNS_BASE);
   readonly hud = new Hud(document.getElementById('hud')!);
   readonly card = new VehicleCard(document.getElementById('card')!);
+  readonly petriPanel = new PetriPanel(document.getElementById('petri')!);
   readonly tip = document.getElementById('tip')!;
   readonly toastEl = document.getElementById('toast')!;
   readonly loading = document.getElementById('loading')!;
@@ -171,12 +175,19 @@ class App {
       preset: (p) => this.rig.preset(p),
       snapshot: () => void this.savePng(),
       toggleRecording: () => void this.toggleRecording(),
+      togglePetri: () => this.togglePetri(),
     });
+    this.petriPanel.onClose = () => this.panel.setPetriOpen(false);
+    this.petriPanel.onFocusP6 = () => {
+      this.rig.preset('signal');
+      this.panel.state.view = 'signal';
+    };
     void fetchCatalog().then(
       (cat) => new SimPanel(this.panel.gui, cat, (id) => this.reloadRuns(id), entry.scenario_id),
     );
     if (params.has('nogui')) this.panel.gui.hide();
     if (params.has('nohud')) this.hud.visible = false;
+    if (params.has('petri')) this.togglePetri();
     await this.selectRun(entry.id);
     const clockParam = params.get('t');
     if (clockParam) this.world?.clock.seekClock(clockParam);
@@ -282,6 +293,7 @@ class App {
       sampler,
       layer,
       signal: new SignalTimeline(run.manifest.signal),
+      petri: new PetriModel(run.manifest),
       clock,
       kindLength,
       peds,
@@ -317,6 +329,13 @@ class App {
     }
   }
 
+  togglePetri(): void {
+    const open = this.petriPanel.toggle();
+    this.panel.setPetriOpen(open);
+    const w = this.world;
+    if (open && w) this.petriPanel.update(w.petri.evaluate(w.clock.t, w.signal, w.run.series));
+  }
+
   togglePlay(): void {
     const c = this.world?.clock;
     if (!c) return;
@@ -350,6 +369,9 @@ class App {
     this.rig.update(followPos, followDir);
     w.map?.update(this.camera.position, this.rig.controls.target);
     this.hud.update(w.clock, w.signal, this.colorMode);
+    if (this.petriPanel.visible) {
+      this.petriPanel.update(w.petri.evaluate(t, w.signal, w.run.series));
+    }
     if (this.hoverDirty) this.updateHover();
     if (this.selectedId >= 0) this.updateInfo();
   }
@@ -431,7 +453,8 @@ class App {
       if (e.code === 'Space') {
         e.preventDefault();
         this.togglePlay();
-      } else if (e.code === 'ArrowRight') c.seek(c.t + (e.shiftKey ? 60 : 1));
+      } else if (e.code === 'KeyP') this.togglePetri();
+      else if (e.code === 'ArrowRight') c.seek(c.t + (e.shiftKey ? 60 : 1));
       else if (e.code === 'ArrowLeft') c.seek(c.t - (e.shiftKey ? 60 : 1));
     });
   }

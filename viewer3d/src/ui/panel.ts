@@ -3,6 +3,7 @@ import type { RunIndexEntry } from '../data/types';
 import { PRESET_LABELS, type CameraPreset } from '../camera/controls';
 import type { ColorMode } from '../scene/vehicles';
 import { describeRun } from '../scenarioLabels';
+import { setGuiButton } from './icons';
 
 /** Akce, které může ovládací panel vyvolat (implementuje aplikace). */
 export interface PanelActions {
@@ -19,6 +20,7 @@ export interface PanelActions {
   preset(p: CameraPreset): void;
   snapshot(): void;
   toggleRecording(): void;
+  togglePetri(): void;
 }
 
 export interface PanelState {
@@ -47,6 +49,7 @@ export class Panel {
   private timeCtrl: Controller;
   private playCtrl: Controller;
   private recCtrl: Controller;
+  private petriCtrl: Controller;
   private runCtrl: Controller;
 
   constructor(
@@ -75,7 +78,8 @@ export class Panel {
       .onChange((id: string) => a.selectRun(id));
 
     const fPlay = this.gui.addFolder('Přehrávání');
-    this.playCtrl = fPlay.add({ play: () => a.togglePlay() }, 'play').name('▶ přehrát (mezerník)');
+    this.playCtrl = fPlay.add({ play: () => a.togglePlay() }, 'play');
+    setGuiButton(this.playCtrl, 'play', 'přehrát (mezerník)');
     fPlay
       .add(s, 'speed', 1, 60, 1)
       .name('rychlost ×')
@@ -128,12 +132,18 @@ export class Panel {
 
     const fCap = this.gui.addFolder('Export').close();
     const cap = { png: () => a.snapshot(), rec: () => a.toggleRecording() };
-    fCap.add(cap, 'png').name('📷 snímek PNG');
-    this.recCtrl = fCap.add(cap, 'rec').name('⏺ nahrávat WebM');
+    setGuiButton(fCap.add(cap, 'png'), 'camera', 'snímek PNG');
+    this.recCtrl = fCap.add(cap, 'rec');
+    setGuiButton(this.recCtrl, 'record', 'nahrávat WebM');
 
-    this.gui
-      .add({ open: () => window.open('./compare.html', '_blank') }, 'open')
-      .name('📊 Porovnání scénářů (grafy)');
+    this.petriCtrl = this.gui.add({ petri: () => a.togglePetri() }, 'petri');
+    setGuiButton(this.petriCtrl, 'network', 'Petriho síť semaforu P6 (P)');
+
+    const compareCtrl = this.gui.add(
+      { open: () => window.open('./compare.html', '_blank') },
+      'open',
+    );
+    setGuiButton(compareCtrl, 'barChart', 'Porovnání scénářů (grafy)');
   }
 
   setTimeRange(t0: number, t1: number): void {
@@ -146,11 +156,27 @@ export class Panel {
   }
 
   setPlaying(playing: boolean): void {
-    this.playCtrl.name(playing ? '❚❚ pauza (mezerník)' : '▶ přehrát (mezerník)');
+    setGuiButton(
+      this.playCtrl,
+      playing ? 'pause' : 'play',
+      playing ? 'pauza (mezerník)' : 'přehrát (mezerník)',
+    );
   }
 
   setRecording(rec: boolean): void {
-    this.recCtrl.name(rec ? '⏹ zastavit nahrávání' : '⏺ nahrávat WebM');
+    setGuiButton(
+      this.recCtrl,
+      rec ? 'stop' : 'record',
+      rec ? 'zastavit nahrávání' : 'nahrávat WebM',
+    );
+  }
+
+  setPetriOpen(open: boolean): void {
+    setGuiButton(
+      this.petriCtrl,
+      open ? 'x' : 'network',
+      open ? 'skrýt Petriho síť (P)' : 'Petriho síť semaforu P6 (P)',
+    );
   }
 
   /** Srozumitelné české názvy scénářů (skrývá seed, pokud stejný scénář nemá více běhů). */

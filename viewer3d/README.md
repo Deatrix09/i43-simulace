@@ -24,5 +24,5 @@ npm run lint      # ESLint + Prettier
 ## Ovládání 3D přehrávače
 
 - **Myš**: tažení otáčí, pravé tlačítko posouvá, kolečko přibližuje, klik na vozidlo otevře jeho kartu.
-- **Klávesnice**: `Mezerník` spustí/pozastaví, `←`/`→` posune o 1 s (`Shift` o 60 s), `Esc` zavře kartu.
-- **URL parametry**: `?run=<id>&t=07:15&view=overview|lazany|climb|zip|lipuvka|signal|parking&nogui&nohud`.
+- **Klávesnice**: `Mezerník` spustí/pozastaví, `←`/`→` posune o 1 s (`Shift` o 60 s), `P` otevře/zavře Petriho síť semaforu P6, `Esc` zavře kartu.
+- **URL parametry**: `?run=<id>&t=07:15&view=overview|lazany|climb|zip|lipuvka|signal|parking&petri&nogui&nohud`.

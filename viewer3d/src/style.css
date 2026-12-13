@@ -214,6 +214,19 @@ button {
   flex: none;
 }
 
+.ui-icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}
+
+.lil-gui .controller.function button .name {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
 /* ------------------------------------------- selected vehicle: information-sign plate */
 
 .card {
@@ -485,4 +498,232 @@ button {
 .map-credit:hover,
 .map-credit:focus-visible {
   text-decoration: underline;
+}
+
+/* ------------------------------------------- Petri net overlay (semafor P6) */
+
+.petri {
+  position: fixed;
+  right: 12px;
+  bottom: 30px;
+  z-index: 6;
+  width: min(620px, calc(100vw - 24px));
+  padding: 12px 14px 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+}
+
+.petri[hidden] {
+  display: none;
+}
+
+.petri-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.petri-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.petri-title h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.petri-badge {
+  font-size: 12px;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--asphalt-deep);
+  border: 1px solid var(--asphalt-line);
+  color: var(--marking);
+}
+
+.petri-badge[data-state='green'] {
+  border-color: var(--signal-green);
+  color: #7ee2a3;
+}
+
+.petri-badge[data-state='yellow'],
+.petri-badge[data-state='red_yellow'] {
+  border-color: var(--merge-amber);
+  color: #ffd866;
+}
+
+.petri-badge[data-state='red'] {
+  border-color: var(--signal-red);
+  color: #ff8e88;
+}
+
+.petri-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.petri-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--asphalt-line);
+  background: var(--asphalt-deep);
+  color: var(--marking);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.petri-btn:hover {
+  background: #35393f;
+}
+
+.petri-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--marking-dim);
+  line-height: 1;
+}
+
+.petri-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--marking);
+}
+
+.petri-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+
+.petri-svg[hidden] {
+  display: none;
+}
+
+.pn-arcs line,
+.pn-arcs path {
+  fill: none;
+  stroke: #9ea4ad;
+  stroke-width: 1.7;
+}
+
+.pn-arcs .pn-read {
+  stroke: #6f9bd8;
+  stroke-dasharray: 4 3;
+}
+
+.pn-arc-lbl {
+  fill: var(--marking-dim);
+  font-size: 10.5px;
+}
+
+.pn-place circle {
+  fill: var(--asphalt-deep);
+  stroke: #7a808a;
+  stroke-width: 2.2;
+  transition:
+    stroke 140ms ease,
+    fill 140ms ease,
+    filter 140ms ease;
+}
+
+.pn-place.active circle {
+  stroke: var(--marking);
+  fill: #343942;
+}
+
+.pn-place.pn-green.active circle {
+  stroke: var(--signal-green);
+  fill: rgba(30, 158, 74, 0.22);
+}
+
+.pn-place.pn-amber.active circle {
+  stroke: var(--merge-amber);
+  fill: rgba(242, 183, 5, 0.2);
+}
+
+.pn-place.pn-blue.active circle {
+  stroke: #5ba4e5;
+  fill: rgba(91, 164, 229, 0.2);
+}
+
+.pn-place.pn-red.active circle {
+  stroke: var(--signal-red);
+  fill: rgba(215, 38, 30, 0.26);
+}
+
+.pn-dot {
+  fill: var(--marking);
+}
+
+.pn-num {
+  fill: var(--marking);
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.pn-trans rect {
+  fill: #525761;
+  stroke: #8d939e;
+  stroke-width: 1.5;
+  transition:
+    fill 120ms ease,
+    stroke 120ms ease;
+}
+
+.pn-trans.firing rect {
+  fill: var(--merge-amber);
+  stroke: #fff3c4;
+}
+
+.pn-id {
+  fill: var(--marking);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.pn-lbl {
+  fill: var(--marking-dim);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pn-sub {
+  fill: var(--marking-dim);
+  font-size: 10px;
+}
+
+.petri-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--asphalt-line);
+  font-size: 12px;
+  color: var(--marking-dim);
+}
+
+.petri-marking {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  color: var(--marking);
+  font-weight: 600;
 }

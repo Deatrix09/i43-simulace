@@ -212,7 +212,7 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
     );
     back.position.set(-0.75, 1.2, 0); // away from the road (local -x = right)
     g.add(back);
-    const label = textSprite(`🚌 ${st.name}${st.bay_capacity ? '\nzáliv' : ''}`, {
+    const label = textSprite(`BUS · ${st.name}${st.bay_capacity ? '\nzáliv' : ''}`, {
       height: 2.2,
       background: 'rgba(255,255,255,0.9)',
       color: '#104281',
@@ -291,7 +291,7 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
   for (const a of m.accesses ?? []) {
     const sign = a.side === 'right' ? 1 : -1;
     const edge = sign > 0 ? layout.right(a.s_m) : layout.left(a.s_m);
-    const label = textSprite(a.parking ? `🅿 ${a.label}` : a.label, {
+    const label = textSprite(a.parking ? `P · ${a.label}` : a.label, {
       height: 2.0,
       background: 'rgba(10,79,163,0.92)',
       color: '#ffffff',
