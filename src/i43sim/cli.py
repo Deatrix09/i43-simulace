@@ -1,4 +1,4 @@
-"""Command-line interface ``i43`` (Typer)."""
+"""Rozhraní příkazové řádky ``i43`` (Typer)."""
 
 from __future__ import annotations
 
@@ -16,10 +16,8 @@ import numpy as np
 import pandas as pd
 import typer
 from pydantic import ValidationError
-from scipy import stats
 
-from i43sim import units
-from i43sim.catalog import Preset, apply_sets, command_args, list_presets, load_preset, scenario_catalog
+from i43sim.catalog import apply_sets, scenario_catalog
 from i43sim.config import (
     OUTPUT_DIR,
     PROJECT_ROOT,
@@ -27,7 +25,6 @@ from i43sim.config import (
     Variant,
     deep_merge,
     list_scenarios,
-    load_default_config,
     load_inputs,
     load_road_data,
     load_scenario,
@@ -38,6 +35,7 @@ from i43sim.experiments import (
     break_point,
     compare_paired,
     compare_to_reference,
+    confidence_interval,
     default_assumptions,
     flat_metrics,
     load_reference,
@@ -48,7 +46,6 @@ from i43sim.experiments import (
     run_seeds,
     run_sensitivity,
     run_variant,
-    summarize,
     sweep_table,
 )
 from i43sim.schemas import InputsData, RoadData
@@ -77,26 +74,28 @@ SeedOpt = Annotated[int | None, typer.Option("--seed", help="Seed běhu (výchoz
 JobsOpt = Annotated[
     int, typer.Option("--jobs", "-j", min=0, help="Paralelních procesů (0 = jádra − 1).")
 ]
-NameOpt = Annotated[str | None, typer.Option("--name", help="Název experimentu v outputs/experiments/.")]
+NameOpt = Annotated[
+    str | None, typer.Option("--name", help="Název experimentu v outputs/experiments/.")
+]
 
-SPACETIME_MARKERS = ("P1", "P2", "P3", "P4", "P5", "P6")
 VIEWER_RUNS_DIR = PROJECT_ROOT / "viewer3d" / "public" / "runs"
 
+# Klíčové metriky z RunMetrics, které `i43 compare` vypisuje do přehledové tabulky v terminálu
 KEY_METRICS: tuple[tuple[str, str], ...] = (
-    ("mean_travel_time_s", "průměrná doba průjezdu [s]"),
-    ("mean_travel_time_road_s", "z toho na silnici [s]"),
-    ("throughput_vph", "propustnost koridoru [voz/h]"),
-    ("max_queue_length_m", "nejdelší kolona [m]"),
-    ("max_entry_queue_veh", "nejvíc aut před vstupem (za Lažany) [voz]"),
-    ("queue_zone_mean_m.semafor", "průměrná kolona vzniklá v Lipůvce před P6 [m]"),
-    ("queue_zone_mean_m.spojeni", "průměrná kolona u spojení pruhů [m]"),
-    ("queue_zone_mean_m.za_prechodem", "průměrná kolona za přechodem [m]"),
-    ("queue_zone_reach_s_m.semafor", "ta kolona sahá nejdál po s [m] (0 = Lažany)"),
-    ("stops_per_vehicle", "zastavení na vozidlo [-]"),
-    ("red_time_share", "podíl červené [-]"),
-    ("bus_travel_time_s", "průjezd autobusu [s]"),
-    ("ped_wait_mean_s.P6", "čekání chodců u P6 [s]"),
-    ("n_side_vehicles", "vozidel z vedlejších silnic [-]"),
+    ("mean_travel_time_s", "průměrná doba průjezdu [s]"),  # celkem vč. čekání před Lažany
+    ("mean_travel_time_road_s", "z toho na silnici [s]"),  # čistý čas jízdy na úseku P0–P8
+    ("throughput_vph", "propustnost koridoru [voz/h]"),  # projetá vozidla za hodinu
+    ("max_queue_length_m", "nejdelší kolona [m]"),  # špičková délka kolony na vozovce
+    ("max_entry_queue_veh", "nejvíc aut před vstupem (za Lažany) [voz]"),  # fronta mimo model
+    ("queue_zone_mean_m.semafor", "průměrná kolona vzniklá v Lipůvce před P6 [m]"),  # zóna P5–P6
+    ("queue_zone_mean_m.spojeni", "průměrná kolona u spojení pruhů [m]"),  # zóna zúžení P2–P5
+    ("queue_zone_mean_m.za_prechodem", "průměrná kolona za přechodem [m]"),  # zóna za P6
+    ("queue_zone_reach_s_m.semafor", "ta kolona sahá nejdál po s [m] (0 = Lažany)"),  # konec kolony
+    ("stops_per_vehicle", "zastavení na vozidlo [-]"),  # počet zastavení (v == 0) na 1 auto
+    ("red_time_share", "podíl červené [-]"),  # zlomek času červené fáze semaforu P6
+    ("bus_travel_time_s", "průjezd autobusu [s]"),  # průměr spojů IDS JMK vč. zastávek
+    ("ped_wait_mean_s.P6", "čekání chodců u P6 [s]"),  # průměrné čekání chodce na přechodu P6
+    ("n_side_vehicles", "vozidel z vedlejších silnic [-]"),  # přítok z II/379 (P7)
 )
 
 
@@ -187,13 +186,13 @@ def _print_precision(results: list[VariantResult], level: float = 0.95) -> None:
         a = np.array([flat_metrics(m)[key] for m in base.runs], dtype=np.float64)
         b = np.array([flat_metrics(m)[key] for m in other.runs], dtype=np.float64)
         d = b - a
-        t = float(stats.t.ppf(0.5 + level / 2, d.size - 1))
-        half = t * float(np.std(d, ddof=1)) / float(np.sqrt(d.size))
+        ci = confidence_interval(d, level)
+        half = (ci.high - ci.low) / 2
         rows.append(
             {
                 "variant": f"{other.label}−{base.label}",
-                "runs": int(d.size),
-                "rel_half_width": half / abs(float(d.mean())) if d.mean() else float("nan"),
+                "runs": ci.n,
+                "rel_half_width": half / abs(ci.mean) if ci.mean else float("nan"),
                 "required_runs": required_runs(d, level),
             }
         )
@@ -205,7 +204,7 @@ def _print_precision(results: list[VariantResult], level: float = 0.95) -> None:
         )
 
 
-# ------------------------------------------------------------------------ single & batch runs
+# ------------------------------------------------------------------------ single run
 
 
 @app.command()
@@ -226,7 +225,6 @@ def run(
     """Jeden běh scénáře (všech jeho variant) s daným seedem."""
     from i43sim.engine import N_LANES, SimulationEngine
     from i43sim.export import TrajectoryRecorder
-    from i43sim.plots import plot_spacetime_from_run
     from i43sim.road import build_road
 
     road, inputs, variants = _prepare(scenario)
@@ -279,43 +277,7 @@ def run(
                 f"stání mimo zastávky {m.bus_lost_time_s:.0f} s"
             )
         if result.output_dir:
-            run_path = Path(result.output_dir)
-            plot_spacetime_from_run(run_path, markers=SPACETIME_MARKERS).savefig(
-                run_path / "spacetime.png"
-            )
-            if cfg.lanes.two_lanes_enabled:
-                plot_spacetime_from_run(run_path, lane=1, markers=SPACETIME_MARKERS).savefig(
-                    run_path / "spacetime_lane1.png"
-                )
             typer.echo(f"  výstupy: {result.output_dir}")
-
-
-@app.command()
-def batch(
-    scenario: ScenarioOpt = "S0",
-    runs: Annotated[int, typer.Option("--runs", "-n", min=1, help="Počet replikací.")] = 30,
-) -> None:
-    """Opakované běhy scénáře a 95% intervaly spolehlivosti (CSV v outputs/batch/)."""
-    _, _, variants = _prepare(scenario)
-    results = []
-    for v in variants:
-        typer.echo(f"{v.label}: {runs} běhů …")
-        results.append(run_variant(v, runs, v.config.experiment.base_seed, _progress))
-    table = summarize(results, variants[0].config.experiment.confidence_level)
-    out = OUTPUT_DIR / "batch"
-    out.mkdir(parents=True, exist_ok=True)
-    path = out / f"{variants[0].scenario_id}.csv"
-    table.to_csv(path, index=False)
-    for r in results:
-        typer.echo(f"\n{r.label}")
-        for key, label in KEY_METRICS:
-            row = table[(table["variant"] == r.label) & (table["metric"] == key)]
-            if not row.empty:
-                x = row.iloc[0]
-                typer.echo(
-                    f"  {label:42s} {x['mean']:9.1f}  [{x['ci_low']:.1f}; {x['ci_high']:.1f}]"
-                )
-    typer.echo(f"\nTabulka: {path}")
 
 
 # ------------------------------------------------------------------------ experiments
@@ -377,11 +339,20 @@ def compare(
         "_" + _sets_tag(sets) if sets else ""
     )
     path = save_experiment(
-        exp_name, "compare", f"Porovnání {' × '.join(ids)}",
-        [_scenario_meta(v, sets or []) for v in variants], results, baseline=ids[0], level=level,
-        extra={"reference": ref, "validation": joined, "validation_stats": pd.DataFrame([ref_stats])},
+        exp_name,
+        "compare",
+        f"Porovnání {' × '.join(ids)}",
+        [_scenario_meta(v, sets or []) for v in variants],
+        results,
+        baseline=ids[0],
+        level=level,
+        extra={
+            "reference": ref,
+            "validation": joined,
+            "validation_stats": pd.DataFrame([ref_stats]),
+        },
         params={"runs": runs, "sets": sets or []},
-    )  # fmt: skip
+    )
     typer.echo(f"Experiment: {path}")
     _rebuild_report()
 
@@ -421,11 +392,19 @@ def validate_delay(
         "_" + _sets_tag(sets) if sets else ""
     )
     path = save_experiment(
-        exp_name, "validation", f"Srovnání průběhu rána s měřením: {scenario} × Londin 2022",
-        [_scenario_meta(v, sets or [])], [res], baseline=None,
-        extra={"reference": ref, "validation": joined, "validation_stats": pd.DataFrame([ref_stats])},
+        exp_name,
+        "validation",
+        f"Srovnání průběhu rána s měřením: {scenario} × Londin 2022",
+        [_scenario_meta(v, sets or [])],
+        [res],
+        baseline=None,
+        extra={
+            "reference": ref,
+            "validation": joined,
+            "validation_stats": pd.DataFrame([ref_stats]),
+        },
         params={"runs": runs, "sets": sets or []},
-    )  # fmt: skip
+    )
     typer.echo(f"Experiment: {path}")
     _rebuild_report()
 
@@ -451,7 +430,9 @@ def sensitivity(
         f"{len(assumptions)} předpokladů × 2 + výchozí, {base} a {alt}, {runs} seedů: "
         f"{total} běhů na {workers} procesech …"
     )
-    results, table = run_sensitivity(base, alt, assumptions, runs, workers, 0.95, _progress, sets or [])
+    results, table = run_sensitivity(
+        base, alt, assumptions, runs, workers, 0.95, _progress, sets or []
+    )
     t = table[table["metric"] == "mean_travel_time_s"]
     typer.echo(f"\n  rozdíl doby průjezdu {alt} − {base} [s] (95% IS)")
     for r in t.itertuples(index=False):
@@ -481,8 +462,12 @@ def sweep(
     scenarios: Annotated[
         list[str] | None, typer.Option("--scenario", "-s", help="Scénáře, první je základ.")
     ] = None,
-    vph_from: Annotated[int, typer.Option("--from", min=100, help="Nejnižší intenzita [voz/h].")] = 600,
-    vph_to: Annotated[int, typer.Option("--to", min=100, help="Nejvyšší intenzita [voz/h].")] = 1800,
+    vph_from: Annotated[
+        int, typer.Option("--from", min=100, help="Nejnižší intenzita [voz/h].")
+    ] = 600,
+    vph_to: Annotated[
+        int, typer.Option("--to", min=100, help="Nejvyšší intenzita [voz/h].")
+    ] = 1800,
     step: Annotated[int, typer.Option("--step", min=25, help="Krok intenzity [voz/h].")] = 100,
     runs: Annotated[int, typer.Option("--runs", "-n", min=2, help="Seedů na úroveň.")] = 5,
     sets: Annotated[
@@ -547,7 +532,7 @@ def sweep(
     _rebuild_report()
 
 
-# ------------------------------------------------------------------------ export, report, ring, validate
+# ------------------------------------------------------------------------ export, report, validate
 
 
 report_app = typer.Typer(help="Data pro stránku Porovnání (viewer3d/compare.html).")
@@ -558,25 +543,6 @@ app.add_typer(report_app, name="report")
 def report_build() -> None:
     """Převede outputs/experiments/* do viewer3d/public/experiments/*.json."""
     _rebuild_report()
-
-
-@app.command()
-def plot(
-    run_dir: Annotated[Path, typer.Option("--run-dir", help="Adresář běhu v outputs/.")] = OUTPUT_DIR,
-    kind: Annotated[str, typer.Option("--kind", help="spacetime")] = "spacetime",
-) -> None:
-    """Vykreslí časoprostorový diagram hotového běhu."""
-    from i43sim.plots import plot_spacetime_from_run
-
-    if kind != "spacetime":
-        typer.secho(f"plot --kind {kind}: podporováno je pouze spacetime.", fg=typer.colors.YELLOW, err=True)
-        raise typer.Exit(code=2)
-    if not (run_dir / "meta.json").exists():
-        typer.secho(f"{run_dir} není adresář běhu (chybí meta.json)", fg=typer.colors.RED)
-        raise typer.Exit(code=1)
-    target = run_dir / "spacetime.png"
-    plot_spacetime_from_run(run_dir, markers=SPACETIME_MARKERS).savefig(target)
-    typer.echo(f"Uloženo: {target}")
 
 
 def _run_for_export(
@@ -692,50 +658,6 @@ def scenarios(
 
 
 @app.command()
-def ring(
-    out: Annotated[Path, typer.Option("--out")] = OUTPUT_DIR / "ring",
-    p: Annotated[float | None, typer.Option("--p", min=0.0, max=1.0)] = None,
-    cells: Annotated[int, typer.Option("--cells", min=10)] = 1000,
-    steps: Annotated[int, typer.Option("--steps", min=1)] = 2000,
-    warmup: Annotated[int, typer.Option("--warmup", min=0)] = 1000,
-    density_step: Annotated[float, typer.Option("--density-step", min=0.001, max=0.5)] = 0.01,
-    st_density: Annotated[float, typer.Option("--st-density", min=0.0, max=1.0)] = 0.2,
-    st_steps: Annotated[int, typer.Option("--st-steps", min=1)] = 600,
-    seed: SeedOpt = None,
-) -> None:
-    """NaSch na okruhu – fundamentální a časoprostorový diagram."""
-    from i43sim.plots import RingExperiment, run_ring_experiment
-
-    cfg = load_default_config()
-    road = load_road_data()
-    dt, cell = cfg.grid.time_step_s, cfg.grid.cell_length_m
-    limits = sorted({seg.speed_limit_kmh for seg in road.segments})
-    vmax_values = tuple(sorted({units.vmax_cells(v, cell, dt) for v in limits}))
-    experiment = RingExperiment(
-        vmax_values=vmax_values,
-        p_slowdown=cfg.vehicles.p_slowdown["auto"] if p is None else p,
-        cell_length_m=cell,
-        time_step_s=dt,
-        fd_road_cells=cells,
-        fd_steps=steps,
-        fd_warmup_steps=warmup,
-        fd_density_step=density_step,
-        st_road_cells=road.cell_maps["7.5" if cell == 7.5 else "2.5"].n_cells,
-        st_density=st_density,
-        st_steps=st_steps,
-        seed=cfg.experiment.base_seed if seed is None else seed,
-    )
-    typer.echo(f"v_max {vmax_values} buněk/s z limitů {limits} km/h, p = {experiment.p_slowdown}")
-    for s in run_ring_experiment(experiment, out):
-        typer.echo(
-            f"v_max {s.vmax} ({s.vmax_kmh:.0f} km/h): max {s.capacity_vph:.0f} voz/h "
-            f"při {s.critical_density_veh_per_km:.1f} voz/km "
-            f"(p = 0 analyticky {s.deterministic_capacity_vph:.0f} voz/h)"
-        )
-    typer.echo(f"Výstupy: {out}")
-
-
-@app.command()
 def validate() -> None:
     """Zkontroluje data/*.json a všechny scénáře."""
     road = load_road_data()
@@ -751,65 +673,6 @@ def validate() -> None:
         for v in variants:
             v.config.check_against(road)
         typer.echo(f"{sid} OK: {len(variants)} variant(y)")
-
-
-# ------------------------------------------------------------------------ presets
-
-
-preset_app = typer.Typer(
-    help="Uložené konfigurace z 3D přehrávače / stránky Porovnání (config/presets/*.json)."
-)
-app.add_typer(preset_app, name="preset")
-
-
-def _load_preset_or_exit(ref: str) -> Preset:
-    try:
-        return load_preset(ref)
-    except (OSError, ValueError) as exc:
-        typer.secho(f"Konfiguraci nejde načíst: {exc}", fg=typer.colors.RED, err=True)
-        raise typer.Exit(code=1) from exc
-
-
-@preset_app.command("list")
-def preset_list() -> None:
-    """Vypíše uložené konfigurace."""
-    presets, errors = list_presets()
-    if not presets:
-        typer.echo("Žádné uložené konfigurace.")
-    for p in presets:
-        typer.echo(f"{p.id:32s} {p.name}  ({p.summary()})")
-    for e in errors:
-        typer.secho(f"neplatný soubor {e}", fg=typer.colors.YELLOW, err=True)
-
-
-@preset_app.command("show")
-def preset_show(
-    ref: Annotated[str, typer.Argument(help="Id konfigurace nebo cesta k JSON.")],
-) -> None:
-    """Ukáže konfiguraci a příkaz, kterým se spustí."""
-    p = _load_preset_or_exit(ref)
-    typer.echo(f"{p.name}  [{p.id}]\n  {p.summary()}")
-    if p.note:
-        typer.echo(f"  poznámka: {p.note}")
-    for s in p.sets:
-        typer.echo(f"  --set {s}")
-    typer.echo("  uv run i43 " + " ".join(command_args(p)))
-
-
-@preset_app.command("run")
-def preset_run(
-    ref: Annotated[str, typer.Argument(help="Id konfigurace nebo cesta k JSON.")],
-    dry_run: Annotated[bool, typer.Option("--dry-run", help="Jen vypsat příkaz.")] = False,
-) -> None:
-    """Spustí uloženou konfiguraci."""
-    p = _load_preset_or_exit(ref)
-    args = command_args(p)
-    typer.echo(f"{p.name}: uv run i43 {' '.join(args)}")
-    if dry_run:
-        return
-    code = app(args, standalone_mode=False)
-    if isinstance(code, int) and code != 0:
-        raise typer.Exit(code=code)
 
 
 if __name__ == "__main__":  # pragma: no cover

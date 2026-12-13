@@ -1,22 +1,20 @@
-"""Road segments, per-cell maps (speed limit, lanes, grade) and loader for ``usek.json``."""
+"""Úseky komunikace a mapy po buňkách (rychlostní limit, pruhy, sklon)."""
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
 
 from i43sim import units
-from i43sim.config import ROAD_DATA_FILE
-from i43sim.schemas import RoadData, load_road_data_file
+from i43sim.schemas import RoadData
 
 
 @dataclass(frozen=True, slots=True)
 class Segment:
-    """Homogeneous road section in continuous coordinates [m]."""
+    """Homogenní úsek komunikace ve spojitých souřadnicích [m]."""
 
     code: str
     name: str
@@ -29,13 +27,13 @@ class Segment:
 
     @property
     def length_m(self) -> float:
-        """Segment length [m]."""
+        """Délka úseku [m]."""
         return self.s_end_m - self.s_start_m
 
 
 @dataclass(frozen=True, slots=True)
 class CellMaps:
-    """Per-cell road attributes for one cell length."""
+    """Atributy komunikace po buňkách pro jednu délku buňky."""
 
     cell_length_m: float
     speed_limit_kmh: NDArray[np.float64]
@@ -44,12 +42,12 @@ class CellMaps:
 
     @property
     def n_cells(self) -> int:
-        """Number of cells along the road."""
+        """Počet buněk podél komunikace."""
         return int(self.speed_limit_kmh.shape[0])
 
 
 class Road:
-    """Discretised road: segments, named points and per-cell maps."""
+    """Diskretizovaná komunikace: úseky, pojmenované body a mapy po buňkách."""
 
     def __init__(
         self,
@@ -65,26 +63,26 @@ class Road:
 
     @property
     def length_m(self) -> float:
-        """Total modelled length [m]."""
+        """Celková modelovaná délka [m]."""
         return self.segments[-1].s_end_m
 
     @property
     def n_cells(self) -> int:
-        """Number of cells for the configured cell length."""
+        """Počet buněk pro nastavenou délku buňky."""
         return units.length_m_to_n_cells(self.length_m, self.cell_length_m)
 
     def cell_of(self, s_m: float) -> int:
-        """Cell index containing stationing ``s_m`` [m]."""
+        """Index buňky obsahující staničení ``s_m`` [m]."""
         if not 0.0 <= s_m <= self.length_m + 1e-9:
             raise ValueError(f"s = {s_m} m outside the model 0 … {self.length_m} m")
         return units.m_to_cell_index(s_m, self.cell_length_m)
 
     def cell_of_point(self, code: str) -> int:
-        """Cell index of a named point (e.g. ``"P6"``)."""
+        """Index buňky pojmenovaného bodu (např. ``"P6"``)."""
         return self.cell_of(self.points_s_m[code])
 
     def cell_range(self, s_start_m: float, s_end_m: float) -> tuple[int, int]:
-        """Cells whose centre lies in ``[s_start_m, s_end_m)`` as ``(first, end_exclusive)``."""
+        """Buňky se středem v ``[s_start_m, s_end_m)`` jako ``(first, end_exclusive)``."""
         c = self.cell_length_m
         first = max(0, math.ceil(s_start_m / c - 0.5 - 1e-9))
         end = min(self.n_cells, math.ceil(s_end_m / c - 0.5 - 1e-9))
@@ -95,7 +93,7 @@ class Road:
         second_lane_cells: tuple[int, int] | None = None,
         limit_overrides_kmh: dict[str, float] | None = None,
     ) -> CellMaps:
-        """Build per-cell maps of speed limit, lane count and grade."""
+        """Sestaví mapy rychlostního limitu, počtu pruhů a sklonu po buňkách."""
         n = self.n_cells
         overrides = limit_overrides_kmh or {}
         unknown = set(overrides) - {s.code for s in self.segments}
@@ -126,13 +124,8 @@ class Road:
         )
 
 
-def load_road_data(path: Path = ROAD_DATA_FILE) -> RoadData:
-    """Read and validate ``usek.json``."""
-    return load_road_data_file(path)
-
-
 def build_road(data: RoadData, cell_length_m: float) -> Road:
-    """Create a :class:`Road` for ``cell_length_m`` [m] from validated road data."""
+    """Vytvoří :class:`Road` pro ``cell_length_m`` [m] ze zvalidovaných dat komunikace."""
     segments = [
         Segment(
             code=s.code,

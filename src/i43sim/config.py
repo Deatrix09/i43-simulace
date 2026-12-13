@@ -1,4 +1,4 @@
-"""YAML configuration schemas, scenario merging and data file loaders."""
+"""Schémata YAML konfigurace, slučování scénářů a načítání datových souborů."""
 
 from __future__ import annotations
 
@@ -34,11 +34,11 @@ class _Cfg(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-# ------------------------------------------------------------------------- config sections
+# ------------------------------------------------------------------- sekce konfigurace
 
 
 class GridConfig(_Cfg):
-    """Space and time discretisation."""
+    """Prostorová a časová diskretizace."""
 
     cell_length_m: float
     time_step_s: float = Field(gt=0)
@@ -51,7 +51,7 @@ class GridConfig(_Cfg):
 
 
 class WindowConfig(_Cfg):
-    """Simulated morning window (warm-up + measured period)."""
+    """Simulované ranní okno (náběhová + měřená část)."""
 
     start_clock: str = Field(pattern=r"^\d{2}:\d{2}$")
     warmup_s: float = Field(ge=0)
@@ -59,7 +59,7 @@ class WindowConfig(_Cfg):
 
 
 class VehicleConfig(_Cfg):
-    """Vehicle slowdown probabilities and heavy-type classification."""
+    """Pravděpodobnosti náhodného zpomalení a klasifikace těžkých vozidel."""
 
     p_slowdown: dict[str, float]
     heavy_types: list[str]
@@ -76,7 +76,7 @@ class VehicleConfig(_Cfg):
 
 
 class GradeConfig(_Cfg):
-    """Climb speed cap of heavy vehicles."""
+    """Omezení rychlosti těžkých vozidel ve stoupání."""
 
     enabled: bool
     climb_start_point: str
@@ -103,7 +103,7 @@ class GradeConfig(_Cfg):
 
 
 class LaneConfig(_Cfg):
-    """Two-lane section and lane-changing rules."""
+    """Dvoupruhový úsek a pravidla změny jízdního pruhu."""
 
     two_lanes_enabled: bool
     second_lane_start_point: str
@@ -118,7 +118,7 @@ class LaneConfig(_Cfg):
 
 
 class MergeConfig(_Cfg):
-    """Merge behaviour at the end of the climbing lane (zip vs. early)."""
+    """Chování při zařazování na konci stoupacího pruhu (zip vs. brzké)."""
 
     strategy: Literal["zip", "early"]
     zip_zone_points: tuple[str, str]
@@ -130,7 +130,7 @@ class MergeConfig(_Cfg):
 
 
 class SignalConfig(_Cfg):
-    """Pedestrian push-button signal in Lipůvka."""
+    """Chodecký semafor na tlačítko v Lipůvce."""
 
     enabled: bool
     point: str
@@ -154,7 +154,7 @@ class SignalConfig(_Cfg):
 
 
 class BusConfig(_Cfg):
-    """Timetable-driven buses and bus bays."""
+    """Autobusy dle jízdního řádu a autobusové zálivy."""
 
     enabled: bool
     dwell_time_s: tuple[float, float] | None = None
@@ -163,7 +163,7 @@ class BusConfig(_Cfg):
 
 
 class AccessConfig(_Cfg):
-    """Minor access on the left or right of the modelled road."""
+    """Vedlejší napojení zleva nebo zprava k modelované komunikaci."""
 
     name: str
     label: str
@@ -176,7 +176,7 @@ class AccessConfig(_Cfg):
 
 
 class TurnConfig(_Cfg):
-    """Gap acceptance for left turns across the virtual opposite stream."""
+    """Akceptace mezer pro odbočení vlevo přes virtuální protisměr."""
 
     critical_gap_left_from_major_s: float = Field(default=4.1, gt=0)
     critical_gap_left_from_minor_s: float = Field(default=7.1, gt=0)
@@ -186,7 +186,7 @@ class TurnConfig(_Cfg):
 
 
 class ZebraConfig(_Cfg):
-    """Unsignalised zebra crossing."""
+    """Neřízený přechod pro chodce (zebra)."""
 
     point: str
     rate_per_h: float = Field(ge=0)
@@ -194,7 +194,7 @@ class ZebraConfig(_Cfg):
 
 
 class PedestrianConfig(_Cfg):
-    """Pedestrians at the signalised crossing, zebras or underpass."""
+    """Chodci na řízeném přechodu, zebrách nebo v podchodu."""
 
     enabled: bool = True
     peak_window: tuple[str, str] = ("06:45", "08:15")
@@ -208,7 +208,7 @@ class PedestrianConfig(_Cfg):
 
 
 class SideRoadConfig(_Cfg):
-    """Side road joining from the right (II/379 at P7) and driver courtesy."""
+    """Vedlejší silnice zprava (II/379 u P7) a ohleduplnost řidičů."""
 
     enabled: bool = False
     point: str = "P7"
@@ -222,7 +222,7 @@ class SideRoadConfig(_Cfg):
 
 
 class DemandConfig(_Cfg):
-    """Traffic demand at the entry."""
+    """Dopravní poptávka na vstupu do úseku."""
 
     profile: Literal["quarter_hourly", "constant"]
     scale: float = Field(gt=0)
@@ -239,14 +239,14 @@ class DemandConfig(_Cfg):
 
 
 class SpeedLimitConfig(_Cfg):
-    """Optional speed limit overrides on selected segments."""
+    """Volitelné přepisy rychlostních limitů na vybraných úsecích."""
 
     climb_segments: list[str]
     climb_limit_kmh: float | None = Field(default=None, gt=0)
 
 
 class ExperimentConfig(_Cfg):
-    """Replications and confidence interval settings."""
+    """Nastavení replikací a intervalů spolehlivosti."""
 
     runs: int = Field(gt=0)
     confidence_level: float = Field(gt=0, lt=1)
@@ -254,15 +254,15 @@ class ExperimentConfig(_Cfg):
 
 
 class MetricsConfig(_Cfg):
-    """Queue detection thresholds and bottleneck zones."""
+    """Práh detekce kolon a sledované zóny úzkých hrdel."""
 
-    queue_max_speed_kmh: float = Field(ge=0)
-    queue_max_gap_m: float = Field(ge=0)
-    queue_zones: dict[str, tuple[str, str]] = Field(default_factory=dict)
+    queue_max_speed_kmh: float = Field(ge=0)  # max. rychlost auta v koloně [km/h]
+    queue_max_gap_m: float = Field(ge=0)  # max. mezera mezi auty ve stejné koloně [m]
+    queue_zones: dict[str, tuple[str, str]] = Field(default_factory=dict)  # zóny {název: (od, do)}
 
 
 class OutputConfig(_Cfg):
-    """Run export options."""
+    """Možnosti exportu výstupů běhu."""
 
     dir: str
     record_trajectories: bool
@@ -271,7 +271,7 @@ class OutputConfig(_Cfg):
 
 
 class SimulationConfig(_Cfg):
-    """Root schema of ``config/default.yaml`` and merged scenario variants."""
+    """Kořenové schéma ``config/default.yaml`` a sloučených variant scénářů."""
 
     grid: GridConfig
     window: WindowConfig
@@ -292,7 +292,7 @@ class SimulationConfig(_Cfg):
     output: OutputConfig
 
     def check_against(self, road: RoadData) -> None:
-        """Validate all point and segment references against ``usek.json``."""
+        """Ověří všechny odkazy na body a úseky proti ``usek.json``."""
         for code in (
             self.lanes.second_lane_start_point,
             self.lanes.second_lane_end_point,
@@ -313,18 +313,18 @@ class SimulationConfig(_Cfg):
             road.point(b)
 
 
-# ----------------------------------------------------------------------------- scenarios
+# ----------------------------------------------------------------------------- scénáře
 
 
 class SweepRange(_Cfg):
-    """Arithmetic range of sweep values (inclusive ``stop``)."""
+    """Aritmetický rozsah hodnot pro sweep (včetně ``stop``)."""
 
     start: float
     stop: float
     step: float | None = Field(default=None, gt=0)
 
     def values(self) -> list[float]:
-        """Expand the range into concrete values."""
+        """Rozvine rozsah na konkrétní hodnoty."""
         if self.step is None:
             raise ValueError("sweep range step is not set")
         n = round((self.stop - self.start) / self.step)
@@ -332,7 +332,7 @@ class SweepRange(_Cfg):
 
 
 class Sweep(_Cfg):
-    """One-parameter sweep over a dotted config path."""
+    """Jednoparametrický sweep přes tečkovanou cestu v konfiguraci."""
 
     parameter: str = Field(pattern=r"^[a-z_]+(\.[a-z_0-9]+)+$")
     values: list[Any] | None = None
@@ -345,7 +345,7 @@ class Sweep(_Cfg):
         return self
 
     def expand(self) -> list[Any]:
-        """Return the list of sweep values."""
+        """Vrátí seznam hodnot pro sweep."""
         if self.values is not None:
             return list(self.values)
         assert self.range is not None
@@ -353,7 +353,7 @@ class Sweep(_Cfg):
 
 
 class ScenarioConfig(_Cfg):
-    """Root schema of ``config/scenarios/S*.yaml``."""
+    """Kořenové schéma souboru ``config/scenarios/S*.yaml``."""
 
     id: str = Field(pattern=r"^S\d+$")
     name: str
@@ -364,7 +364,7 @@ class ScenarioConfig(_Cfg):
 
 
 class Variant(BaseModel):
-    """Concrete merged configuration of one scenario variant."""
+    """Konkrétní sloučená konfigurace jedné varianty scénáře."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -373,7 +373,7 @@ class Variant(BaseModel):
     config: SimulationConfig
 
 
-# ------------------------------------------------------------------------------ loading
+# ---------------------------------------------------------------------------- načítání
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
@@ -385,7 +385,7 @@ def _read_yaml(path: Path) -> dict[str, Any]:
 
 
 def deep_merge(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
-    """Return a copy of ``base`` with ``overrides`` merged recursively."""
+    """Vrátí kopii ``base`` s rekurzivně sloučenými přepisy ``overrides``."""
     out = copy.deepcopy(base)
     for key, value in overrides.items():
         if isinstance(value, dict) and isinstance(out.get(key), dict):
@@ -396,7 +396,7 @@ def deep_merge(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any
 
 
 def set_dotted(data: dict[str, Any], dotted: str, value: Any) -> dict[str, Any]:
-    """Return a copy of ``data`` with ``a.b.c`` set to ``value``."""
+    """Vrátí kopii ``data`` s hodnotou ``value`` nastavenou v cestě ``a.b.c``."""
     out = copy.deepcopy(data)
     node = out
     *parents, leaf = dotted.split(".")
@@ -411,28 +411,28 @@ def set_dotted(data: dict[str, Any], dotted: str, value: Any) -> dict[str, Any]:
 
 
 def load_default_config_dict(path: Path = DEFAULT_CONFIG_FILE) -> dict[str, Any]:
-    """Load ``default.yaml`` as a plain dict."""
+    """Načte ``default.yaml`` jako běžný slovník."""
     return _read_yaml(path)
 
 
 def load_default_config(path: Path = DEFAULT_CONFIG_FILE) -> SimulationConfig:
-    """Load and validate ``default.yaml``."""
+    """Načte a zvaliduje ``default.yaml``."""
     return SimulationConfig.model_validate(load_default_config_dict(path))
 
 
 def scenario_path(scenario: str) -> Path:
-    """Resolve a scenario id (``"S0"``) or path to its YAML file."""
+    """Převede ID scénáře (``"S0"``) nebo cestu na jeho YAML soubor."""
     candidate = Path(scenario)
     return candidate if candidate.suffix in {".yaml", ".yml"} else SCENARIO_DIR / f"{scenario}.yaml"
 
 
 def load_scenario(scenario: str) -> ScenarioConfig:
-    """Load and validate a scenario definition by id or path."""
+    """Načte a zvaliduje definici scénáře podle ID nebo cesty."""
     return ScenarioConfig.model_validate(_read_yaml(scenario_path(scenario)))
 
 
 def list_scenarios() -> list[str]:
-    """Ids of all scenarios in ``config/scenarios``, sorted numerically."""
+    """ID všech scénářů v ``config/scenarios``, seřazená číselně."""
     ids = [p.stem for p in SCENARIO_DIR.glob("S*.yaml")]
     return sorted(ids, key=lambda s: (int(s[1:]) if s[1:].isdigit() else 10**6, s))
 
@@ -440,7 +440,7 @@ def list_scenarios() -> list[str]:
 def scenario_variants(
     scenario: ScenarioConfig, base: dict[str, Any] | None = None
 ) -> list[Variant]:
-    """Merge scenario overrides into the default config and expand any sweep."""
+    """Sloučí přepisy scénáře do výchozí konfigurace a rozvine případný sweep."""
     base = load_default_config_dict() if base is None else base
     merged = deep_merge(base, scenario.overrides)
     if scenario.sweep is None:
@@ -464,10 +464,10 @@ def scenario_variants(
 
 
 def load_road_data(path: Path = ROAD_DATA_FILE) -> RoadData:
-    """Load and validate ``data/usek.json``."""
+    """Načte a zvaliduje ``data/usek.json``."""
     return load_road_data_file(path)
 
 
 def load_inputs(path: Path = INPUTS_FILE) -> InputsData:
-    """Load and validate ``data/vstupy.json``."""
+    """Načte a zvaliduje ``data/vstupy.json``."""
     return load_inputs_file(path)

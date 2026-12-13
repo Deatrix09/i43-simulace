@@ -228,7 +228,6 @@ def test_engine_conservation_and_reproducibility() -> None:
     assert r1.metrics == r2.metrics
     r3 = SimulationEngine(cfg, road, inputs, seed=8).run()
     assert r1.metrics != r3.metrics
-    assert r1.features_not_modelled == ()
 
 
 def test_engine_free_flow_travel_time() -> None:
@@ -292,7 +291,6 @@ def test_export_roundtrip(tmp_path: Path) -> None:
     assert d.name == "run_5" and d.parent.name == "T_x=1"
     meta = read_meta(d)
     assert meta.n_steps == 1500 and meta.n_cells == 365 and meta.seed == 5
-    assert meta.features_not_modelled == []
     events = read_events(d)
     assert set(events["event"]) >= {"button_press", "red_start", "red_end"}
     traj = read_trajectories(d)

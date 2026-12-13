@@ -1,4 +1,4 @@
-"""Pydantic schemas for ``data/usek.json`` and ``data/vstupy.json``."""
+"""Pydantic schémata pro ``data/usek.json`` a ``data/vstupy.json``."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ class _DataModel(BaseModel):
 
 
 class SegmentCells(_DataModel):
-    """Cell index range of a segment for one cell length."""
+    """Rozsah indexů buněk úseku pro jednu délku buňky."""
 
     start: int = Field(ge=0)
     end: int = Field(ge=0)
@@ -62,7 +62,7 @@ class SegmentCells(_DataModel):
 
 
 class Segment(_DataModel):
-    """Homogeneous road segment (U1–U7)."""
+    """Homogenní úsek komunikace (U1–U7)."""
 
     code: str = Field(pattern=r"^U\d+$")
     name: str
@@ -85,7 +85,7 @@ class Segment(_DataModel):
 
 
 class Point(_DataModel):
-    """Named point on the road with stationing and GPS coordinates."""
+    """Pojmenovaný bod na komunikaci se staničením a souřadnicemi GPS."""
 
     code: str
     kind: PointKind
@@ -98,7 +98,7 @@ class Point(_DataModel):
 
 
 class CellMap(_DataModel):
-    """Precomputed per-cell maps for one cell length."""
+    """Předpočítané mapy po buňkách pro jednu délku buňky."""
 
     cell_length_m: float = Field(gt=0)
     n_cells: int = Field(gt=0)
@@ -119,7 +119,7 @@ class CellMap(_DataModel):
 
 
 class RoadData(_DataModel):
-    """Root schema of ``data/usek.json``."""
+    """Kořenové schéma souboru ``data/usek.json``."""
 
     schema_version: Literal[1]
     length_m: float = Field(gt=0)
@@ -149,14 +149,14 @@ class RoadData(_DataModel):
         return self
 
     def point(self, code: str) -> Point:
-        """Return the point with the given code (e.g. ``"P6"``)."""
+        """Vrátí bod s daným kódem (např. ``"P6"``)."""
         for p in self.points:
             if p.code == code:
                 return p
         raise KeyError(code)
 
     def segment(self, code: str) -> Segment:
-        """Return the segment with the given code (e.g. ``"U3"``)."""
+        """Vrátí úsek s daným kódem (např. ``"U3"``)."""
         for s in self.segments:
             if s.code == code:
                 return s
@@ -174,7 +174,7 @@ def _check_by_type_total(by_type: dict[str, float], total: float, label: str) ->
 
 
 class HourlyDemand(_DataModel):
-    """Hourly traffic intensity [veh/h] split by vehicle type."""
+    """Hodinová intenzita dopravy [voz/h] rozdělená podle typu vozidla."""
 
     start: str = Field(pattern=_HHMM.pattern)
     end: str = Field(pattern=_HHMM.pattern)
@@ -188,7 +188,7 @@ class HourlyDemand(_DataModel):
 
 
 class QuarterHourDemand(_DataModel):
-    """15-minute traffic intensity [veh/h]."""
+    """Patnáctiminutová intenzita dopravy [voz/h]."""
 
     start: str = Field(pattern=_HHMM.pattern)
     by_type_vph: dict[str, float]
@@ -204,7 +204,7 @@ class QuarterHourDemand(_DataModel):
 
 
 class Demand(_DataModel):
-    """Morning demand profile (Poisson arrival rates)."""
+    """Ranní profil poptávky (intenzity Poissonových příjezdů)."""
 
     direction_share_to_brno: dict[str, float]
     hourly: list[HourlyDemand]
@@ -233,7 +233,7 @@ class Demand(_DataModel):
 
 
 class VehicleMix(_DataModel):
-    """Vehicle type shares [%] – daily and 7–8 h morning peak."""
+    """Podíly typů vozidel [%] – celodenní a ranní špička 7–8 h."""
 
     daily_pct: dict[str, float]
     morning_7_8_pct: dict[str, float]
@@ -250,7 +250,7 @@ class VehicleMix(_DataModel):
 
 
 class VehicleTypeSpec(_DataModel):
-    """Static parameters of one vehicle type."""
+    """Statické parametry jednoho typu vozidla."""
 
     type: VehicleTypeName
     length_m: float = Field(gt=0)
@@ -260,7 +260,7 @@ class VehicleTypeSpec(_DataModel):
 
 
 class BusStop(_DataModel):
-    """Bus stop in the modelled direction."""
+    """Autobusová zastávka v modelovaném směru."""
 
     name: str
     stop_id: str
@@ -268,7 +268,7 @@ class BusStop(_DataModel):
 
 
 class BusStopCall(_DataModel):
-    """Scheduled departure of a bus trip from a stop."""
+    """Plánovaný odjezd autobusového spoje ze zastávky."""
 
     s_m: float = Field(ge=0)
     name: str
@@ -276,7 +276,7 @@ class BusStopCall(_DataModel):
 
 
 class BusArrival(_DataModel):
-    """Timetable bus trip entering the model (GTFS)."""
+    """Spoj autobusu dle jízdního řádu vstupující do modelu (GTFS)."""
 
     line: str
     entry_s_m: float = Field(ge=0)
@@ -286,14 +286,14 @@ class BusArrival(_DataModel):
 
 
 class DwellTime(_DataModel):
-    """Bus dwell time range at a stop [s]."""
+    """Rozsah doby stanicování autobusu v zastávce [s]."""
 
     min: float = Field(gt=0)
     max: float = Field(gt=0)
 
 
 class Buses(_DataModel):
-    """Bus lines, stops and timetable trips."""
+    """Autobusové linky, zastávky a spoje podle jízdního řádu."""
 
     stops: list[BusStop]
     arrivals: list[BusArrival]
@@ -301,14 +301,14 @@ class Buses(_DataModel):
 
 
 class TrafficCounts(_DataModel):
-    """Traffic census (CSD) counts around the modelled section."""
+    """Výsledky celostátního sčítání dopravy (CSD) v okolí modelovaného úseku."""
 
     csd_2025: dict[str, dict[str, float | str]]
     csd_2020: dict[str, dict[str, float | str]]
 
 
 class InputsData(_DataModel):
-    """Root schema of ``data/vstupy.json``."""
+    """Kořenové schéma souboru ``data/vstupy.json``."""
 
     schema_version: Literal[1]
     length_m: float
@@ -332,7 +332,7 @@ class InputsData(_DataModel):
         return self
 
     def vehicle_type(self, name: str) -> VehicleTypeSpec:
-        """Return the spec of vehicle type ``name``."""
+        """Vrátí specifikaci typu vozidla ``name``."""
         for t in self.vehicle_types:
             if t.type == name:
                 return t
@@ -340,10 +340,10 @@ class InputsData(_DataModel):
 
 
 def load_road_data_file(path: Path) -> RoadData:
-    """Read and validate ``usek.json``."""
+    """Načte a zvaliduje ``usek.json``."""
     return RoadData.model_validate_json(path.read_text(encoding="utf-8"))
 
 
 def load_inputs_file(path: Path) -> InputsData:
-    """Read and validate ``vstupy.json``."""
+    """Načte a zvaliduje ``vstupy.json``."""
     return InputsData.model_validate_json(path.read_text(encoding="utf-8"))

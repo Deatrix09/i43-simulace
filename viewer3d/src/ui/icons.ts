@@ -1,6 +1,6 @@
 /**
- * Side-view silhouettes of the vehicle types (same proportions as the 3D bodies), drawn
- * to scale: 1 viewBox unit = 0.25 m, so a semitrailer is visibly longer than a car.
+ * Boční siluety typů vozidel (se stejnými proporcemi jako 3D modely), kreslené v měřítku:
+ * 1 jednotka viewBox = 0,25 m, takže návěsová souprava je zřetelně delší než osobní auto.
  */
 
 const W: Record<string, number> = {
@@ -48,7 +48,7 @@ function body(name: string, L: number): string {
   }
 }
 
-/** Inline SVG of a vehicle type in `color` (height in CSS px; width follows the length). */
+/** Vložené SVG typu vozidla v barvě `color` (výška v CSS px; šířka odpovídá délce). */
 export function vehicleIcon(name: string, color: string, height = 18): string {
   const L = W[name] ?? 5;
   const vbW = L * 4;

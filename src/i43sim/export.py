@@ -1,4 +1,4 @@
-"""Run export (Parquet/NPZ/JSON) and compact binary export for ``viewer3d/``."""
+"""Export běhu (Parquet/NPZ/JSON) a kompaktní binární export pro ``viewer3d/``."""
 
 from __future__ import annotations
 
@@ -27,52 +27,50 @@ INDEX_FILE: Final = "index.json"
 DEFAULT_CHUNK_FRAMES: Final = 600
 _TYPE_CODES: Final[dict[str, str]] = {"<u4": "u32", "<i4": "i32", "<f4": "f32", "|u1": "u8"}
 
+# Schéma tabulky trajektorií (trajectories.parquet -> podklad pro 3D animaci vozidel)
 TRAJECTORY_COLUMNS: Final[dict[str, str]] = {
-    "step": "int32",
-    "t_s": "float32",
-    "vehicle_id": "int32",
-    "kind": "uint8",
-    "lane": "int8",
-    "head_cell": "int32",
-    "s_m": "float32",
-    "speed_cells": "int8",
-    "v_ms": "float32",
+    "step": "int32",  # pořadové číslo kroku simulace
+    "t_s": "float32",  # simulační čas kroku [s od start_clock]
+    "vehicle_id": "int32",  # jednoznačné ID vozidla v běhu
+    "kind": "uint8",  # číselný kód typu vozidla (auto, dodávka, kamion, autobus…)
+    "lane": "int8",  # jízdní pruh (0 = pravý, 1 = levý stoupací)
+    "head_cell": "int32",  # index buňky, ve které je předek vozidla
+    "s_m": "float32",  # staničení předku vozidla [m od začátku Lažan P0]
+    "speed_cells": "int8",  # rychlost v modelových jednotkách [buňky/krok]
+    "v_ms": "float32",  # rychlost vozidla v SI [m/s] (přepočet pro 3D kartu a barvy)
 }
 
+# Schéma tabulky diskrétních událostí (semafor, zastávky autobusů, odbočení, zdvořilost)
 EVENT_COLUMNS: Final[dict[str, str]] = {
-    "t_s": "float32",
-    "event": "string",
-    "s_m": "float32",
-    "ref": "string",
+    "t_s": "float32",  # čas události [s od start_clock]
+    "event": "string",  # typ události (button_press, red_start, bus_stop_in, turn_off…)
+    "s_m": "float32",  # poloha události na trase [m od P0]
+    "ref": "string",  # doplňující odkaz (ID vozidla, linka busu, název vjezdu)
 }
 
+# Schéma souhrnné tabulky vozidel (vehicles.parquet -> vehicles.bin pro kartu vozidla ve 3D)
 VEHICLE_COLUMNS: Final[dict[str, str]] = {
-    "vehicle_id": "int32",
-    "kind": "uint8",
-    "t_arrival_s": "float32",
-    "t_enter_s": "float32",
-    "t_exit_s": "float32",
-    "trip": "string",
-    "trait": "uint8",
-    "origin": "int8",
-    "exit_idx": "int8",
+    "vehicle_id": "int32",  # jednoznačné ID vozidla
+    "kind": "uint8",  # kód typu vozidla
+    "t_arrival_s": "float32",  # čas příjezdu do systému / fronty před Lažany [s]
+    "t_enter_s": "float32",  # čas skutečného vjezdu na vozovku [s]
+    "t_exit_s": "float32",  # čas opuštění úseku [s] (NaN, pokud ještě nedojelo)
+    "trip": "string",  # označení spoje autobusu (např. "07:18 301"), jinak prázdné
+    "trait": "uint8",  # bitová maska vlastností řidiče (vřezávač, levý pruh, zdvořilý…)
+    "origin": "int8",  # index vjezdu, odkud auto přijelo (−1 = hlavní silnice I/43)
+    "exit_idx": "int8",  # index vjezdu/parkoviště, kam auto odbočilo (−1 = projelo rovně)
 }
 
+# Schéma tabulky skupin chodců (pedestrians.parquet -> 3D postavy na přechodech a v podchodu)
 PEDESTRIAN_COLUMNS: Final[dict[str, str]] = {
-    "crossing": "string",
-    "s_m": "float32",
-    "t_arrive_s": "float32",
-    "t_start_s": "float32",
-    "t_end_s": "float32",
-    "size": "int8",
-    "direction": "int8",
-    "source": "string",
-}
-
-OCCUPANCY_ARRAYS: Final[dict[str, str]] = {
-    "kind": "int8",
-    "speed": "int8",
-    "t_s": "float32",
+    "crossing": "string",  # kód přechodu (např. P6)
+    "s_m": "float32",  # poloha přechodu [m od P0]
+    "t_arrive_s": "float32",  # čas příchodu skupiny k přechodu [s]
+    "t_start_s": "float32",  # čas zahájení přecházení [s]
+    "t_end_s": "float32",  # čas dokončení přechodu na druhou stranu [s]
+    "size": "int8",  # počet osob ve skupině
+    "direction": "int8",  # směr přecházení (+1 zprava doleva, −1 zleva doprava)
+    "source": "string",  # původ chodců (walk = pěšky, bus = ze zastávky, parking = z parkoviště)
 }
 
 FILES: Final[dict[str, str]] = {
@@ -94,7 +92,7 @@ class _Meta(BaseModel):
 
 
 class PolylinePoint(_Meta):
-    """Road centre-line point for 3D placement."""
+    """Bod osy komunikace pro umístění ve 3D."""
 
     code: str
     s_m: float
@@ -105,7 +103,7 @@ class PolylinePoint(_Meta):
 
 
 class AccessMeta(_Meta):
-    """Side road, parking or local street metadata."""
+    """Metadata vedlejší silnice, parkoviště nebo místní ulice."""
 
     name: str
     label: str
@@ -115,7 +113,7 @@ class AccessMeta(_Meta):
 
 
 class CrossingMeta(_Meta):
-    """Pedestrian crossing metadata."""
+    """Metadata přechodu pro chodce."""
 
     code: str
     kind: str
@@ -124,7 +122,7 @@ class CrossingMeta(_Meta):
 
 
 class SegmentMeta(_Meta):
-    """Road segment metadata."""
+    """Metadata úseku silnice."""
 
     code: str
     s_start_m: float
@@ -134,7 +132,7 @@ class SegmentMeta(_Meta):
 
 
 class VehicleTypeMeta(_Meta):
-    """Vehicle type metadata."""
+    """Metadata typu vozidla."""
 
     code: int
     name: str
@@ -143,7 +141,7 @@ class VehicleTypeMeta(_Meta):
 
 
 class ExportMeta(_Meta):
-    """Schema of ``meta.json`` in a run directory."""
+    """Schéma souboru ``meta.json`` v adresáři běhu."""
 
     format: Literal["i43sim-run"] = FORMAT_NAME
     format_version: int = FORMAT_VERSION
@@ -166,7 +164,6 @@ class ExportMeta(_Meta):
     signal_s_m: float | None
     bus_stops_s_m: list[float]
     vehicle_types: list[VehicleTypeMeta]
-    features_not_modelled: list[str]
     files: dict[str, str]
     config: dict[str, Any]
     accesses: list[AccessMeta] = []
@@ -174,7 +171,7 @@ class ExportMeta(_Meta):
 
 
 class TrajectoryRecorder:
-    """Collects per-tick fleet states for trajectory, occupancy and vehicle tables."""
+    """Sbírá stavy vozového parku po krocích pro tabulky trajektorií, obsazenosti a vozidel."""
 
     def __init__(
         self, n_cells: int, n_lanes: int, cell_length_m: float, time_step_s: float, every: int = 1
@@ -193,7 +190,7 @@ class TrajectoryRecorder:
         self._veh: dict[int, list[float]] = {}
 
     def record(self, step: int, t_s: float, state: Fleet) -> None:
-        """Record tick ``step`` at time ``t_s`` [s]."""
+        """Zaznamená krok ``step`` v čase ``t_s`` [s]."""
         if step % self.every:
             return
         f = state
@@ -235,17 +232,19 @@ class TrajectoryRecorder:
 
     @property
     def n_records(self) -> int:
-        """Number of recorded ticks."""
+        """Počet zaznamenaných kroků."""
         return len(self._t)
 
     def trajectories(self) -> pd.DataFrame:
-        """All recorded rows as a DataFrame."""
+        """Všechny zaznamenané řádky jako tabulka DataFrame."""
         if not self._rows:
             return pd.DataFrame({c: pd.Series(dtype=t) for c, t in TRAJECTORY_COLUMNS.items()})
-        return pd.DataFrame({c: np.concatenate([r[c] for r in self._rows]) for c in TRAJECTORY_COLUMNS})
+        return pd.DataFrame(
+            {c: np.concatenate([r[c] for r in self._rows]) for c in TRAJECTORY_COLUMNS}
+        )
 
     def vehicles(self, bus_trips: dict[str, int] | None = None) -> pd.DataFrame:
-        """One summary row per recorded vehicle."""
+        """Jeden souhrnný řádek za každé zaznamenané vozidlo."""
         trip_of = {vid: trip for trip, vid in (bus_trips or {}).items()}
         last_t = self._t[-1] if self._t else float("nan")
         ids = sorted(self._veh)
@@ -265,7 +264,7 @@ class TrajectoryRecorder:
         ).astype(VEHICLE_COLUMNS)
 
     def occupancy(self) -> dict[str, NDArray[Any]]:
-        """Dense arrays for ``occupancy.npz``."""
+        """Hustá pole pro soubor ``occupancy.npz``."""
         shape = (0, self.n_lanes, self.n_cells)
         return {
             "speed": np.stack(self._speed) if self._speed else np.empty(shape, np.int8),
@@ -275,18 +274,13 @@ class TrajectoryRecorder:
 
 
 def safe_label(label: str) -> str:
-    """File-system safe version of a variant label."""
+    """Bezpečná podoba štítku varianty pro souborový systém."""
     return re.sub(r"[^A-Za-z0-9_.=-]+", "_", label).strip("_")
 
 
 def run_dir(output_root: Path, label: str, seed: int) -> Path:
-    """Directory of one run: ``<root>/<label>/run_<seed>``."""
+    """Adresář jednoho běhu: ``<root>/<label>/run_<seed>``."""
     return output_root / safe_label(label) / f"run_{seed}"
-
-
-def empty_events() -> pd.DataFrame:
-    """Empty events DataFrame with canonical dtypes."""
-    return pd.DataFrame({c: pd.Series(dtype=t) for c, t in EVENT_COLUMNS.items()})
 
 
 def _write_table(table: pd.DataFrame, path: Path) -> None:
@@ -319,7 +313,7 @@ def write_run(
     vehicles: pd.DataFrame | None = None,
     pedestrians: pd.DataFrame | None = None,
 ) -> None:
-    """Write all files of one simulation run."""
+    """Zapíše všechny soubory jednoho simulačního běhu."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "meta.json").write_text(meta.model_dump_json(indent=2) + "\n", encoding="utf-8")
     _write_table(trajectories, directory / FILES["trajectories"])
@@ -337,22 +331,22 @@ def write_run(
 
 
 def read_meta(directory: Path) -> ExportMeta:
-    """Read and validate ``meta.json``."""
+    """Načte a ověří soubor ``meta.json``."""
     return ExportMeta.model_validate_json((directory / "meta.json").read_text(encoding="utf-8"))
 
 
 def read_trajectories(directory: Path) -> pd.DataFrame:
-    """Read ``trajectories.parquet``."""
+    """Načte soubor ``trajectories.parquet``."""
     return _read_table(directory / FILES["trajectories"])
 
 
 def read_vehicles(directory: Path) -> pd.DataFrame:
-    """Read ``vehicles.parquet``."""
+    """Načte soubor ``vehicles.parquet``."""
     return _read_table(directory / FILES["vehicles"])
 
 
 def read_pedestrians(directory: Path) -> pd.DataFrame:
-    """Read ``pedestrians.parquet`` (empty DataFrame if missing)."""
+    """Načte ``pedestrians.parquet`` (prázdný DataFrame, pokud chybí)."""
     path = directory / FILES["pedestrians"]
     if not _table_exists(path):
         return pd.DataFrame({c: pd.Series(dtype=t) for c, t in PEDESTRIAN_COLUMNS.items()})
@@ -360,17 +354,17 @@ def read_pedestrians(directory: Path) -> pd.DataFrame:
 
 
 def read_timeseries(directory: Path) -> pd.DataFrame:
-    """Read ``timeseries.parquet``."""
+    """Načte soubor ``timeseries.parquet``."""
     return _read_table(directory / FILES["timeseries"])
 
 
 def read_events(directory: Path) -> pd.DataFrame:
-    """Read ``events.parquet``."""
+    """Načte soubor ``events.parquet``."""
     return _read_table(directory / FILES["events"])
 
 
 def read_occupancy(directory: Path) -> dict[str, NDArray[Any]]:
-    """Read ``occupancy.npz``."""
+    """Načte soubor ``occupancy.npz``."""
     with np.load(directory / FILES["occupancy"]) as data:
         return {k: data[k] for k in data.files}
 
@@ -380,7 +374,7 @@ def read_occupancy(directory: Path) -> dict[str, NDArray[Any]]:
 
 @dataclass(frozen=True, slots=True)
 class ViewerExport:
-    """Summary of one exported 3D viewer directory."""
+    """Souhrn jednoho exportovaného adresáře pro 3D přehrávač."""
 
     directory: Path
     n_frames: int
@@ -523,7 +517,7 @@ def export_for_viewer(
     chunk_frames: int = DEFAULT_CHUNK_FRAMES,
     run_id: str | None = None,
 ) -> ViewerExport:
-    """Convert ``run_dir`` into the binary format loaded by ``viewer3d/``."""
+    """Převede ``run_dir`` do binárního formátu načítaného v ``viewer3d/``."""
     if chunk_frames < 1:
         raise ValueError("chunk_frames must be >= 1")
     meta = read_meta(run_dir)
@@ -723,7 +717,7 @@ def export_for_viewer(
 
 
 def update_index(runs_root: Path, manifest: dict[str, Any]) -> Path:
-    """Add or update the run entry in ``<runs_root>/index.json``."""
+    """Přidá nebo aktualizuje záznam běhu v ``<runs_root>/index.json``."""
     path = runs_root / INDEX_FILE
     runs: list[dict[str, Any]] = []
     if path.exists():

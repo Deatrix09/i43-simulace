@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export interface LabelStyle {
-  /** Height of the sprite in world metres. */
+  /** Výška spritu ve světových metrech. */
   height?: number;
   color?: string;
   background?: string;
@@ -9,7 +9,7 @@ export interface LabelStyle {
   font?: string;
 }
 
-/** Text sprite drawn on a canvas (created once at scene build time, never per frame). */
+/** Textový sprite vykreslený na plátno (vytvořen jednou při sestavení scény, nikdy každý snímek). */
 export function textSprite(text: string, style: LabelStyle = {}): THREE.Sprite {
   const font = style.font ?? '600 44px system-ui, sans-serif';
   const pad = 14;

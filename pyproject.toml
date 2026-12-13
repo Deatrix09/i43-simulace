@@ -8,7 +8,6 @@ license-files = ["LICENSE"]
 authors = [{ name = "Lukáš Kleveta" }]
 requires-python = ">=3.13"
 dependencies = [
-    "matplotlib>=3.11.2",
     "numpy>=2.5.4",
     "pandas>=3.1.1",
     "pyarrow>=26.0.1",
@@ -16,7 +15,6 @@ dependencies = [
     "pyyaml>=6.0.3",
     "scipy>=1.18.1",
     "simpy>=4.1.2",
-    "tqdm>=4.70.1",
     "typer>=0.29.1",
 ]
 
@@ -29,19 +27,13 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "ipykernel>=7.4.0",
-    "jupyterlab>=4.6.6",
     "mypy>=2.4.1",
-    "nbconvert>=7.17.2",
-    "nbformat>=5.11.1",
     "pandas-stubs>=3.1.0.261029",
-    "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.5",
     "scipy-stubs>=1.18.1.1",
     "types-pyyaml>=6.0.12.20261113",
-    "types-tqdm>=4.70.0.20261106",
 ]
 
 # ---------------------------------------------------------------- uv

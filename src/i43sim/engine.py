@@ -1,4 +1,4 @@
-"""SimPy environment stepping the cellular automaton every time step."""
+"""Prostředí SimPy krokované společně s buňkovým automatem v každém časovém kroku."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import functools
 import math
 from collections import deque
 from collections.abc import Generator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -101,7 +101,7 @@ class _BayBus:
 
 @dataclass(frozen=True, slots=True)
 class RandomStreams:
-    """Independent NumPy random streams spawned from a single run seed."""
+    """Nezávislé generátory náhodných čísel NumPy odvozené z jednoho seedu běhu."""
 
     arrivals: np.random.Generator
     ca: np.random.Generator
@@ -115,31 +115,30 @@ class RandomStreams:
 
     @classmethod
     def from_seed(cls, seed: int) -> RandomStreams:
-        """Spawn deterministic child streams from ``seed``."""
+        """Vytvoří deterministické podřízené proudy ze seedu ``seed``."""
         return cls(*(np.random.default_rng(c) for c in np.random.SeedSequence(seed).spawn(9)))
 
 
 class StateRecorder(Protocol):
-    """Receives the fleet state after every recorded tick."""
+    """Přijímá stav vozového parku po každém zaznamenaném kroku."""
 
     def record(self, step: int, t_s: float, state: Fleet) -> None:
-        """Store tick ``step`` at simulation time ``t_s`` [s]."""
+        """Uloží krok ``step`` v simulačním čase ``t_s`` [s]."""
         ...
 
 
 @dataclass(frozen=True, slots=True)
 class RunResult:
-    """Outcome of one simulation run."""
+    """Výsledek jednoho simulačního běhu."""
 
     label: str
     seed: int
     metrics: RunMetrics
     output_dir: str | None
-    features_not_modelled: tuple[str, ...] = field(default_factory=tuple)
 
 
 class SimulationEngine:
-    """Runs one scenario variant with one seed (SimPy events + CA ticks)."""
+    """Spouští jednu variantu scénáře s jedním seedem (události SimPy + kroky CA)."""
 
     def __init__(
         self,
@@ -162,13 +161,8 @@ class SimulationEngine:
 
     # ------------------------------------------------------------------------ setup
 
-    @property
-    def features_not_modelled(self) -> list[str]:
-        """Kept for RunResult compatibility."""
-        return []
-
     def setup(self) -> None:
-        """Build road, vehicle tables, signal/buses/accesses/crossings and SimPy processes."""
+        """Sestaví silnici, tabulky vozidel, semafor, autobusy, vjezdy, přechody a procesy."""
         self.dt = self.config.grid.time_step_s
         self.cell_m = self.config.grid.cell_length_m
         self.streams = RandomStreams.from_seed(self.seed)
@@ -465,15 +459,9 @@ class SimulationEngine:
 
     @property
     def side_cell(self) -> int:
-        """Cell of the II/379 junction (−1 if disabled)."""
+        """Index buňky křižovatky II/379 (−1, pokud je vypnutá)."""
         acc = self._ii379()
         return acc.cell if acc is not None else -1
-
-    @property
-    def side_queue(self) -> deque[Arrival]:
-        """Vehicles waiting at the II/379 STOP sign."""
-        acc = self._ii379()
-        return acc.queue if acc is not None else deque()
 
     # ---------------------------------------------------------------- pedestrians & buses
 
@@ -603,14 +591,14 @@ class SimulationEngine:
     # ------------------------------------------------------------------------- ticks
 
     def ca_process(self, env: Any) -> Generator[Any, Any]:
-        """SimPy process performing one CA tick at half-steps ``(k + 0.5)·Δt``."""
+        """Proces SimPy provádějící krok CA v půlkrocích ``(k + 0.5)·Δt``."""
         yield env.timeout(0.5 * self.dt)
         for k in range(self.n_ticks):
             self.tick(k)
             yield env.timeout(self.dt)
 
     def tick(self, k: int) -> None:
-        """Advance the CA by one tick ``k`` (recorded time ``(k + 1)·Δt``)."""
+        """Posune CA o jeden krok ``k`` (zaznamenaný čas ``(k + 1)·Δt``)."""
         t_s = (k + 1) * self.dt
         self._insert(t_s)
         f = self.fleet
@@ -762,14 +750,14 @@ class SimulationEngine:
         self.metrics.on_tick(t_s, self.fleet, len(self.entry_queue))
         for acc in self.accesses:
             key = "side_queue" if acc.name == "II/379" else f"access_queue_{acc.name}"
-            self.metrics.on_series(key, len(acc.queue))
+            self.metrics.on_series(key, len(acc.queue))  # fronta na vedlejší II/379 / vjezdech
         if any(a.parking for a in self.accesses):
-            self.metrics.on_series("parked", self.n_parked)
+            self.metrics.on_series("parked", self.n_parked)  # zaparkovaná auta u Lipůvky (HUD)
         if self.crossings:
-            self.metrics.on_series(
+            self.metrics.on_series(  # chodci právě přecházející na vozovce (HUD)
                 "pedestrians_on_road", sum(g.size for c in self.crossings for g in c.active)
             )
-            self.metrics.on_series(
+            self.metrics.on_series(  # chodci čekající před přechodem (HUD)
                 "pedestrians_waiting", sum(g.size for c in self.crossings for g in c.waiting)
             )
         if self.recorder is not None:
@@ -1051,7 +1039,9 @@ class SimulationEngine:
                 continue
             f = self.fleet
             r = f.lane == 0
-            speeds = np.zeros_like(f.speed[r]) if self.config.buses.bay_exit_priority else f.speed[r]
+            speeds = (
+                np.zeros_like(f.speed[r]) if self.config.buses.bay_exit_priority else f.speed[r]
+            )
             if not side_entry_ok(bb.cell, length, f.head_cell[r], f.length_cells[r], speeds):
                 continue
             st.dwell_until_s = None
@@ -1100,7 +1090,7 @@ class SimulationEngine:
     # --------------------------------------------------------------------------- run & exports
 
     def run(self, output_root: Path | None = None) -> RunResult:
-        """Execute warm-up + measured period and optionally write exported files."""
+        """Provede rozběh i měřené okno a volitelně zapíše exportované soubory."""
         if not self._ready:
             self.setup()
         self.env.run(until=self.t_end_s + self.dt)
@@ -1148,11 +1138,10 @@ class SimulationEngine:
             seed=self.seed,
             metrics=metrics,
             output_dir=out_dir,
-            features_not_modelled=tuple(self.features_not_modelled),
         )
 
     def time_profile(self, bin_s: float = 600.0) -> pd.DataFrame:
-        """Course of the run in clock-aligned bins (whole window)."""
+        """Průběh běhu v časových oknech zarovnaných na hodiny (celé okno)."""
         start = units.clock_to_s(self.config.window.start_clock)
         first = math.floor(start / bin_s) * bin_s - start
         n_bins = math.ceil((self.t_end_s - first) / bin_s)
@@ -1170,25 +1159,26 @@ class SimulationEngine:
             m = tidx == b
             q, eq = ts["queue_m"][m], ts["entry_queue"][m]
             red = sum(max(0.0, min(e, a1) - max(s, a0)) for s, e in reds)
+# Sloupce časové řady po 10min oknech (ukládá se do experimentu -> graf „Průběh ranní špičky“)
             rows.append(
                 {
-                    "t_s": float(a0),
-                    "clock": units.s_to_clock(start + a0)[:5],
-                    "n": int(sel.size),
-                    "travel_s": float(sel.mean()) if sel.size else nan,
-                    "delay_s": float(sel.mean() - self.free_flow_s) if sel.size else nan,
-                    "travel_p95_s": float(np.percentile(sel, 95)) if sel.size else nan,
-                    "queue_m": float(q.mean()) if q.size else nan,
-                    "queue_max_m": float(q.max()) if q.size else nan,
-                    "entry_queue": float(eq.mean()) if eq.size else nan,
-                    "congested_m": float((q + eq * self.cell_m).mean()) if q.size else nan,
-                    "red_share": red / bin_s,
+                    "t_s": float(a0),  # začátek časového okna [s od startu simulace]
+                    "clock": units.s_to_clock(start + a0)[:5],  # reálný čas okna (HH:MM)
+                    "n": int(sel.size),  # počet vozidel projetých v tomto okně
+                    "travel_s": float(sel.mean()) if sel.size else nan,  # průměrný průjezd [s]
+                    "delay_s": float(sel.mean() - self.free_flow_s) if sel.size else nan,  # zdržení
+                    "travel_p95_s": float(np.percentile(sel, 95)) if sel.size else nan,  # P95 [s]
+                    "queue_m": float(q.mean()) if q.size else nan,  # průměrná kolona v úseku [m]
+                    "queue_max_m": float(q.max()) if q.size else nan,  # max. kolona v okně [m]
+                    "entry_queue": float(eq.mean()) if eq.size else nan,  # fronta před Lažany
+                    "congested_m": float((q + eq * self.cell_m).mean()) if q.size else nan,  # celk.
+                    "red_share": red / bin_s,  # podíl červené na semaforu v okně [0..1]
                 }
             )
         return pd.DataFrame(rows)
 
     def pedestrians_table(self) -> pd.DataFrame:
-        """All pedestrian groups of the run."""
+        """Všechny skupiny chodců z daného běhu."""
         rows = [
             (g.crossing, c.s_m, g.t_arrive_s, g.t_start_s, g.t_end_s, g.size, g.direction, g.source)
             for c in self.crossings
@@ -1202,7 +1192,7 @@ class SimulationEngine:
         )
 
     def events_table(self) -> pd.DataFrame:
-        """Signal, bus and turning events of the run."""
+        """Události semaforu, autobusů a odbočování z daného běhu."""
         rows = list(self.events)
         if self.signal is not None:
             s_sig = self.road.points_s_m[self.config.signal.point]
@@ -1254,7 +1244,6 @@ class SimulationEngine:
                 )
                 for k, t in sorted(self.types.items())
             ],
-            features_not_modelled=self.features_not_modelled,
             accesses=[
                 AccessMeta(name=a.name, label=a.label, side=a.side, s_m=a.s_m, parking=a.parking)
                 for a in self.accesses

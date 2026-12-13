@@ -1,4 +1,4 @@
-"""Run metrics: travel time, queues, throughput, stops and merge alternation."""
+"""Metriky běhu: doba průjezdu, kolony, propustnost, zastavení a zipové řazení."""
 
 from __future__ import annotations
 
@@ -18,65 +18,65 @@ ZIP_DENSE_HEADWAY_S: Final = 6.0
 
 @dataclass(frozen=True, slots=True)
 class RunMetrics:
-    """Aggregated metrics of one simulation run (measured period after warm-up)."""
+    """Souhrnné metriky jednoho simulačního běhu (měřené okno po rozběhu)."""
 
-    mean_travel_time_s: float
-    mean_travel_time_road_s: float
-    max_queue_length_m: float
-    queue_head_s_m: float
-    throughput_vph: float
-    stops_per_vehicle: float
-    max_entry_queue_veh: int
-    lane_changes_per_vehicle: float
-    mandatory_merges: int
-    climb_speed_slowed_kmh: float
-    climb_speed_other_kmh: float
-    n_vehicles: int
-    n_arrivals: int
-    queue_zone_max_m: dict[str, float] = field(default_factory=dict)
-    queue_zone_mean_m: dict[str, float] = field(default_factory=dict)
-    queue_zone_reach_s_m: dict[str, float] = field(default_factory=dict)
-    n_button_presses: int = 0
-    n_red_phases: int = 0
-    red_time_share: float = 0.0
-    n_buses: int = 0
-    bus_travel_time_s: float = float("nan")
-    bus_lost_time_s: float = float("nan")
-    n_cut_ins: int = 0
-    n_side_vehicles: int = 0
-    side_wait_mean_s: float = float("nan")
-    side_wait_max_s: float = float("nan")
-    n_courtesy: int = 0
-    n_bus_presses: int = 0
-    free_flow_time_s: float = float("nan")
-    mean_delay_s: float = float("nan")
-    access_turn_offs: dict[str, int] = field(default_factory=dict)
-    left_turn_wait_mean_s: float = float("nan")
-    ped_groups: dict[str, int] = field(default_factory=dict)
-    ped_people: dict[str, int] = field(default_factory=dict)
-    ped_wait_mean_s: dict[str, float] = field(default_factory=dict)
-    travel_time_p50_s: float = float("nan")
-    travel_time_p85_s: float = float("nan")
-    travel_time_p95_s: float = float("nan")
-    bus_trip_travel_s: dict[str, float] = field(default_factory=dict)
-    bus_trip_lost_s: dict[str, float] = field(default_factory=dict)
-    zip_merges: int = 0
-    zip_left_share: float = float("nan")
-    zip_switch_share: float = float("nan")
-    zip_left_run_mean: float = float("nan")
-    zip_right_run_mean: float = float("nan")
+    mean_travel_time_s: float  # průměrná doba průjezdu vč. čekání před Lažany [s] (KPI, CLI)
+    mean_travel_time_road_s: float  # doba jízdy jen na silnici bez fronty před vstupem [s]
+    max_queue_length_m: float  # nejdelší kolona na modelovaném úseku [m] (KPI, CLI, citlivost)
+    queue_head_s_m: float  # poloha čela nejdelší kolony [m od P0] (CLI výpis)
+    throughput_vph: float  # propustnost koridoru [voz/h] (KPI karta, CLI)
+    stops_per_vehicle: float  # průměrný počet zastavení (v == 0) na 1 vozidlo [-] (tabulka KPI)
+    max_entry_queue_veh: int  # max. aut čekajících ve frontě před Lažany [voz] (CLI, citlivost)
+    lane_changes_per_vehicle: float  # průměrný počet změn jízdního pruhu na 1 vozidlo [-]
+    mandatory_merges: int  # počet vynucených zařazení na konci stoupacího pruhu [-]
+    climb_speed_slowed_kmh: float  # prům. rychlost zpomalených kamionů ve stoupání P2–P4 [km/h]
+    climb_speed_other_kmh: float  # prům. rychlost ostatních vozidel ve stoupání P2–P4 [km/h]
+    n_vehicles: int  # počet vozidel hlavní trasy, která úsekem projela v měřeném okně [-]
+    n_arrivals: int  # počet vozidel přijíždějících na začátek úseku v měřeném okně [-]
+    queue_zone_max_m: dict[str, float] = field(default_factory=dict)  # max. kolona v zóně [m]
+    queue_zone_mean_m: dict[str, float] = field(default_factory=dict)  # prům. kolona v zóně [m]
+    queue_zone_reach_s_m: dict[str, float] = field(default_factory=dict)  # konec kolony zóny [m]
+    n_button_presses: int = 0  # počet stisků tlačítka chodci u semaforu P6 [-]
+    n_red_phases: int = 0  # počet červených fází semaforu v měřeném okně [-]
+    red_time_share: float = 0.0  # podíl času červené pro vozidla na P6 [0..1] (CLI, report)
+    n_buses: int = 0  # počet dokončených spojů autobusů IDS JMK [-]
+    bus_travel_time_s: float = float("nan")  # prům. doba průjezdu busu vč. zastávek [s] (KPI)
+    bus_lost_time_s: float = float("nan")  # prům. zpoždění busu v koloně mimo zastávky [s]
+    n_cut_ins: int = 0  # počet „vřezání“ z pravého pruhu do levého ještě před zipem [-]
+    n_side_vehicles: int = 0  # počet aut připojených z vedlejší silnice II/379 (P7) [-]
+    side_wait_mean_s: float = float("nan")  # průměrné čekání vozidel na vedlejší II/379 [s]
+    side_wait_max_s: float = float("nan")  # nejdelší čekání vozidla na vedlejší II/379 [s]
+    n_courtesy: int = 0  # počet puštění auta z vedlejší silnice zdvořilým řidičem [-]
+    n_bus_presses: int = 0  # počet stisků semaforu P6 od cestujících z autobusu [-]
+    free_flow_time_s: float = float("nan")  # teoretický průjezd prázdnou silnicí [s] (rozklad)
+    mean_delay_s: float = float("nan")  # prům. zdržení = průjezd − volná jízda [s] (citlivost)
+    access_turn_offs: dict[str, int] = field(default_factory=dict)  # odbočení do vjezdů {název: n}
+    left_turn_wait_mean_s: float = float("nan")  # prům. čekání odbočujících vlevo na mezeru [s]
+    ped_groups: dict[str, int] = field(default_factory=dict)  # počet skupin chodců {přechod: n}
+    ped_people: dict[str, int] = field(default_factory=dict)  # počet chodců {přechod: osob}
+    ped_wait_mean_s: dict[str, float] = field(default_factory=dict)  # prům. čekání chodců [s]
+    travel_time_p50_s: float = float("nan")  # medián doby průjezdu – polovina jízd [s] (graf)
+    travel_time_p85_s: float = float("nan")  # 85. percentil doby průjezdu [s] (spolehlivost)
+    travel_time_p95_s: float = float("nan")  # 95. percentil – nejhorších 5 % jízd [s] (KPI, graf)
+    bus_trip_travel_s: dict[str, float] = field(default_factory=dict)  # doba jízdy spojů busu [s]
+    bus_trip_lost_s: dict[str, float] = field(default_factory=dict)  # zdržení spojů busu [s]
+    zip_merges: int = 0  # počet vozidel zařazených z končícího levého pruhu [-]
+    zip_left_share: float = float("nan")  # podíl aut z levého pruhu v zúžení [0..1]
+    zip_switch_share: float = float("nan")  # podíl střídání pruhů L/P v hustém provozu [0..1]
+    zip_left_run_mean: float = float("nan")  # prům. počet aut zleva jedoucích za sebou (1 = zip)
+    zip_right_run_mean: float = float("nan")  # prům. aut zprava mezi dvěma zleva (1 = zip 1:1)
 
     def to_dict(self) -> dict[str, Any]:
-        """Plain dict representation (for JSON export)."""
+        """Převod na prostý slovník (pro export do JSON)."""
         return asdict(self)
 
 
 @dataclass(frozen=True, slots=True)
 class QueueDefinition:
-    """Queue detection thresholds in model units."""
+    """Prahové hodnoty pro detekci kolony v modelových jednotkách."""
 
-    max_speed_cells: int
-    max_gap_cells: int
+    max_speed_cells: int  # max. rychlost [buňky/krok], aby auto patřilo do kolony
+    max_gap_cells: int  # max. mezera [buňky] mezi dvěma auty ve stejné koloně
 
 
 def queue_ranges(
@@ -85,7 +85,7 @@ def queue_ranges(
     length_cells: IntArray,
     definition: QueueDefinition,
 ) -> list[tuple[int, int]]:
-    """Detect queues in one sorted lane as ``(first, last)`` index ranges."""
+    """Detekuje kolony v jednom seřazeném pruhu jako rozsahy indexů ``(first, last)``."""
     queued = np.flatnonzero(speed <= definition.max_speed_cells)
     if queued.size == 0:
         return []
@@ -109,33 +109,19 @@ def _queue_extent(
     return (front_cell + 1) * cell_m, (front_cell - rear_cell + 1) * cell_m
 
 
-def queue_lengths_m(
-    head_cell: IntArray,
-    speed: IntArray,
-    length_cells: IntArray,
-    definition: QueueDefinition,
-    cell_length_m: float,
-) -> list[tuple[float, float]]:
-    """Queues in one sorted lane as ``(downstream_end_s_m, length_m)`` pairs."""
-    return [
-        _queue_extent(a, b, head_cell, length_cells, cell_length_m)
-        for a, b in queue_ranges(head_cell, speed, length_cells, definition)
-    ]
-
-
 @dataclass(frozen=True, slots=True)
 class ZipOrder:
-    """Merge alternation statistics at the end of the climbing lane."""
+    """Statistiky střídání pruhů při zařazování na konci stoupacího pruhu."""
 
-    merges: int
-    left_share: float
-    switch_share: float
-    left_run_mean: float
-    right_run_mean: float
+    merges: int  # počet vozidel zařazených z levého pruhu
+    left_share: float  # podíl vozidel z levého pruhu na celkovém průjezdu zúžením
+    switch_share: float  # podíl střídání pruhů L/P v hustém provozu (1 = čistý zip)
+    left_run_mean: float  # průměrná délka „vláčku“ aut zleva za sebou
+    right_run_mean: float  # průměrný počet aut zprava mezi dvěma auty zleva
 
 
 def zip_order(passes: list[tuple[float, bool]], dense_s: float = ZIP_DENSE_HEADWAY_S) -> ZipOrder:
-    """Compute alternation metrics from ``(pass_time_s, came_from_left)`` pairs."""
+    """Spočítá metriky střídání pruhů z dvojic ``(pass_time_s, came_from_left)``."""
     nan = float("nan")
     n = len(passes)
     if n == 0:
@@ -173,7 +159,7 @@ def zip_order(passes: list[tuple[float, bool]], dense_s: float = ZIP_DENSE_HEADW
 
 
 class MetricsCollector:
-    """Accumulates per-tick and per-vehicle observations during one run."""
+    """Shromažďuje pozorování po krocích a vozidlech během jednoho běhu."""
 
     def __init__(
         self,
@@ -225,12 +211,12 @@ class MetricsCollector:
         self.series_queue_head_s_m: list[float] = []
 
     def on_arrival(self, t_s: float) -> None:
-        """Record a vehicle arrival at the entry."""
+        """Zaznamená příjezd vozidla na vstup úseku."""
         if t_s >= self.warmup_s:
             self._arrivals += 1
 
     def on_tick(self, t_s: float, fleet: Fleet, entry_queue: int) -> None:
-        """Record queue lengths and occupancy after one tick."""
+        """Zaznamená délky kolon a obsazenost po jednom kroku."""
         best = (0.0, float("nan"))
         zone_now = dict.fromkeys(self.queue_zones_m, 0.0)
         zone_of_vid: dict[int, str] = {}
@@ -263,10 +249,10 @@ class MetricsCollector:
         self._zone_ticks += 1
         for z, length in zone_now.items():
             self._zone_max[z] = max(self._zone_max[z], length)
+            self._zone_sum[z] += length
         for z, tail in reach_now.items():
             old = self._zone_reach[z]
             self._zone_reach[z] = tail if old != old else min(old, tail)
-            self._zone_sum[z] += length
         if best[0] > self._max_queue[0]:
             self._max_queue = best
         self._max_entry = max(self._max_entry, entry_queue)
@@ -284,41 +270,41 @@ class MetricsCollector:
     def on_lane_changes(
         self, t_s: float, n_changes: int, n_mandatory: int, n_cut_ins: int = 0
     ) -> None:
-        """Record lane changes of one tick."""
+        """Zaznamená změny jízdních pruhů v jednom kroku."""
         if t_s >= self.warmup_s:
             self._lane_changes += n_changes
             self._mandatory += n_mandatory
             self._cut_ins += n_cut_ins
 
     def on_side_entry(self, t_s: float, t_arrival_s: float, courtesy: bool) -> None:
-        """Record a side-road vehicle entering the main road."""
+        """Zaznamená vjezd vozidla z vedlejší silnice na hlavní."""
         if t_s >= self.warmup_s:
             self._side_wait.append(t_s - t_arrival_s)
             self._courtesy += int(courtesy)
 
     def on_bus_press(self, t_s: float) -> None:
-        """Record a signal button press from alighting bus passengers."""
+        """Zaznamená stisk tlačítka semaforu cestujícími vystupujícími z autobusu."""
         if t_s >= self.warmup_s:
             self._bus_presses += 1
 
     def on_series(self, name: str, value: float) -> None:
-        """Record an auxiliary per-tick time series."""
+        """Zaznamená doplňkovou časovou řadu po krocích."""
         self.series_extra.setdefault(name, []).append(float(value))
 
     def on_turn_off(self, t_s: float, access: str, wait_s: float) -> None:
-        """Record a vehicle turning off into an access."""
+        """Zaznamená odbočení vozidla do vjezdu."""
         if t_s >= self.warmup_s:
             self._turn_offs[access] = self._turn_offs.get(access, 0) + 1
             self._turn_wait.append(wait_s)
 
     def set_pedestrians(self, per_crossing: dict[str, tuple[int, int, float]]) -> None:
-        """Store ``(groups, people, mean_wait_s)`` per pedestrian crossing."""
+        """Uloží trojice ``(groups, people, mean_wait_s)`` pro jednotlivé přechody."""
         self._ped = dict(per_crossing)
 
     def on_climb(
         self, t_s: float, speed: IntArray, on_climb: NDArray[np.bool_], slowed: NDArray[np.bool_]
     ) -> None:
-        """Accumulate speeds on the climb for capped vs. uncapped vehicles."""
+        """Nasčítá rychlosti ve stoupání pro zpomalená a nezpomalená vozidla."""
         if t_s < self.warmup_s:
             return
         for row, m in enumerate((on_climb & slowed, on_climb & ~slowed)):
@@ -331,7 +317,7 @@ class MetricsCollector:
         return units.cells_per_step_to_kmh(total / n, self.cell_length_m, self.time_step_s)
 
     def on_bus_exit(self, t_s: float, t_enter_s: float, lost_s: float, trip: str = "") -> None:
-        """Record a bus leaving the modelled section."""
+        """Zaznamená výjezd autobusu z modelovaného úseku."""
         if t_s < self.warmup_s:
             return
         self._bus_travel.append(t_s - t_enter_s)
@@ -341,16 +327,16 @@ class MetricsCollector:
             self._bus_trip_lost[trip] = lost_s
 
     def on_merge_pass(self, t_s: float, from_left: bool) -> None:
-        """Record a vehicle passing the end of the climbing lane."""
+        """Zaznamená průjezd vozidla koncem stoupacího pruhu."""
         if t_s >= self.warmup_s:
             self._merge_passes.append((t_s, from_left))
 
     def set_signal(self, presses: int, red_phases: int, red_s: float) -> None:
-        """Store pedestrian signal totals for the measured period."""
+        """Uloží souhrnné údaje semaforu pro chodce za měřené období."""
         self._signal = (presses, red_phases, red_s)
 
     def on_exit(self, t_s: float, t_arrival_s: float, t_enter_s: float, n_stops: int) -> None:
-        """Record a corridor vehicle exiting the section."""
+        """Zaznamená výjezd vozidla hlavní trasy z úseku."""
         self.exits.append((t_arrival_s, t_s - t_arrival_s))
         if t_s < self.warmup_s:
             return
@@ -359,7 +345,7 @@ class MetricsCollector:
         self._stops.append(n_stops)
 
     def result(self, measured_duration_s: float) -> RunMetrics:
-        """Aggregate collected observations into :class:`RunMetrics`."""
+        """Agreguje nasbíraná pozorování do :class:`RunMetrics`."""
         n = len(self._travel)
         nan = float("nan")
         zo = zip_order(self._merge_passes)
@@ -416,15 +402,18 @@ class MetricsCollector:
         )
 
     def timeseries(self) -> dict[str, NDArray[np.float64]]:
-        """Per-tick time series across the whole run."""
+        """Časové řady po krocích za celý běh."""
         return {
-            "t_s": np.asarray(self.series_t_s, dtype=np.float64),
-            "on_road": np.asarray(self.series_on_road, dtype=np.float64),
-            "entry_queue": np.asarray(self.series_entry_queue, dtype=np.float64),
-            "queue_m": np.asarray(self.series_queue_m, dtype=np.float64),
-            "queue_head_s_m": np.asarray(self.series_queue_head_s_m, dtype=np.float64),
-            **{f"queue_{z}_m": np.asarray(v, dtype=np.float64) for z, v in self.series_zone_m.items()},
-            **{
+            "t_s": np.asarray(self.series_t_s, dtype=np.float64),  # čas od startu [s]
+            "on_road": np.asarray(self.series_on_road, dtype=np.float64),  # aut na vozovce (HUD)
+            "entry_queue": np.asarray(self.series_entry_queue, dtype=np.float64),  # před Lažany
+            "queue_m": np.asarray(self.series_queue_m, dtype=np.float64),  # nejdelší kolona [m]
+            "queue_head_s_m": np.asarray(self.series_queue_head_s_m, dtype=np.float64),  # čelo [m]
+            **{  # kolona podle zón vzniku [m] (HUD: spojeni, semafor)
+                f"queue_{z}_m": np.asarray(v, dtype=np.float64)
+                for z, v in self.series_zone_m.items()
+            },
+            **{  # doplňkové řady (side_queue, parked, pedestrians_*)
                 k: np.asarray(v, dtype=np.float64)
                 for k, v in self.series_extra.items()
                 if len(v) == len(self.series_t_s)

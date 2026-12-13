@@ -1,8 +1,8 @@
 import type { RunIndexEntry } from './data/types';
 
 /**
- * Human-readable Czech names for scenario IDs and variants shown in the 3D viewer
- * dropdown, HUD subtitle, and comparison charts.
+ * Srozumitelné české názvy pro identifikátory scénářů a variant zobrazené
+ * v rozbalovacím seznamu 3D prohlížeče, podtitulku HUD a srovnávacích grafech.
  */
 const VARIANT_LABELS: Record<string, string> = {
   S0: 'Dnešní stav – semafor (S0)',
@@ -31,7 +31,7 @@ const BASE_LABELS: Record<string, string> = {
   S11: 'Délka červené na semaforu',
 };
 
-/** Clear Czech description for a scenario or variant label (e.g. `S0`, `S11:10`, `S9`). */
+/** Srozumitelný český popis pro štítek scénáře či varianty (např. `S0`, `S11:10`, `S9`). */
 export function describeScenario(id: string, fallbackName?: string): string {
   const exact = VARIANT_LABELS[id];
   if (exact) return exact;
@@ -42,8 +42,8 @@ export function describeScenario(id: string, fallbackName?: string): string {
 }
 
 /**
- * Dropdown label for a 3D viewer run. Hides the technical seed number unless multiple
- * runs share the same scenario label.
+ * Popisek běhu v rozbalovacím seznamu 3D prohlížeče. Skrývá technické číslo seedu,
+ * pokud stejný scénář nemá více uložených běhů.
  */
 export function describeRun(entry: RunIndexEntry, allRuns: RunIndexEntry[]): string {
   const hm = (c: string) => c.slice(0, 5).replace(/^0/, '');

@@ -1,4 +1,4 @@
-"""Replications, confidence intervals, paired comparison, sweep, sensitivity and validation."""
+"""Replikace, intervaly spolehlivosti, párové porovnání, sweep, citlivost a validace."""
 
 from __future__ import annotations
 
@@ -30,12 +30,13 @@ from i43sim.metrics import RunMetrics
 LONDIN_FILE: Final = DATA_DIR / "validation" / "londin2022_zdrzeni_pondeli_rano.csv"
 CONGESTED_MIN: Final = 2.0
 
+# Metriky vyhodnocované v citlivostní analýze (rozdíl alt − base pro každý předpoklad)
 SENSITIVITY_METRICS: Final = (
-    "mean_travel_time_s",
-    "mean_delay_s",
-    "max_queue_length_m",
-    "max_entry_queue_veh",
-    "bus_travel_time_s",
+    "mean_travel_time_s",  # celková průměrná doba průjezdu [s] (hlavní graf tornádo)
+    "mean_delay_s",  # průměrné zdržení oproti volné jízdě [s]
+    "max_queue_length_m",  # nejdelší kolona v úseku [m]
+    "max_entry_queue_veh",  # maximum aut čekajících před Lažany [voz]
+    "bus_travel_time_s",  # průměrná doba průjezdu autobusů IDS JMK [s]
 )
 
 
@@ -44,18 +45,18 @@ SENSITIVITY_METRICS: Final = (
 
 @dataclass(frozen=True, slots=True)
 class ConfidenceInterval:
-    """Sample mean with two-sided Student-t confidence interval."""
+    """Výběrový průměr s oboustranným Studentovým t-intervalem spolehlivosti."""
 
-    mean: float
-    low: float
-    high: float
-    level: float
-    n: int
+    mean: float  # výběrový průměr přes všechny replikace (seedy)
+    low: float  # dolní mez oboustranného intervalu spolehlivosti (IS)
+    high: float  # horní mez oboustranného intervalu spolehlivosti (IS)
+    level: float  # hladina spolehlivosti (typicky 0.95 = 95% IS)
+    n: int  # počet platných replikací použitých pro výpočet
 
 
 @dataclass(frozen=True, slots=True)
 class VariantResult:
-    """All replications of one scenario variant."""
+    """Všechny replikace jedné varianty scénáře."""
 
     label: str
     seeds: tuple[int, ...]
@@ -64,14 +65,14 @@ class VariantResult:
 
 
 def run_seeds(base_seed: int, runs: int) -> list[int]:
-    """Generate ``runs`` independent 32-bit seeds from ``base_seed``."""
+    """Vygeneruje ``runs`` nezávislých 32bitových seedů ze základu ``base_seed``."""
     if runs < 1:
         raise ValueError("runs must be >= 1")
     return [int(c.generate_state(1)[0]) for c in np.random.SeedSequence(base_seed).spawn(runs)]
 
 
 def confidence_interval(samples: NDArray[np.float64], level: float) -> ConfidenceInterval:
-    """Student-t confidence interval of the mean (non-finite values ignored)."""
+    """Studentův t-interval spolehlivosti průměru (nekonečné hodnoty ignoruje)."""
     x = np.asarray(samples, dtype=np.float64)
     x = x[np.isfinite(x)]
     n = int(x.size)
@@ -86,7 +87,7 @@ def confidence_interval(samples: NDArray[np.float64], level: float) -> Confidenc
 
 
 def required_runs(samples: NDArray[np.float64], level: float, rel: float = 0.05) -> int:
-    """Replications needed for CI half-width ≤ ``rel`` × |mean| (FHWA formula)."""
+    """Počet replikací pro pološířku IS ≤ ``rel`` × |průměr| (vzorec FHWA)."""
     x = np.asarray(samples, dtype=np.float64)
     x = x[np.isfinite(x)]
     if x.size < 2 or abs(float(x.mean())) < 1e-12:
@@ -97,7 +98,7 @@ def required_runs(samples: NDArray[np.float64], level: float, rel: float = 0.05)
 
 
 def flat_metrics(m: RunMetrics) -> dict[str, float]:
-    """Flatten scalar and dict fields of :class:`RunMetrics` into ``name.key`` floats."""
+    """Zploští skalární a slovníková pole :class:`RunMetrics` na čísla ``name.key``."""
     out: dict[str, float] = {}
     for f in fields(m):
         v = getattr(m, f.name)
@@ -112,7 +113,7 @@ def flat_metrics(m: RunMetrics) -> dict[str, float]:
 def precision_report(
     results: list[VariantResult], metric: str, level: float, rel: float = 0.05
 ) -> list[dict[str, float | int | str]]:
-    """Per-variant relative CI half-width and required run count for ``metric``."""
+    """Relativní pološířka IS a potřebný počet běhů podle varianty pro ``metric``."""
     out: list[dict[str, float | int | str]] = []
     for r in results:
         x = np.array([flat_metrics(m).get(metric, np.nan) for m in r.runs], dtype=np.float64)
@@ -146,7 +147,7 @@ def run_jobs(
     workers: int = 1,
     progress: Callable[[int, int], None] | None = None,
 ) -> list[tuple[RunMetrics, pd.DataFrame]]:
-    """Run replications sequentially or in a process pool, preserving job order."""
+    """Spustí replikace sekvenčně nebo v poolu procesů se zachováním pořadí úloh."""
     out: list[tuple[RunMetrics, pd.DataFrame] | None] = [None] * len(jobs)
     if workers <= 1 or len(jobs) == 1:
         for i, job in enumerate(jobs):
@@ -171,7 +172,7 @@ def run_variant(
     workers: int = 1,
     bin_s: float = 600.0,
 ) -> VariantResult:
-    """Run ``runs`` replications of ``variant`` without exporting trajectories."""
+    """Spustí ``runs`` replikací varianty ``variant`` bez exportu trajektorií."""
     seeds = run_seeds(base_seed, runs)
     cfg = variant.config.model_dump()
     res = run_jobs([(cfg, seed, bin_s) for seed in seeds], workers, progress)
@@ -180,17 +181,8 @@ def run_variant(
     )
 
 
-def run_scenario(scenario_id: str, runs: int | None = None) -> list[VariantResult]:
-    """Run all variants of ``scenario_id``."""
-    out = []
-    for v in scenario_variants(load_scenario(scenario_id)):
-        n = runs if runs is not None else v.config.experiment.runs
-        out.append(run_variant(v, n, v.config.experiment.base_seed))
-    return out
-
-
 def summarize(results: list[VariantResult], level: float) -> pd.DataFrame:
-    """Mean and CI bounds for every variant × metric."""
+    """Průměr a meze intervalu spolehlivosti pro každou dvojici varianta × metrika."""
     rows = []
     for r in results:
         table = pd.DataFrame([flat_metrics(m) for m in r.runs])
@@ -210,7 +202,7 @@ def summarize(results: list[VariantResult], level: float) -> pd.DataFrame:
 
 
 def compare_paired(base: VariantResult, other: VariantResult, level: float) -> pd.DataFrame:
-    """Paired comparison ``other − base`` using common random numbers."""
+    """Párové porovnání ``other − base`` se společnými náhodnými čísly."""
     if base.seeds != other.seeds:
         raise ValueError("paired comparison needs the same seeds in both variants")
     a = pd.DataFrame([flat_metrics(m) for m in base.runs])
@@ -240,7 +232,7 @@ def compare_paired(base: VariantResult, other: VariantResult, level: float) -> p
 def sweep_table(
     by_level: dict[tuple[str, int], VariantResult], baseline: str, level: float = 0.95
 ) -> pd.DataFrame:
-    """Aggregate demand-sweep results into one table with paired differences."""
+    """Agreguje výsledky intenzitního sweepu do jedné tabulky s párovými rozdíly."""
     from i43sim.report import METRICS
 
     rows = []
@@ -281,7 +273,7 @@ def sweep_table(
 
 
 def break_point(rows: pd.DataFrame, threshold_s: float = 120.0) -> float | None:
-    """First demand [veh/h] where mean delay reaches ``threshold_s`` (linearly interpolated)."""
+    """První intenzita [voz/h], kdy průměrné zdržení dosáhne ``threshold_s`` (interpolace)."""
     r = rows.sort_values("vph")
     v, m = r["vph"].to_numpy(float), r["mean"].to_numpy(float)
     for i in range(len(v)):
@@ -298,7 +290,7 @@ def break_point(rows: pd.DataFrame, threshold_s: float = 120.0) -> float | None:
 
 @dataclass(frozen=True, slots=True)
 class Assumption:
-    """One model assumption tested at low and high values."""
+    """Jeden předpoklad modelu testovaný na nízké a vysoké hodnotě."""
 
     key: str
     label: str
@@ -315,7 +307,7 @@ def _peak_profile(factor: float) -> str:
 
 
 def default_assumptions() -> list[Assumption]:
-    """Assumptions varied in one-at-a-time sensitivity analysis."""
+    """Předpoklady měněné v citlivostní analýze po jednom parametru."""
     return [
         Assumption("signal.pedestrian_rate_per_h", "chodci u P6 mimo špičku [skupin/h]",
                    "15", "60"),
@@ -344,7 +336,7 @@ def run_sensitivity(
     progress: Callable[[int, int], None] | None = None,
     extra_sets: list[str] | None = None,
 ) -> tuple[list[VariantResult], pd.DataFrame]:
-    """Run one-at-a-time sensitivity analysis of ``alt − base``."""
+    """Spustí citlivostní analýzu rozdílu ``alt − base`` po jednom parametru."""
     assumptions = assumptions if assumptions is not None else default_assumptions()
     base_v = scenario_variants(load_scenario(base_id))[0]
     alt_v = scenario_variants(load_scenario(alt_id))[0]
@@ -402,7 +394,7 @@ def run_sensitivity(
 
 
 def load_reference(path: Path = LONDIN_FILE) -> pd.DataFrame:
-    """Load Londin 2022 Monday morning reference curve."""
+    """Načte referenční křivku pondělního rána podle měření Londin 2022."""
     df = pd.read_csv(path, comment="#")
     return pd.DataFrame(
         {
@@ -416,7 +408,7 @@ def load_reference(path: Path = LONDIN_FILE) -> pd.DataFrame:
 def profile_ci(
     result: VariantResult, column: str, level: float = 0.95, scale: float = 1.0
 ) -> pd.DataFrame:
-    """Mean and CI over seeds for one ``time_profile`` column per clock bin."""
+    """Průměr a IS přes seedy pro jeden sloupec ``time_profile`` po časových oknech."""
     if not result.profiles:
         return pd.DataFrame(columns=["clock", "mean", "low", "high", "n"])
     table = pd.concat([p[["clock", column]].assign(seed=i) for i, p in enumerate(result.profiles)])
@@ -443,9 +435,14 @@ def _clock_of_max(df: pd.DataFrame, column: str) -> str:
 def compare_to_reference(
     model: pd.DataFrame, reference: pd.DataFrame
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Join model delay [min] with Londin 2022 reference and compute error/timing stats."""
+    """Spojí zdržení modelu [min] s referencí Londin 2022 a spočítá statistiky odchylek."""
     joined = reference.merge(model, on="clock", how="left").rename(
-        columns={"mean": "model_min", "low": "model_low", "high": "model_high", "delay_min": "ref_min"}
+        columns={
+            "mean": "model_min",
+            "low": "model_low",
+            "high": "model_high",
+            "delay_min": "ref_min",
+        }
     )
     joined["diff_min"] = joined["model_min"] - joined["ref_min"]
     ok = joined.dropna(subset=["model_min"])
@@ -458,19 +455,20 @@ def compare_to_reference(
     )
     onset_m, end_m = _first_last(ok["clock"], ok["model_min"])
     onset_r, end_r = _first_last(joined["clock"], joined["ref_min"])
+    # Souhrnné statistiky srovnání průběhu zdržení modelu s referenčním měřením Londin 2022
     stats = {
-        "bins": len(ok),
-        "bias_min": float(diff.mean()) if diff.size else nan,
-        "rmse_min": float(math.sqrt(float((diff**2).mean()))) if diff.size else nan,
-        "corr": corr,
-        "peak_model": _clock_of_max(ok, "model_min"),
-        "peak_ref": _clock_of_max(joined, "ref_min"),
-        "peak_model_min": float(ok["model_min"].max()) if len(ok) else nan,
-        "peak_ref_min": float(joined["ref_min"].max()),
-        "onset_model": onset_m,
-        "onset_ref": onset_r,
-        "end_model": end_m,
-        "end_ref": end_r,
-        "threshold_min": CONGESTED_MIN,
+        "bins": len(ok),  # počet srovnatelných 10min časových oken
+        "bias_min": float(diff.mean()) if diff.size else nan,  # odchylka model−měření [min]
+        "rmse_min": float(math.sqrt(float((diff**2).mean()))) if diff.size else nan,  # RMSE [min]
+        "corr": corr,  # Pearsonova korelace časových průběhů [-]
+        "peak_model": _clock_of_max(ok, "model_min"),  # čas maxima zdržení v modelu (HH:MM)
+        "peak_ref": _clock_of_max(joined, "ref_min"),  # čas maxima zdržení v měření (HH:MM)
+        "peak_model_min": float(ok["model_min"].max()) if len(ok) else nan,  # špička modelu [min]
+        "peak_ref_min": float(joined["ref_min"].max()),  # špička referenčního měření [min]
+        "onset_model": onset_m,  # začátek kolony (zdržení ≥ práh) v modelu
+        "onset_ref": onset_r,  # začátek kolony v měření
+        "end_model": end_m,  # konec kolony v modelu
+        "end_ref": end_r,  # konec kolony v měření
+        "threshold_min": CONGESTED_MIN,  # práh zdržení [min] definující začátek/konec kolony
     }
     return joined, stats

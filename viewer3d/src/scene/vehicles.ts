@@ -5,32 +5,32 @@ import type { Bay, RoadFrame, RoadLayout } from './road';
 import { vehicleGeometry } from './vehicleShapes';
 
 /**
- * Vehicles: VehicleSampler computes the state of every vehicle at any time t (pure, no
- * allocation per call); VehicleLayer draws it with one InstancedMesh.
+ * Vozidla: VehicleSampler vypočítá stav každého vozidla v libovolném čase t (čistě, bez
+ * alokace při volání); VehicleLayer je vykreslí pomocí InstancedMesh.
  *
- * Interpolation between recorded ticks k and k+1:
- *  - vehicle in both ticks: s, speed and lateral position (lane change) are interpolated;
- *  - only in tick k (leaves the road or drives into a bay): moves on with its speed, or stays
- *    put if it enters a bay – it is never pulled towards a position it does not have;
- *  - only in tick k+1 (enters at s = 0 / from a side road / leaves a bay): drawn at its first
- *    position (backed off along its speed), never interpolated from somewhere else;
- *  - buses dwelling in a bay are not in the frames: drawn in the bay from manifest.bays.
+ * Interpolace mezi zaznamenanými kroky k a k+1:
+ *  - vozidlo v obou krocích: s, rychlost i příčná pozice (změna pruhu) se interpolují;
+ *  - pouze v kroku k (opouští silnici nebo zajíždí do zálivu): pokračuje svou rychlostí, nebo
+ *    zůstane stát, pokud vjíždí do zálivu – nikdy není přitahováno k pozici, kterou nemá;
+ *  - pouze v kroku k+1 (vjíždí v s = 0 / z vedlejší silnice / vyjíždí ze zálivu): vykreslí se
+ *    na své první pozici (posunuté zpět podle rychlosti), nikdy se neinterpoluje odjinud;
+ *  - autobusy stojící v zálivu nejsou ve snímcích: vykreslují se v zálivu podle manifest.bays.
  */
 
 export interface VehicleStates {
   count: number;
   id: Int32Array;
-  /** Stationing of the vehicle front [m]. */
+  /** Staničení předku vozidla [m]. */
   s: Float32Array;
   lateral: Float32Array;
   v: Float32Array;
   kind: Uint8Array;
   inBay: Uint8Array;
-  /** Heading relative to the road direction, + = turning left [rad]. */
+  /** Natočení vzhledem ke směru silnice, + = zatáčení vlevo [rad]. */
   yaw: Float32Array;
 }
 
-/** Non-clickable cars (queued at accesses, parked): position and heading. */
+/** Neklikatelná auta (čekající na připojeních, zaparkovaná): pozice a natočení. */
 export interface Decor {
   count: number;
   s: Float32Array;
@@ -39,7 +39,7 @@ export interface Decor {
 }
 
 const TURN_ANIM_S = 4;
-/** Most decoration cars (queues + parked). */
+/** Maximální počet dekoračních aut (fronty + zaparkovaná). */
 export const DECOR_MAX = 160;
 
 export class VehicleSampler {
@@ -52,10 +52,8 @@ export class VehicleSampler {
   private readonly bayLateral: Map<number, number>;
   private readonly busKind: number;
   private pass = 0;
-  /** vehicle id → time it turns off (from manifest.turns) */
+  /** ID vozidla → čas, kdy odbočuje (z manifest.turns). */
   private readonly turnSoon: Map<number, number>;
-  /** Performance test only (?stress=N): pad the drawn vehicles with copies up to N. */
-  stressTarget = 0;
 
   constructor(
     private readonly run: RunData,
@@ -114,7 +112,7 @@ export class VehicleSampler {
     this.drawn[id] = this.pass;
   }
 
-  /** Vehicles that turned into an access: drive off along the access for a few seconds. */
+  /** Vozidla, která odbočila na připojení: několik sekund odjíždějí podél připojení. */
   private drawTurns(t: number): void {
     const turns = this.run.manifest.turns ?? [];
     const acc = this.run.manifest.accesses ?? [];
@@ -202,21 +200,11 @@ export class VehicleSampler {
       const lat = this.bayLateral.get(b.stop_s_m) ?? L.right(b.front_s_m) + 1.5;
       this.push(b.vehicle_id, b.front_s_m, lat, 0, this.busKind, 1);
     });
-    if (this.stressTarget > o.count && o.count > 0) {
-      const n = o.count;
-      const len = this.run.manifest.run.road_length_m;
-      for (let j = 0; o.count < Math.min(this.stressTarget, o.id.length); j++) {
-        const i = j % n;
-        const s = (o.s[i] + 37 * (1 + Math.floor(j / n))) % len;
-        const lane = L.lanesAt(s) > 1 && j % 2 ? 1 : 0;
-        this.push(o.id[i], s, L.laneCentre(s, lane), o.v[i], o.kind[i], 0);
-      }
-    }
     return o;
   }
 }
 
-/** Categorical colours by vehicle type, fixed order (dataviz reference palette, slots 1–6). */
+/** Kategoriální barvy podle typu vozidla, pevné pořadí (referenční paleta dataviz, pozice 1–6). */
 export const KIND_COLORS: Record<string, number> = {
   auto: 0x2a78d6,
   dodavka: 0xeb6834,
@@ -235,29 +223,29 @@ export const KIND_LABELS: Record<string, string> = {
   autobus: 'autobus',
 };
 
-/** Sequential single-hue ramp (blue 700 → 250): dark = standing, light = fast. */
+/** Sekvenční jednobarevná škála (modrá 700 → 250): tmavá = stojí, světlá = rychlé. */
 export const SPEED_RAMP = [0x0d366b, 0x184f95, 0x256abf, 0x3987e5, 0x6da7ec, 0x86b6ef];
 export const SPEED_MAX_MS = 25;
 
 export type ColorMode = 'kind' | 'speed';
 
-/** A drawn vehicle hit by a ray (picking / hover). */
+/** Vykreslené vozidlo zasažené paprskem (výběr / najetí myší). */
 export interface VehicleHit {
   id: number;
-  /** Index into the sampler output of this frame. */
+  /** Index do výstupu sampleru pro tento snímek. */
   index: number;
 }
 
 /**
- * One InstancedMesh per vehicle type (distinct silhouettes). Instances are rebuilt every
- * frame from the sampler output without allocating; a marker floats above the selected
- * vehicle and the hovered one is lightened. Waiting cars on the side road are drawn as
- * extra (non-clickable) car instances on the II/379 stub.
+ * Jeden InstancedMesh na typ vozidla (odlišné siluety). Instance se každý snímek znovu sestaví
+ * z výstupu sampleru bez alokací; nad vybraným vozidlem se vznáší ukazatel a vozidlo pod
+ * kurzorem se zesvětlí. Čekající auta na vedlejší silnici se vykreslují jako dodatečné
+ * (neklikatelné) instance osobních aut na napojení II/379.
  */
 export class VehicleLayer {
   readonly group = new THREE.Group();
   private readonly meshes: THREE.InstancedMesh[] = [];
-  /** Per mesh: sampler index of each instance (−1 = decoration, not clickable). */
+  /** Pro každý mesh: index ze sampleru pro každou instanci (−1 = dekorace, neklikatelné). */
   private readonly slot: Int32Array[] = [];
   private readonly counts: number[] = [];
   private readonly meshOfKind: number[] = [];
@@ -271,7 +259,7 @@ export class VehicleLayer {
   private readonly u = new THREE.Vector3();
   private readonly c = new THREE.Color();
   private readonly white = new THREE.Color(0xffffff);
-  /** World front position of each sampler index from the last update (x, y, z). */
+  /** Světová pozice předku pro každý index sampleru z poslední aktualizace (x, y, z). */
   private pos = new Float32Array(0);
   private ids = new Int32Array(0);
   private n = 0;
@@ -352,7 +340,7 @@ export class VehicleLayer {
     this.slot[mi][k] = slotIndex;
   }
 
-  /** Matrix from the direction (forward, possibly tilted, turned by yaw) and this.p. */
+  /** Matice ze směru (vpřed, případně se sklonem, otočeného o yaw) a pozice this.p. */
   private basis(dirX: number, dirY: number, dirZ: number, yaw = 0): void {
     this.f.set(dirX, dirY, dirZ).normalize();
     if (yaw !== 0) {
@@ -429,19 +417,19 @@ export class VehicleLayer {
     }
   }
 
-  /** Front position of vehicle `id` from the last update, or null if it is not drawn. */
+  /** Pozice předku vozidla `id` z poslední aktualizace, nebo null, pokud není vykresleno. */
   frontOf(id: number, out: THREE.Vector3): THREE.Vector3 | null {
     const i = this.indexOf(id);
     return i < 0 ? null : out.set(this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2]);
   }
 
-  /** Sampler index of `id` in the last update (−1 if not drawn). */
+  /** Index vozidla `id` ze sampleru v poslední aktualizaci (−1, pokud není vykresleno). */
   indexOf(id: number): number {
     for (let i = 0; i < this.n; i++) if (this.ids[i] === id) return i;
     return -1;
   }
 
-  /** Nearest clickable vehicle under the ray. */
+  /** Nejbližší klikatelné vozidlo pod paprskem. */
   pick(ray: THREE.Raycaster): VehicleHit | null {
     let best: VehicleHit | null = null;
     let bestD = Infinity;
@@ -457,14 +445,5 @@ export class VehicleLayer {
       }
     });
     return best;
-  }
-
-  /** All drawn vehicles with their world front position (verification against the export). */
-  drawn(): { id: number; x: number; z: number; index: number }[] {
-    const out = [];
-    for (let i = 0; i < this.n; i++) {
-      out.push({ id: this.ids[i], x: this.pos[i * 3], z: this.pos[i * 3 + 2], index: i });
-    }
-    return out;
   }
 }

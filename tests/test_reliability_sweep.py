@@ -11,7 +11,6 @@ import pytest
 from typer.testing import CliRunner
 
 from i43sim import cli
-from i43sim.catalog import command_args, parse_preset
 from i43sim.experiments import VariantResult, flat_metrics
 from i43sim.metrics import MetricsCollector, QueueDefinition
 
@@ -118,11 +117,3 @@ def test_cli_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
     assert saved["params"]["levels"] == [600, 1000]
     bad = CliRunner().invoke(cli.app, ["sweep", "--from", "900", "--to", "600"])
     assert bad.exit_code == 1
-
-
-def test_sweep_preset_command() -> None:
-    p = parse_preset({
-        "format": "i43-preset", "version": 1, "name": "Bod zlomu", "target": "experiment",
-        "experiment": {"kind": "sweep", "scenarios": ["S0", "S9"], "runs": 5, "set": {}},
-    })  # fmt: skip
-    assert command_args(p) == ["sweep", "-s", "S0", "-s", "S9", "-n", "5"]

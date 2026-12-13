@@ -41,17 +41,17 @@ interface World {
   layer: VehicleLayer;
   signal: SignalTimeline;
   clock: PlaybackClock;
-  /** Length [m] per vehicle kind code. */
+  /** Délka [m] podle kódu typu vozidla. */
   kindLength: Float32Array;
   peds: PedestrianLayer | null;
   stubs: Stub[];
   lots: ParkingLot[];
   decor: Decor;
-  /** Buildings and built-up areas from OSM (null without public/map/buildings.json). */
+  /** Budovy a zastavěná území z OSM (null, pokud chybí public/map/buildings.json). */
   map: MapLayer | null;
 }
 
-/** Buildings along the section (scripts/fetch_buildings.py); null when missing. */
+/** Načte budovy podél úseku (public/map/buildings.json); pokud soubor chybí, vrátí null. */
 async function loadMapData(): Promise<MapData | null> {
   try {
     const res = await fetch('./map/buildings.json');
@@ -63,7 +63,7 @@ async function loadMapData(): Promise<MapData | null> {
   }
 }
 
-/** OSM attribution (ODbL) in the bottom-right corner. */
+/** Zobrazí atribuci OSM (ODbL) v pravém dolním rohu. */
 function showAttribution(text: string): void {
   const el = document.createElement('a');
   el.className = 'map-credit';
@@ -114,17 +114,10 @@ class App {
   private hoverDirty = false;
   private toastTimer = 0;
   private last = performance.now();
-  private fpsFrames = 0;
-  private fpsT = performance.now();
-  fps = 0;
-  /** CPU time of the last frame (sampling + matrices + render submit) [ms]. */
-  frameMs = 0;
   private readonly tmpV = new THREE.Vector3();
   private readonly tmpD = new THREE.Vector3();
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
-  ready = false;
-  error: string | null = null;
 
   constructor() {
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
@@ -187,16 +180,13 @@ class App {
     await this.selectRun(entry.id);
     const clockParam = params.get('t');
     if (clockParam) this.world?.clock.seekClock(clockParam);
-    const stress = Number(params.get('stress') ?? 0);
-    if (stress > 0 && this.world) this.world.sampler.stressTarget = stress;
     const view = params.get('view') as CameraPreset | null;
     this.rig.preset(view ?? 'overview', false);
     if (view) this.panel.state.view = view;
-    this.ready = true;
     requestAnimationFrame((t) => this.loop(t));
   }
 
-  /** Reload index.json (a new run was exported) and show run `id`. */
+  /** Znovu načte index.json (po exportu nového běhu) a zobrazí běh `id`. */
   async reloadRuns(id: string): Promise<void> {
     this.runs = await loadIndex(this.fetcher);
     this.panel.setRuns(this.runs, id);
@@ -304,7 +294,7 @@ class App {
     else this.rig = new CameraRig(this.camera, this.canvas, frame, layout, run.manifest);
   }
 
-  /** Rebuild the static scene with a new vertical exaggeration (vehicles follow live). */
+  /** Přestaví statickou scénu s novým svislým převýšením (vozidla plynule navážou). */
   setExaggeration(x: number): void {
     this.exaggeration = x;
     const w = this.world;
@@ -335,7 +325,7 @@ class App {
     this.panel.setPlaying(c.playing);
   }
 
-  /** Sample vehicles at the clock time and update all dynamic objects (no allocation). */
+  /** Navzorkuje vozidla v aktuálním čase a aktualizuje všechny dynamické objekty (bez alokací). */
   update(): void {
     const w = this.world;
     if (!w) return;
@@ -364,7 +354,7 @@ class App {
     if (this.selectedId >= 0) this.updateInfo();
   }
 
-  /** Cars waiting at the accesses (from the queue series) and parked cars (no allocation). */
+  /** Doplní auta čekající na vjezdech (z řady front) a zaparkovaná auta (bez alokací). */
   private fillDecor(w: World, t: number): void {
     const d = w.decor;
     d.count = 0;
@@ -408,16 +398,8 @@ class App {
       if (wasPlaying !== w.clock.playing) this.panel.setPlaying(w.clock.playing);
       this.panel.setTime(w.clock.t);
     }
-    const c0 = performance.now();
     this.update();
     this.render();
-    this.frameMs = performance.now() - c0;
-    this.fpsFrames++;
-    if (now - this.fpsT >= 1000) {
-      this.fps = (this.fpsFrames * 1000) / (now - this.fpsT);
-      this.fpsFrames = 0;
-      this.fpsT = now;
-    }
     requestAnimationFrame((t) => this.loop(t));
   }
 
@@ -482,7 +464,7 @@ class App {
     }
   }
 
-  /** Hover: lighten the vehicle under the pointer and show its type next to the cursor. */
+  /** Hover: zesvětlí vozidlo pod kurzorem a zobrazí u něj jeho typ a rychlost. */
   private updateHover(): void {
     this.hoverDirty = false;
     const w = this.world;
@@ -577,7 +559,6 @@ class App {
 const app = new App();
 
 app.init().catch((e: unknown) => {
-  app.error = String(e);
   app.loading.textContent = `Chyba: ${String(e)}`;
   console.error(e);
 });

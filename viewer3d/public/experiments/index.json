@@ -1,17 +1,6 @@
 {
   "experiments": [
     {
-      "name": "validation_S0",
-      "kind": "validation",
-      "title": "Průběh rána: dnešní stav (S0) × měření Londin 2022",
-      "created_utc": "2026-12-08T09:52:47+00:00",
-      "scenarios": [
-        "S0"
-      ],
-      "runs": 30,
-      "file": "validation_S0.json"
-    },
-    {
       "name": "sensitivity_S0_S9",
       "kind": "sensitivity",
       "title": "Citlivostní analýza: podchod vs. semafor (9 předpokladů)",

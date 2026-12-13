@@ -21,7 +21,7 @@ function duration(s: number): string {
 export interface CardState {
   id: number;
   t: number;
-  /** null = vehicle is not on the road at this time */
+  /** null = vozidlo se v tomto čase nenachází na silnici */
   speedMs: number | null;
   s: number | null;
   where: string;
@@ -29,12 +29,15 @@ export interface CardState {
 }
 
 /**
- * Selected-vehicle card at the top centre, styled as a blue information road sign.
- * Rebuilt only when the vehicle changes; numbers are patched in place every frame.
+ * Karta vybraného vozidla nahoře uprostřed, stylovaná jako modrá informační dopravní značka.
+ * Znovu se vykreslí jen při změně vozidla; číselné údaje se aktualizují přímo každý snímek.
  */
 export class VehicleCard {
   private id = -1;
   private following = false;
+  private speedEl: HTMLElement | null = null;
+  private sysEl: HTMLElement | null = null;
+  private whereEl: HTMLElement | null = null;
   onFollow: (follow: boolean) => void = () => {};
   onClose: () => void = () => {};
 
@@ -84,13 +87,15 @@ export class VehicleCard {
       this.el.querySelector<HTMLButtonElement>('.close')!.onclick = () => this.onClose();
       this.el.querySelector<HTMLButtonElement>('.follow')!.onclick = () =>
         this.onFollow(!this.following);
+      this.speedEl = this.el.querySelector<HTMLElement>('[data-c="speed"]');
+      this.sysEl = this.el.querySelector<HTMLElement>('[data-c="sys"]');
+      this.whereEl = this.el.querySelector<HTMLElement>('[data-c="where"]');
       this.el.hidden = false;
     }
-    const q = (k: string) => this.el.querySelector<HTMLElement>(`[data-c="${k}"]`)!;
     const speed = c.speedMs === null ? '–' : `${Math.round(c.speedMs * 3.6)}`;
-    if (q('speed').textContent !== speed) q('speed').textContent = speed;
+    if (this.speedEl && this.speedEl.textContent !== speed) this.speedEl.textContent = speed;
     const sys = duration(c.t - V.tArrival[c.id]);
-    if (q('sys').textContent !== sys) q('sys').textContent = sys;
-    if (q('where').textContent !== c.where) q('where').textContent = c.where;
+    if (this.sysEl && this.sysEl.textContent !== sys) this.sysEl.textContent = sys;
+    if (this.whereEl && this.whereEl.textContent !== c.where) this.whereEl.textContent = c.where;
   }
 }

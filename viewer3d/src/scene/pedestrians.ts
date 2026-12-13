@@ -4,10 +4,10 @@ import type { CrossingInfo, PedestrianRow } from '../data/types';
 import type { RoadFrame, RoadLayout } from './road';
 
 /**
- * Pedestrians from manifest.pedestrians: every group waits at the kerb from its arrival,
- * then walks across between t_start and t_end (export times). One person = one instance
- * (body + head). Body colour by source: on foot (white), from the bus (bus green), from
- * the parking lot (car blue) – the same colours as the vehicles they belong to.
+ * Chodci z manifest.pedestrians: každá skupina čeká u obrubníku od svého příchodu,
+ * poté přejde mezi časy t_start a t_end (exportní časy). Jedna osoba = jedna instance
+ * (tělo + hlava). Barva těla podle původu: pěšky (bílá), z autobusu (zelená jako autobus),
+ * z parkoviště (modrá jako osobní auto) – stejné barvy jako odpovídající vozidla.
  */
 
 export const PED_COLORS = [0xf3f2ee, 0x1fa34a, 0x3987e5];
@@ -43,9 +43,6 @@ export class PedestrianLayer {
   private readonly t = new THREE.Vector3();
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly one = new THREE.Vector3(1, 1, 1);
-  /** People on the road / waiting in the last update. */
-  crossingNow = 0;
-  waitingNow = 0;
   private readonly queued = new Int32Array(64); // crossing·side → groups already waiting
 
   constructor(
@@ -79,8 +76,6 @@ export class PedestrianLayer {
 
   update(time: number): void {
     let n = 0;
-    this.crossingNow = 0;
-    this.waitingNow = 0;
     const from = this.lowerBound(time - LOOKBACK_S);
     const to = this.lowerBound(time + 1e-6);
     const queued = this.queued;
@@ -99,7 +94,6 @@ export class PedestrianLayer {
       if (walking && c.kind === 'underpass') {
         // to the portal on our side, under the road (hidden), out on the far side
         const pr = (time - tStart) / Math.max(0.1, tEnd - tStart);
-        this.crossingNow += size;
         if (pr > 0.3 && pr < 0.7) continue;
         // along the kerb line of the portal (edge + 3.2 m) to / from its open end (s ± 2.2 m)
         const near = pr <= 0.3;
@@ -109,13 +103,11 @@ export class PedestrianLayer {
       } else if (walking) {
         const pr = Math.min(1, (time - tStart) / Math.max(0.1, tEnd - tStart));
         lat = startLat + (endLat - startLat) * pr;
-        this.crossingNow += size;
       } else {
         const key = Math.min(63, ci * 2 + (dir > 0 ? 1 : 0));
         const slot = queued[key]++;
         lat = startLat + Math.sign(startLat - endLat) * 0.7 * (slot % 3);
         ds = 1.6 * Math.floor(slot / 3);
-        this.waitingNow += size;
       }
       // walking direction (for the facing of the figures)
       this.frame.position(s0, endLat, this.t, 0);

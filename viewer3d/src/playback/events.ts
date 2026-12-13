@@ -1,6 +1,6 @@
 import type { BayInterval, SignalInfo } from '../data/types';
 
-/** Index of the last interval with start <= t (binary search), or -1. */
+/** Index posledního intervalu s počátkem <= t (binární vyhledávání), nebo -1. */
 function lastStartingBefore(starts: ArrayLike<number>, t: number): number {
   let lo = 0;
   let hi = starts.length - 1;
@@ -17,7 +17,7 @@ function lastStartingBefore(starts: ArrayLike<number>, t: number): number {
 
 export type SignalAspect = 'green' | 'yellow' | 'red' | 'red_yellow';
 
-/** Signal state for vehicles at time t: red in [start, end), plus 2 s yellow / red-yellow. */
+/** Stav semaforu pro vozidla v čase t: červená v [start, end), plus 2 s žlutá / červená+žlutá. */
 export class SignalTimeline {
   private readonly starts: Float64Array;
   private readonly ends: Float64Array;
@@ -37,7 +37,7 @@ export class SignalTimeline {
     return i >= 0 && t < this.ends[i];
   }
 
-  /** Full Czech 4-aspect state at time t (green → yellow → red → red+yellow → green). */
+  /** Plný český čtyřstavový cyklus v čase t (zelená → žlutá → červená → červená+žlutá → zelená). */
   aspectAt(t: number): SignalAspect {
     const i = lastStartingBefore(this.starts, t);
     if (i >= 0 && t < this.ends[i]) {
@@ -51,14 +51,14 @@ export class SignalTimeline {
     return 'green';
   }
 
-  /** Seconds of red remaining at t (0 when green / yellow). */
+  /** Zbývající sekundy červené v čase t (0 při zelené nebo žluté). */
   redRemaining(t: number): number {
     const i = lastStartingBefore(this.starts, t);
     return i >= 0 && t < this.ends[i] ? this.ends[i] - t : 0;
   }
 }
 
-/** Buses dwelling in bays, by time. */
+/** Autobusy stojící v zastávkových zálivech podle času. */
 export class BayTimeline {
   readonly items: BayInterval[];
 
@@ -66,7 +66,7 @@ export class BayTimeline {
     this.items = [...bays].sort((a, b) => a.t_in_s - b.t_in_s);
   }
 
-  /** Calls `fn` for every bus that is in a bay at time t. */
+  /** Zavolá `fn` pro každý autobus, který stojí v zálivu v čase t. */
   forEachActive(t: number, fn: (b: BayInterval) => void): void {
     for (const b of this.items) {
       if (b.t_in_s > t) break;
@@ -74,7 +74,7 @@ export class BayTimeline {
     }
   }
 
-  /** True if vehicle `id` enters a bay in (tA, tB]. */
+  /** Vrací true, pokud vozidlo `id` vjede do zálivu v intervalu (tA, tB]. */
   entersBetween(id: number, tA: number, tB: number): boolean {
     for (const b of this.items) {
       if (b.t_in_s > tB) break;
@@ -83,7 +83,7 @@ export class BayTimeline {
     return false;
   }
 
-  /** True if vehicle `id` leaves a bay in [tA, tB]. */
+  /** Vrací true, pokud vozidlo `id` opustí záliv v intervalu [tA, tB]. */
   leavesBetween(id: number, tA: number, tB: number): boolean {
     for (const b of this.items) {
       if (b.t_in_s > tB) break;

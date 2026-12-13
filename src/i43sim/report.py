@@ -1,4 +1,4 @@
-"""Experiment store (Parquet/pickle) and JSON builder for ``viewer3d/compare.html``."""
+"""Úložiště experimentů (Parquet/pickle) a generátor JSON pro ``viewer3d/compare.html``."""
 
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ from i43sim.experiments import VariantResult, compare_paired, flat_metrics, summ
 EXPERIMENTS_DIR: Final = OUTPUT_DIR / "experiments"
 WEB_DIR: Final = PROJECT_ROOT / "viewer3d" / "public" / "experiments"
 
+# Katalog skalárních metrik zapisovaných do JSON pro stránku Porovnání (viewer3d/compare.html):
+# label = český název, unit = jednotka po přepočtu (scale), lower_better = menší hodnota je lepší.
 METRICS: Final[dict[str, dict[str, Any]]] = {
     "mean_travel_time_s": {"label": "Průměrná doba průjezdu", "unit": "min", "scale": 1 / 60,
                            "lower_better": True, "note": "příjezd k Lažanům až vyústění II/379"},
@@ -63,16 +65,20 @@ METRICS: Final[dict[str, dict[str, Any]]] = {
 }  # fmt: skip
 
 PROFILE_COLUMNS: Final[dict[str, dict[str, Any]]] = {
-    "delay_s": {"label": "Zdržení podle času příjezdu", "unit": "min", "scale": 1 / 60},
-    "travel_s": {"label": "Doba průjezdu podle času příjezdu", "unit": "min", "scale": 1 / 60},
-    "travel_p95_s": {
+    "delay_s": {"label": "Zdržení podle času příjezdu", "unit": "min", "scale": 1 / 60},  # zdržení
+    "travel_s": {  # průměrná doba průjezdu v 10min okně [s -> min] (graf Průběh rána)
+        "label": "Doba průjezdu podle času příjezdu",
+        "unit": "min",
+        "scale": 1 / 60,
+    },
+    "travel_p95_s": {  # 95. percentil doby průjezdu v daném 10min okně [s -> min]
         "label": "Doba průjezdu – nejpomalejších 5 % (P95)",
         "unit": "min",
         "scale": 1 / 60,
     },
-    "congested_m": {"label": "Délka kolony vč. aut před Lažany", "unit": "m", "scale": 1},
-    "queue_m": {"label": "Nejdelší kolona na úseku", "unit": "m", "scale": 1},
-    "red_share": {"label": "Podíl červené", "unit": "%", "scale": 100},
+    "congested_m": {"label": "Délka kolony vč. aut před Lažany", "unit": "m", "scale": 1},  # kolona
+    "queue_m": {"label": "Nejdelší kolona na úseku", "unit": "m", "scale": 1},  # jen na vozovce
+    "red_share": {"label": "Podíl červené", "unit": "%", "scale": 100},  # podíl červené v okně
 }
 
 
@@ -80,7 +86,7 @@ PROFILE_COLUMNS: Final[dict[str, dict[str, Any]]] = {
 
 
 def git_commit() -> str:
-    """Short git commit hash (empty string if unavailable)."""
+    """Krátký hash git commitu (prázdný řetězec, pokud není dostupný)."""
     try:
         out = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],
@@ -96,7 +102,7 @@ def git_commit() -> str:
 
 
 def runs_frame(results: list[VariantResult]) -> pd.DataFrame:
-    """One row per scenario × seed with all scalar metrics."""
+    """Jeden řádek pro každou dvojici scénář × seed se všemi skalárními metrikami."""
     rows = [
         {"scenario": r.label, "seed": seed, **flat_metrics(m)}
         for r in results
@@ -106,7 +112,7 @@ def runs_frame(results: list[VariantResult]) -> pd.DataFrame:
 
 
 def profiles_frame(results: list[VariantResult]) -> pd.DataFrame:
-    """Concatenate per-bin profiles across scenarios and seeds."""
+    """Spojí časové profily po oknech napříč scénáři a seedy."""
     frames = [
         p.assign(scenario=r.label, seed=seed)
         for r in results
@@ -136,7 +142,7 @@ def save_experiment(
     params: dict[str, Any] | None = None,
     root: Path = EXPERIMENTS_DIR,
 ) -> Path:
-    """Write one experiment directory (overwrites any existing one with the same name)."""
+    """Zapíše adresář jednoho experimentu (přepíše případný existující se stejným názvem)."""
     directory = root / name
     directory.mkdir(parents=True, exist_ok=True)
     for old in [*directory.glob("*.parquet"), *directory.glob("*.pkl")]:
@@ -181,14 +187,14 @@ def save_experiment(
 
 
 def list_experiments(root: Path = EXPERIMENTS_DIR) -> list[Path]:
-    """Experiment directories containing ``experiment.json``, sorted by name."""
+    """Adresáře experimentů obsahující ``experiment.json``, seřazené podle názvu."""
     if not root.exists():
         return []
     return sorted(p.parent for p in root.glob("*/experiment.json"))
 
 
 def load_experiment(directory: Path) -> dict[str, Any]:
-    """Load ``experiment.json`` as ``meta`` plus all Parquet/pickle tables."""
+    """Načte ``experiment.json`` pod klíč ``meta`` a všechny tabulky Parquet/pickle."""
     out: dict[str, Any] = {
         "meta": json.loads((directory / "experiment.json").read_text(encoding="utf-8"))
     }
@@ -248,7 +254,7 @@ def _profiles(profiles: pd.DataFrame | None, level: float) -> dict[str, Any]:
 
 
 def experiment_json(directory: Path) -> dict[str, Any]:
-    """Serialise one stored experiment for ``viewer3d/compare.html``."""
+    """Serializuje jeden uložený experiment pro ``viewer3d/compare.html``."""
     exp = load_experiment(directory)
     meta = exp["meta"]
     runs = exp.get("runs")
@@ -273,7 +279,7 @@ def experiment_json(directory: Path) -> dict[str, Any]:
 
 
 def build(root: Path = EXPERIMENTS_DIR, out: Path = WEB_DIR) -> list[Path]:
-    """Write ``index.json`` and one JSON file per experiment."""
+    """Zapíše ``index.json`` a jeden soubor JSON pro každý experiment."""
     out.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     index: list[dict[str, Any]] = []

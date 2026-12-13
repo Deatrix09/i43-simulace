@@ -1,4 +1,4 @@
-"""SimPy processes and state objects: arrivals, signal, buses, pedestrians, accesses."""
+"""Procesy SimPy a stavové objekty: příjezdy, semafor, autobusy, chodci, napojení."""
 
 from __future__ import annotations
 
@@ -19,15 +19,14 @@ from i43sim.vehicles import VehicleKind, VehicleMix
 
 IntArray = NDArray[np.int64]
 QUARTER_S = 900.0
-SOURCES = ("walk", "bus", "parking")
 
 
-# ========================================================================= arrivals & demand
+# ===================================================================== příjezdy a poptávka
 
 
 @dataclass(frozen=True, slots=True)
 class DemandProfile:
-    """Piecewise-constant Poisson arrival rate profile."""
+    """Po částech konstantní profil intenzity Poissonových příjezdů."""
 
     interval_s: float
     rates_vph: tuple[float, ...]
@@ -38,28 +37,28 @@ class DemandProfile:
             raise ValueError("rates_vph must be non-empty and non-negative")
 
     def index(self, t_s: float) -> int:
-        """Interval index valid at simulation time ``t_s`` [s]."""
+        """Index intervalu platný v simulačním čase ``t_s`` [s]."""
         i = int((t_s - self.t0_s) // self.interval_s)
         return min(max(i, 0), len(self.rates_vph) - 1)
 
     def rate_vph(self, t_s: float) -> float:
-        """Arrival rate [veh/h] at simulation time ``t_s`` [s]."""
+        """Intenzita příjezdů [voz/h] v simulačním čase ``t_s`` [s]."""
         return self.rates_vph[self.index(t_s)]
 
     @property
     def max_rate_vph(self) -> float:
-        """Maximum rate [veh/h] for Lewis–Shedler thinning."""
+        """Maximální intenzita [voz/h] pro ředění (Lewis–Shedler)."""
         return max(self.rates_vph)
 
     def expected_count(self, t_from_s: float, t_to_s: float) -> float:
-        """Expected arrivals in ``[t_from_s, t_to_s)`` (1 s integral)."""
+        """Očekávaný počet příjezdů v ``[t_from_s, t_to_s)`` (integrál po 1 s)."""
         edges = np.arange(t_from_s, t_to_s, 1.0)
         return float(sum(units.vph_to_rate_per_s(self.rate_vph(t + 0.5)) for t in edges))
 
 
 @dataclass(frozen=True, slots=True)
 class Arrival:
-    """Vehicle waiting to enter the road."""
+    """Vozidlo čekající na vjezd na komunikaci."""
 
     t_s: float
     kind: VehicleKind
@@ -67,7 +66,7 @@ class Arrival:
 
 
 def extended_quarters(inputs: InputsData) -> list[tuple[str, float, dict[str, float]]]:
-    """Quarter-hourly demand extended with hourly values for later hours."""
+    """Patnáctiminutová poptávka rozšířená o hodinové hodnoty v pozdějších hodinách."""
     out = [(q.start, q.total_vph, dict(q.by_type_vph)) for q in inputs.demand.quarter_hourly]
     end = units.clock_to_s(out[-1][0]) + QUARTER_S
     for h in inputs.demand.hourly:
@@ -80,7 +79,7 @@ def extended_quarters(inputs: InputsData) -> list[tuple[str, float, dict[str, fl
 
 
 def time_factor(clock: str, periods: list[tuple[str, str, float]]) -> float:
-    """Multiplier from ``demand.scale_profile`` at ``clock`` (1 outside periods)."""
+    """Násobitel z ``demand.scale_profile`` v čase ``clock`` (1 mimo zadaná období)."""
     t = units.clock_to_s(clock)
     for a, b, f in periods:
         if units.clock_to_s(a) <= t < units.clock_to_s(b):
@@ -94,7 +93,7 @@ def build_demand(
     vehicles: VehicleConfig,
     start_clock: str,
 ) -> tuple[DemandProfile, VehicleMix]:
-    """Build arrival rate profile and vehicle mix relative to ``start_clock``."""
+    """Sestaví profil intenzity příjezdů a skladbu vozidel vůči ``start_clock``."""
     quarters = extended_quarters(inputs)
     start_s = units.clock_to_s(start_clock)
     t0 = float(units.clock_to_s(quarters[0][0]) - start_s)
@@ -128,14 +127,14 @@ def build_demand(
 
 
 def next_interarrival_s(rate_vph: float, rng: np.random.Generator) -> float:
-    """Exponential inter-arrival time [s] for ``rate_vph``."""
+    """Exponenciální doba mezi příjezdy [s] pro intenzitu ``rate_vph``."""
     if rate_vph <= 0:
         return float("inf")
     return float(rng.exponential(1.0 / units.vph_to_rate_per_s(rate_vph)))
 
 
 def arrival_times(profile: DemandProfile, t_end_s: float, rng: np.random.Generator) -> list[float]:
-    """Sample all arrival times in ``[0, t_end_s)`` by thinning."""
+    """Navzorkuje všechny časy příjezdů v ``[0, t_end_s)`` metodou ředění."""
     lam = profile.max_rate_vph
     out: list[float] = []
     t = 0.0
@@ -154,7 +153,7 @@ def arrival_process(
     on_arrival: Callable[[Arrival], None],
     rng: np.random.Generator,
 ) -> Generator[Any, Any]:
-    """SimPy process generating non-homogeneous Poisson arrivals."""
+    """Proces SimPy generující nehomogenní Poissonovy příjezdy."""
     lam = profile.max_rate_vph
     while True:
         dt = next_interarrival_s(lam, rng)
@@ -165,11 +164,11 @@ def arrival_process(
             on_arrival(Arrival(t_s=float(env.now), kind=sample_kind(env.now, rng)))
 
 
-# ========================================================================= pedestrian signal
+# ======================================================================= chodecký semafor
 
 
 class SignalPhase(StrEnum):
-    """Signal aspect as seen by vehicles."""
+    """Signál semaforu z pohledu vozidel."""
 
     GREEN = "green"
     REQUESTED = "requested"
@@ -178,7 +177,7 @@ class SignalPhase(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class SignalParams:
-    """Push-button signal timing parameters."""
+    """Časové parametry chodeckého semaforu na tlačítko."""
 
     red_duration_s: float
     request_delay_s: float
@@ -198,7 +197,7 @@ class SignalParams:
             raise ValueError("peak_rate_per_h must be non-negative")
 
     def rate_per_h_at(self, t_s: float) -> float:
-        """Press rate [1/h] at simulation time ``t_s`` [s]."""
+        """Intenzita stisků [1/h] v simulačním čase ``t_s`` [s]."""
         if self.peak_window_s is not None and self.peak_rate_per_h is not None:
             a, b = self.peak_window_s
             if a <= t_s < b:
@@ -207,13 +206,13 @@ class SignalParams:
 
     @property
     def max_rate_per_h(self) -> float:
-        """Upper bound of the press rate [1/h]."""
+        """Horní mez intenzity stisků [1/h]."""
         return max(self.pedestrian_rate_per_h, self.peak_rate_per_h or 0.0)
 
 
 @dataclass
 class PedestrianSignal:
-    """Mutable signal state shared between SimPy processes and the CA."""
+    """Proměnlivý stav semaforu sdílený mezi procesy SimPy a CA."""
 
     cell: int
     params: SignalParams
@@ -227,11 +226,11 @@ class PedestrianSignal:
 
     @property
     def is_red(self) -> bool:
-        """True while the crossing cell is blocked for cars."""
+        """True, dokud je buňka přechodu pro auta zablokovaná."""
         return self.phase is SignalPhase.RED
 
     def press(self, t_s: float) -> None:
-        """Register a button press at time ``t_s`` [s]."""
+        """Zaregistruje stisk tlačítka v čase ``t_s`` [s]."""
         self.presses.append(t_s)
         if self.phase is SignalPhase.GREEN:
             self.phase = SignalPhase.REQUESTED
@@ -240,19 +239,19 @@ class PedestrianSignal:
                 self._wakeup.succeed(t_s)
 
     def red_start_s(self, t_press_s: float) -> float:
-        """Start time of the red phase serving a request at ``t_press_s`` [s]."""
+        """Čas začátku červené fáze pro požadavek v ``t_press_s`` [s]."""
         p = self.params
         return max(t_press_s + p.request_delay_s, self.last_red_end_s + p.min_green_gap_s)
 
     def red_seconds_between(self, t0_s: float, t1_s: float) -> float:
-        """Total red duration inside ``[t0_s, t1_s)`` [s]."""
+        """Celková délka červené uvnitř intervalu ``[t0_s, t1_s)`` [s]."""
         return float(sum(max(0.0, min(b, t1_s) - max(a, t0_s)) for a, b in self.red_intervals))
 
 
 def pedestrian_process(
     env: Any, signal: PedestrianSignal, rng: np.random.Generator
 ) -> Generator[Any, Any]:
-    """SimPy process generating Poisson button presses (thinning)."""
+    """Proces SimPy generující Poissonovy stisky tlačítka (ředěním)."""
     p = signal.params
     lam_max = units.vph_to_rate_per_s(p.max_rate_per_h)
     if lam_max <= 0:
@@ -264,7 +263,7 @@ def pedestrian_process(
 
 
 def signal_controller(env: Any, signal: PedestrianSignal) -> Generator[Any, Any]:
-    """SimPy process: request → delay → red → green respecting min green gap."""
+    """Proces SimPy: požadavek → prodleva → červená → zelená s min. mezerou zelené."""
     while True:
         if signal.phase is not SignalPhase.REQUESTED:
             signal._wakeup = env.event()
@@ -282,12 +281,12 @@ def signal_controller(env: Any, signal: PedestrianSignal) -> Generator[Any, Any]
         signal.red_intervals.append((start, signal.last_red_end_s))
 
 
-# ========================================================================= buses
+# =============================================================================== autobusy
 
 
 @dataclass(frozen=True, slots=True)
 class BusTrip:
-    """Timetable bus trip in simulation coordinates."""
+    """Jízdní spoj autobusu v simulačních souřadnicích."""
 
     trip_id: str
     line: str
@@ -299,7 +298,7 @@ class BusTrip:
 def trips_from_data(
     arrivals: list[BusArrival], start_clock: str, horizon_s: float | None = None
 ) -> list[BusTrip]:
-    """Convert GTFS timetable records into :class:`BusTrip` objects."""
+    """Převede záznamy jízdního řádu GTFS na objekty :class:`BusTrip`."""
     t0 = units.clock_to_s(start_clock)
     out = []
     for a in arrivals:
@@ -312,7 +311,7 @@ def trips_from_data(
 
 
 def draw_dwell_time_s(dwell_range_s: tuple[float, float], rng: np.random.Generator) -> float:
-    """Draw a uniform dwell time [s] at a bus stop."""
+    """Vylosuje rovnoměrnou dobu stanicování [s] na autobusové zastávce."""
     lo, hi = dwell_range_s
     if not 0 < lo <= hi:
         raise ValueError("dwell range must satisfy 0 < min <= max")
@@ -322,7 +321,7 @@ def draw_dwell_time_s(dwell_range_s: tuple[float, float], rng: np.random.Generat
 def bus_dispatcher(
     env: Any, trips: list[BusTrip], on_spawn: Callable[[BusTrip], None]
 ) -> Generator[Any, Any]:
-    """SimPy process dispatching each bus at its scheduled entry time."""
+    """Proces SimPy vypravující každý autobus v jeho plánovaném čase vjezdu."""
     for trip in sorted(trips, key=lambda b: b.entry_t_s):
         if trip.entry_t_s > env.now:
             yield env.timeout(trip.entry_t_s - env.now)
@@ -331,7 +330,7 @@ def bus_dispatcher(
 
 @dataclass
 class BusState:
-    """Runtime progress of one bus on the road."""
+    """Průběžný stav jednoho autobusu na komunikaci."""
 
     trip: BusTrip
     stop_cells: tuple[int, ...]
@@ -342,7 +341,7 @@ class BusState:
     dwell_s: float = 0.0
 
     def speed_cap(self, head_cell: int, t_s: float) -> int | None:
-        """Return v_max cap [cells/step]: 0 while dwelling, else distance to next stop."""
+        """Vrátí limit v_max [buňky/krok]: 0 při stanicování, jinak vzdálenost k zastávce."""
         if self.dwell_until_s is not None:
             if t_s < self.dwell_until_s:
                 return 0
@@ -357,7 +356,7 @@ class BusState:
     def after_move(
         self, head_cell: int, speed: int, t_s: float, dt_s: float, draw_dwell: Callable[[], float]
     ) -> bool:
-        """Update dwell / queue-lost time after a CA step; True if a dwell started."""
+        """Aktualizuje dobu stanicování a stání po kroku CA; True při zahájení stanicování."""
         if self.dwell_until_s is not None:
             self.dwell_s += dt_s
             return False
@@ -382,24 +381,22 @@ def side_entry_ok(
     lane_lengths: IntArray,
     lane_speeds: IntArray,
 ) -> bool:
-    """True if target cells are free and the right-lane follower need not brake."""
+    """True, pokud jsou cílové buňky volné a následovník vpravo nemusí brzdit."""
     rear = head_cell - length_cells + 1
     if rear < 0:
         return False
     i = int(np.searchsorted(lane_heads, rear, side="left"))
     if i < lane_heads.size and lane_heads[i] - lane_lengths[i] + 1 <= head_cell:
         return False
-    if i > 0 and rear - int(lane_heads[i - 1]) - 1 < int(lane_speeds[i - 1]):
-        return False
-    return True
+    return not (i > 0 and rear - int(lane_heads[i - 1]) - 1 < int(lane_speeds[i - 1]))
 
 
-# ========================================================================= pedestrians
+# ================================================================================= chodci
 
 
 @dataclass
 class PedGroup:
-    """One group of pedestrians crossing the road."""
+    """Jedna skupina chodců přecházející komunikaci."""
 
     crossing: str
     size: int
@@ -413,7 +410,7 @@ class PedGroup:
 
 @dataclass
 class Crossing:
-    """Runtime state of one pedestrian crossing."""
+    """Průběžný stav jednoho přechodu pro chodce."""
 
     code: str
     kind: Literal["signal", "zebra", "underpass"]
@@ -426,14 +423,14 @@ class Crossing:
     busy_until_s: float = -math.inf
 
     def start(self, g: PedGroup, t_s: float) -> None:
-        """Group ``g`` steps onto the crossing at ``t_s``."""
+        """Skupina ``g`` vstoupí na přechod v čase ``t_s``."""
         g.t_start_s = t_s
         g.t_end_s = t_s + self.width_m / g.speed_ms
         self.active.append(g)
         self.busy_until_s = max(self.busy_until_s, g.t_end_s)
 
     def start_all_waiting(self, t_s: float) -> int:
-        """Start all waiting groups at ``t_s``; returns group count."""
+        """Spustí všechny čekající skupiny v čase ``t_s``; vrátí jejich počet."""
         n = len(self.waiting)
         for g in self.waiting:
             self.start(g, t_s)
@@ -441,7 +438,7 @@ class Crossing:
         return n
 
     def finish(self, t_s: float) -> None:
-        """Move groups that finished crossing to ``done``."""
+        """Přesune skupiny, které dokončily přecházení, do ``done``."""
         if not self.active:
             return
         still: list[PedGroup] = []
@@ -450,11 +447,11 @@ class Crossing:
         self.active = still
 
     def occupied(self, t_s: float) -> bool:
-        """True while pedestrians are on the carriageway."""
+        """True, dokud jsou chodci na vozovce."""
         return t_s < self.busy_until_s
 
     def all_groups(self) -> list[PedGroup]:
-        """All pedestrian groups seen so far."""
+        """Všechny dosud evidované skupiny chodců."""
         return [*self.done, *self.active, *self.waiting]
 
 
@@ -467,7 +464,7 @@ def draw_group(
     source: str = "walk",
     direction: int | None = None,
 ) -> PedGroup:
-    """Sample a pedestrian group (always draws 3 uniforms for reproducibility)."""
+    """Navzorkuje skupinu chodců (vždy 3 rovnoměrné tahy pro reprodukovatelnost)."""
     u_size, u_dir, u_speed = rng.random(3)
     lo, hi = size_range
     size = lo + min(int(u_size * (hi - lo + 1)), hi - lo)
@@ -477,7 +474,7 @@ def draw_group(
 
 
 def zebra_safe(cell: int, heads: np.ndarray, lengths: np.ndarray, speeds: np.ndarray) -> bool:
-    """True if zebra cell is free and the nearest approaching vehicle can stop."""
+    """True, pokud je buňka zebry volná a nejbližší přijíždějící vozidlo stihne zastavit."""
     if heads.size == 0:
         return True
     rears = heads - lengths + 1
@@ -490,12 +487,12 @@ def zebra_safe(cell: int, heads: np.ndarray, lengths: np.ndarray, speeds: np.nda
     return bool(cell - int(heads[i]) - 1 >= int(speeds[i]))
 
 
-# ========================================================================= accesses
+# =============================================================================== napojení
 
 
 @dataclass
 class OncomingStream:
-    """Virtual opposite-direction stream for left-turn gap acceptance."""
+    """Virtuální proud v protisměru pro akceptaci mezer při odbočení vlevo."""
 
     profile: DemandProfile
     rng: np.random.Generator
@@ -512,7 +509,7 @@ class OncomingStream:
                 return t
 
     def gap_ok(self, t_s: float, critical_s: float) -> bool:
-        """True if no oncoming vehicle passes within ``critical_s`` after ``t_s``."""
+        """True, pokud během ``critical_s`` po ``t_s`` neprojede protijedoucí vozidlo."""
         if self.next_t_s == -math.inf:
             self.next_t_s = self._advance_from(t_s)
         while self.next_t_s < t_s:
@@ -522,7 +519,7 @@ class OncomingStream:
 
 @dataclass
 class Access:
-    """Runtime state of one minor access (side road, parking, local street)."""
+    """Průběžný stav vedlejšího napojení (vedlejší silnice, parkoviště, místní ulice)."""
 
     name: str
     label: str
@@ -541,24 +538,19 @@ class Access:
 
     @property
     def is_left(self) -> bool:
-        """Left accesses cross the opposite direction."""
+        """Levá napojení kříží protisměrný jízdní proud."""
         return self.side == "left"
 
 
 def scaled_profile(profile: DemandProfile, factor: float) -> DemandProfile:
-    """Copy of ``profile`` with arrival rates multiplied by ``factor``."""
+    """Kopie ``profile`` s intenzitami příjezdů vynásobenými faktorem ``factor``."""
     return DemandProfile(
         profile.interval_s, tuple(r * factor for r in profile.rates_vph), profile.t0_s
     )
 
 
 def opposite_share(direction_share_to_brno: float) -> float:
-    """Opposite / modelled flow ratio from directional share ``p``: ``(1 − p) / p``."""
+    """Poměr protisměrného / modelovaného proudu ze směrového podílu ``p``: ``(1 − p) / p``."""
     if not 0 < direction_share_to_brno <= 1:
         raise ValueError("direction share must be in (0, 1]")
     return (1.0 - direction_share_to_brno) / direction_share_to_brno
-
-
-def access_cell(s_m: float, cell_m: float) -> int:
-    """Cell index of an access position [m]."""
-    return units.m_to_cell_index(s_m, cell_m)

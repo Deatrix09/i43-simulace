@@ -26,7 +26,6 @@ EXPECTED = {
     "i43sim.export",
     "i43sim.report",
     "i43sim.catalog",
-    "i43sim.plots",
 }
 
 

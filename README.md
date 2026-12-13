@@ -7,7 +7,7 @@ doplněný o 3D vizualizaci a porovnání scénářů ve **Three.js / Vite** (`v
 ## Struktura repozitáře
 
 ```text
-config/            default.yaml, scenarios/S0–S12.yaml, presets/*.json
+config/            default.yaml, scenarios/S0–S12.yaml
 data/              usek.json, vstupy.json, osa_i43.json, validation/
 docs/              zdroje.md
 src/i43sim/
@@ -23,8 +23,7 @@ src/i43sim/
   export.py        export běhu (Parquet/NPZ/JSON) a binární export pro viewer3d
   experiments.py   replikace, intervaly spolehlivosti, sweep, citlivost, validace
   report.py        ukládání experimentů a generování JSON pro compare.html
-  catalog.py       katalog parametrů a uložené konfigurace (presety)
-  plots.py         časoprostorové a fundamentální diagramy (Matplotlib)
+  catalog.py       katalog scénářů a --set parametrů
   cli.py           příkazová řádka i43 (Typer)
 tests/             unit a integrační testy (pytest)
 viewer3d/          webová aplikace: 3D přehrávač (index.html) a Porovnání (compare.html)

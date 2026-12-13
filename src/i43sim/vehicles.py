@@ -1,4 +1,4 @@
-"""Vehicle types, arrival mix sampling and NumPy fleet state."""
+"""Typy vozidel, vzorkování skladby příjezdů a stav flotily v NumPy."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from i43sim.schemas import InputsData
 IntArray = NDArray[np.int64]
 FloatArray = NDArray[np.float64]
 
-#: Driver / vehicle behaviour flags (``Fleet.trait`` bit mask).
+#: Příznaky chování řidiče / vozidla (bitová maska ``Fleet.trait``).
 TRAIT_CUT_IN = 1
 TRAIT_LEFT_HEAVY = 2
 TRAIT_SIDE_ROAD = 4
@@ -24,11 +24,11 @@ TRAIT_COURTEOUS = 8
 TRAIT_ZIP_LEFT = 16
 
 
-# --------------------------------------------------------------------------- vehicle types
+# --------------------------------------------------------------------------- typy vozidel
 
 
 class VehicleKind(IntEnum):
-    """Vehicle type code stored in fleet arrays and exports."""
+    """Kód typu vozidla ukládaný v polích flotily a exportech."""
 
     AUTO = 0
     DODAVKA = 1
@@ -39,18 +39,18 @@ class VehicleKind(IntEnum):
 
     @property
     def data_name(self) -> str:
-        """Name used in ``vstupy.json`` (e.g. ``"souprava"``)."""
+        """Název použitý v ``vstupy.json`` (např. ``"souprava"``)."""
         return self.name.lower()
 
     @classmethod
     def from_data_name(cls, name: str) -> VehicleKind:
-        """Inverse of :attr:`data_name`."""
+        """Inverzní metoda k :attr:`data_name`."""
         return cls[name.upper()]
 
 
 @dataclass(frozen=True, slots=True)
 class VehicleType:
-    """Parameters of one vehicle type for a given cell length."""
+    """Parametry jednoho typu vozidla pro danou délku buňky."""
 
     kind: VehicleKind
     length_m: float
@@ -63,7 +63,7 @@ class VehicleType:
 def build_vehicle_types(
     inputs: InputsData, vehicles: VehicleConfig, cell_length_m: float
 ) -> dict[VehicleKind, VehicleType]:
-    """Combine static input data and config into :class:`VehicleType` objects."""
+    """Spojí statická vstupní data a konfiguraci do objektů :class:`VehicleType`."""
     key = f"{cell_length_m:g}"
     out: dict[VehicleKind, VehicleType] = {}
     for spec in inputs.vehicle_types:
@@ -84,7 +84,7 @@ def build_vehicle_types(
 def vmax_map_for(
     vtype: VehicleType, speed_limit_kmh: NDArray[np.float64], cell_length_m: float, dt_s: float
 ) -> NDArray[np.int64]:
-    """Per-cell v_max [cells/step] of a vehicle type (road limit capped by legal max)."""
+    """Mapa v_max [buňky/krok] typu vozidla po buňkách (limit omezený zákonným maximem)."""
     limit = (
         speed_limit_kmh
         if vtype.max_speed_kmh is None
@@ -93,7 +93,7 @@ def vmax_map_for(
     return np.array([units.vmax_cells(v, cell_length_m, dt_s) for v in limit], dtype=np.int64)
 
 
-# --------------------------------------------------------------------------- mix & fleet
+# ---------------------------------------------------------------------- skladba a flotila
 
 
 def _normalise(shares: dict[VehicleKind, float]) -> dict[VehicleKind, float]:
@@ -104,7 +104,7 @@ def _normalise(shares: dict[VehicleKind, float]) -> dict[VehicleKind, float]:
 
 
 class VehicleMix:
-    """Time-dependent probability distribution of arriving vehicle types."""
+    """Časově proměnné rozdělení pravděpodobností typů přijíždějících vozidel."""
 
     def __init__(
         self,
@@ -121,19 +121,19 @@ class VehicleMix:
         self.t0_s = t0_s
 
     def shares_at(self, t_s: float) -> dict[VehicleKind, float]:
-        """Type shares valid at simulation time ``t_s`` [s]."""
+        """Podíly typů platné v simulačním čase ``t_s`` [s]."""
         i = int((t_s - self.t0_s) // self.interval_s)
         return self.shares_by_interval[min(max(i, 0), len(self.shares_by_interval) - 1)]
 
     def sample(self, t_s: float, rng: np.random.Generator) -> VehicleKind:
-        """Draw one vehicle type at ``t_s`` [s] using a single uniform draw."""
+        """Vylosuje jeden typ vozidla v čase ``t_s`` [s] jediným rovnoměrným tahem."""
         shares = self.shares_at(t_s)
         kinds = sorted(shares)
         cum = np.cumsum([shares[k] for k in kinds])
         return kinds[min(int(np.searchsorted(cum, rng.random(), side="right")), len(kinds) - 1)]
 
     def with_heavy_share(self, heavy_share: float, heavy: set[VehicleKind]) -> VehicleMix:
-        """Return a copy rescaled so heavy types have total share ``heavy_share``."""
+        """Vrátí kopii přeškálovanou tak, aby těžká vozidla měla podíl ``heavy_share``."""
         if not 0.0 <= heavy_share <= 1.0:
             raise ValueError("heavy_share must be in [0, 1]")
         out = []
@@ -161,7 +161,7 @@ def _floats() -> FloatArray:
 
 @dataclass
 class Fleet:
-    """State of all vehicles on the road as parallel arrays sorted by ``head_cell``."""
+    """Stav všech vozidel na silnici jako paralelní pole seřazená podle ``head_cell``."""
 
     vid: IntArray = field(default_factory=_ints)
     kind: IntArray = field(default_factory=_ints)
@@ -180,7 +180,7 @@ class Fleet:
 
     @property
     def size(self) -> int:
-        """Number of vehicles on the road."""
+        """Počet vozidel na komunikaci."""
         return int(self.vid.shape[0])
 
     def spawn(
@@ -197,7 +197,7 @@ class Fleet:
         origin: int = -1,
         exit_idx: int = -1,
     ) -> None:
-        """Insert a vehicle while preserving head-cell order."""
+        """Vloží vozidlo při zachování seřazení podle čelní buňky."""
         i = int(np.searchsorted(self.head_cell, head_cell, side="left"))
         values: dict[str, float] = {
             "vid": vid,
@@ -220,15 +220,15 @@ class Fleet:
             setattr(self, f.name, np.insert(arr, i, values[f.name]).astype(arr.dtype))
 
     def select(self, mask: NDArray[np.bool_] | NDArray[np.intp] | NDArray[np.int64]) -> Fleet:
-        """Return a fleet subset selected by boolean mask or index array."""
+        """Vrátí podmnožinu flotily vybranou booleovskou maskou nebo polem indexů."""
         return Fleet(**{f.name: getattr(self, f.name)[mask] for f in fields(self)})
 
     def remove(self, mask: NDArray[np.bool_]) -> Fleet:
-        """Return the fleet without vehicles selected by ``mask``."""
+        """Vrátí flotilu bez vozidel vybraných maskou ``mask``."""
         return self.select(~mask)
 
     def occupancy(self, n_cells: int, n_lanes: int) -> IntArray:
-        """Lane × cell grid with vehicle id in occupied cells and -1 elsewhere."""
+        """Mřížka pruh × buňka s ID vozidla v obsazených buňkách a -1 jinde."""
         grid = np.full((n_lanes, n_cells), -1, dtype=np.int64)
         for k in range(int(self.length_cells.max(initial=0))):
             has = self.length_cells > k

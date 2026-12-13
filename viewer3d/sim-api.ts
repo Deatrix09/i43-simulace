@@ -1,22 +1,15 @@
 /**
- * Dev-server API for running simulations from the viewer (only `npm run dev`; the static
- * build stays a pure player).
+ * Vývojové API pro spouštění simulací z prohlížeče (pouze v `npm run dev`; statický
+ * build zůstává čistým přehrávačem).
  *
- *   GET  /api/scenarios   → `uv run i43 scenarios --json` (scenarios, variants, editable params)
- *   POST /api/run         → `uv run i43 export --scenario … --variant … --seed … --set k=v …`
- *                           body {scenario, variant, seed, params}; answers {ok, id, label, log}
- *   POST /api/experiment  → background job `uv run i43 compare | validate-delay | sensitivity
- *                           | sweep`
- *                           body {kind, scenarios, runs, set?}; answers {ok, id}
- *   GET  /api/jobs/<id>   → {state: running|done|failed, progress, log, name}
- *   GET  /api/presets     → {presets: [...]}: saved configurations, config/presets/*.json
- *   POST /api/presets     → save one (body = preset, see src/presets.ts); answers {ok, preset}
- *   DELETE /api/presets/<id>
+ *   GET    /api/scenarios     → `uv run i43 scenarios --json`
+ *   POST   /api/run           → `uv run i43 export --scenario … --variant … --seed … --set k=v …`
+ *   GET    /api/presets       → uložené konfigurace v config/presets/*.json
+ *   POST   /api/presets       → ověření a uložení jedné konfigurace
+ *   DELETE /api/presets/<id>  → smazání jedné konfigurace
  *
- * Safety: the process is spawned without a shell, the scenario / variant must exist in the
- * catalogue and only parameters listed there (src/i43sim/catalog.py) with values of the
- * declared type and range are forwarded. One simulation runs at a time. Presets are checked
- * the same way before they are written; the file name is a slug ([a-z0-9-]), never a path.
+ * Bezpečnost: proces se spouští bez shellu, scénář a varianta musí existovat v katalogu
+ * a předávají se pouze deklarované parametry v rámci povolených mezí.
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -24,24 +17,12 @@ import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
-import { parsePreset, PRESET_ID_RE, setArg, type Preset } from './src/presets';
+import type { SimParam, SimValue } from './src/data/types';
+import { parsePreset, PRESET_ID_RE, type Preset } from './src/presets';
 
-type Value = number | string | boolean | null;
-
-interface Param {
-  key: string;
-  label: string;
-  kind: 'number' | 'bool' | 'select';
-  min?: number;
-  max?: number;
-  step?: number;
-  nullable?: boolean;
-  options?: Value[];
-}
-
-interface Catalog {
-  params: Param[];
-  scenarios: { id: string; variants: { label: string; params: Record<string, Value> }[] }[];
+export interface ApiCatalog {
+  params: SimParam[];
+  scenarios: { id: string; variants: { label: string; params: Record<string, SimValue> }[] }[];
 }
 
 const RUN_TIMEOUT_MS = 15 * 60 * 1000;
@@ -83,8 +64,8 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(raw);
 }
 
-/** Checks one value against its parameter description; returns an error or null. */
-export function checkValue(p: Param, v: unknown): string | null {
+/** Ověří jednu hodnotu oproti popisu parametru; vrátí chybovou zprávu, nebo null. */
+export function checkValue(p: SimParam, v: unknown): string | null {
   if (p.kind === 'bool') return typeof v === 'boolean' ? null : `${p.key}: čekám true/false`;
   if (p.kind === 'select') {
     return (p.options ?? []).some((o) => o === v) ? null : `${p.key}: hodnota mimo nabídku`;
@@ -97,9 +78,9 @@ export function checkValue(p: Param, v: unknown): string | null {
   return null;
 }
 
-/** `--set` arguments and a stable run id for a validated request. */
+/** Sestaví argumenty `--set` a stabilní identifikátor běhu pro ověřený požadavek. */
 export function buildRun(
-  cat: Catalog,
+  cat: ApiCatalog,
   body: unknown,
 ): { id: string; args: string[]; sets: string[] } | { error: string } {
   if (typeof body !== 'object' || body === null) return { error: 'chybí tělo požadavku' };
@@ -143,141 +124,21 @@ export function buildRun(
   return { id, args, sets };
 }
 
-export interface ExperimentRequest {
-  kind: 'compare' | 'validation' | 'sensitivity' | 'sweep';
-  scenarios: string[];
-  runs: number;
-  /** parameter changes for all scenarios → `--set key=value` */
-  set?: Record<string, unknown>;
-}
-
-/** `--set` arguments for explicit changes (experiments); validated against the catalogue. */
-export function buildSets(cat: Catalog, set: unknown): string[] | { error: string } {
-  if (set === undefined || set === null) return [];
-  if (typeof set !== 'object' || Array.isArray(set)) return { error: 'set musí být objekt' };
-  const out: string[] = [];
-  for (const [key, value] of Object.entries(set)) {
-    const p = cat.params.find((x) => x.key === key);
-    if (!p) return { error: `parametr ${key} nelze měnit` };
-    const err = checkValue(p, value);
-    if (err) return { error: err };
-    out.push(setArg(key, value as Value));
-  }
-  return out;
-}
-
-/** CLI arguments for an experiment request, or an error (only catalogue scenarios). */
-export function buildExperiment(
-  cat: Catalog,
-  body: unknown,
-): { args: string[] } | { error: string } {
-  if (typeof body !== 'object' || body === null) return { error: 'chybí tělo požadavku' };
-  const b = body as Partial<ExperimentRequest>;
-  const single = new Set(cat.scenarios.filter((s) => s.variants.length === 1).map((s) => s.id));
-  // `S3:early` = the one variant of S3 whose label contains "early" (as `i43 compare`)
-  const pickOk = (s: string) => {
-    const [id, pick] = s.split(':');
-    const sc = cat.scenarios.find((x) => x.id === id);
-    return (
-      !!sc &&
-      !!pick &&
-      /^[a-z0-9_.=]+$/i.test(pick) &&
-      sc.variants.filter((v) => v.label.includes(pick)).length === 1
-    );
-  };
-  const scenarios = Array.isArray(b.scenarios) ? b.scenarios.map(String) : [];
-  if (scenarios.some((s) => !single.has(s) && !pickOk(s)))
-    return { error: 'neznámý scénář nebo scénář s více variantami (vyber např. S3:early)' };
-  const runs = Number(b.runs);
-  if (!Number.isInteger(runs) || runs < 2 || runs > 30)
-    return { error: 'počet běhů musí být 2–30' };
-  const sets = buildSets(cat, b.set);
-  if ('error' in sets) return sets;
-  const extra = sets.flatMap((s) => ['--set', s]);
-  if (b.kind === 'compare') {
-    if (scenarios.length < 2) return { error: 'porovnání potřebuje aspoň dva scénáře' };
-    return {
-      args: ['compare', ...scenarios.flatMap((s) => ['-s', s]), '-n', String(runs), ...extra],
-    };
-  }
-  if (b.kind === 'validation') {
-    return { args: ['validate-delay', '-s', scenarios[0] ?? 'S0', '-n', String(runs), ...extra] };
-  }
-  if (b.kind === 'sweep') {
-    if (scenarios.length < 1) return { error: 'bod zlomu potřebuje aspoň jeden scénář' };
-    return {
-      args: ['sweep', ...scenarios.flatMap((s) => ['-s', s]), '-n', String(runs), ...extra],
-    };
-  }
-  if (b.kind === 'sensitivity') {
-    const base = scenarios[0] ?? 'S0';
-    const alt = scenarios[1] ?? 'S9';
-    return {
-      args: ['sensitivity', '--base', base, '--alt', alt, '-n', String(runs), ...extra],
-    };
-  }
-  return { error: 'neznámý druh experimentu' };
-}
-
-/**
- * Checks a preset against the catalogue (scenario, variant, parameter keys and values)
- * exactly like a run / experiment request would be; returns the normalised preset.
- */
-export function checkPreset(cat: Catalog, body: unknown): Preset | { error: string } {
+/** Ověří konfiguraci oproti katalogu; vrátí normalizovanou konfiguraci, nebo chybu. */
+export function checkPreset(cat: ApiCatalog, body: unknown): Preset | { error: string } {
   const p = parsePreset(body);
   if (typeof p === 'string') return { error: p };
-  if (p.target === 'run') {
-    const sc = cat.scenarios.find((s) => s.id === p.run.scenario);
-    const v = sc?.variants.find((x) => x.label === p.run.variant);
-    const plan = buildRun(cat, { ...p.run, params: { ...v?.params, ...p.run.set } });
-    if ('error' in plan) return plan;
-    // keep only real changes against the variant
-    const set = Object.fromEntries(
-      Object.entries(p.run.set).filter(([k, val]) => v?.params[k] !== val),
-    );
-    return { ...p, run: { ...p.run, set } };
-  }
-  const plan = buildExperiment(cat, p.experiment);
+  const sc = cat.scenarios.find((s) => s.id === p.run.scenario);
+  const v = sc?.variants.find((x) => x.label === p.run.variant);
+  const plan = buildRun(cat, { ...p.run, params: { ...v?.params, ...p.run.set } });
   if ('error' in plan) return plan;
-  return p;
+  const set = Object.fromEntries(
+    Object.entries(p.run.set).filter(([k, val]) => v?.params[k] !== val),
+  );
+  return { ...p, run: { ...p.run, set } };
 }
 
-interface Job {
-  id: string;
-  state: 'running' | 'done' | 'failed';
-  progress: string;
-  log: string;
-  name?: string;
-}
-
-function startJob(repo: string, args: string[], id: string): Job {
-  const job: Job = { id, state: 'running', progress: 'spouštím…', log: '' };
-  const p = spawn('uv', ['run', 'i43', ...args], {
-    cwd: repo,
-    env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
-    windowsHide: true,
-  });
-  const onData = (d: Buffer) => {
-    job.log = (job.log + d.toString('utf8')).slice(-20_000);
-    const runs = [...job.log.matchAll(/běh (\d+)\/(\d+)/g)].at(-1);
-    if (runs) job.progress = `běh ${runs[1]} z ${runs[2]}`;
-    const exp = /Experiment: .*[\\/]([^\\/\r\n]+)\s*$/m.exec(job.log);
-    if (exp) job.name = exp[1].trim();
-  };
-  p.stdout.on('data', onData);
-  p.stderr.on('data', onData);
-  p.on('error', (e) => {
-    job.state = 'failed';
-    job.log += `\n${String(e)}`;
-  });
-  p.on('close', (code) => {
-    job.state = code === 0 ? 'done' : 'failed';
-    if (code === 0) job.progress = 'hotovo';
-  });
-  return job;
-}
-
-/** Saved presets in `dir` (invalid files are skipped, not fatal). */
+/** Načte uložené konfigurace v adresáři `dir` (neplatné soubory přeskočí bez selhání). */
 async function listPresets(dir: string): Promise<Preset[]> {
   let names: string[];
   try {
@@ -298,19 +159,18 @@ async function listPresets(dir: string): Promise<Preset[]> {
 }
 
 export function simApi(): Plugin {
-  let catalog: Catalog | null = null;
+  let catalog: ApiCatalog | null = null;
   let busy = false;
-  const jobs = new Map<string, Job>();
   return {
     name: 'i43-sim-api',
     apply: 'serve',
     configureServer(server) {
       const repo = resolve(server.config.root, '..');
-      const loadCatalog = async (): Promise<Catalog> => {
+      const loadCatalog = async (): Promise<ApiCatalog> => {
         if (catalog) return catalog;
         const r = await runI43(repo, ['scenarios', '--json']);
         if (r.code !== 0) throw new Error(r.out.slice(-2000));
-        catalog = JSON.parse(r.out.slice(r.out.indexOf('{'))) as Catalog;
+        catalog = JSON.parse(r.out.slice(r.out.indexOf('{'))) as ApiCatalog;
         return catalog;
       };
       server.middlewares.use('/api/scenarios', (req, res) => {
@@ -342,20 +202,6 @@ export function simApi(): Plugin {
           .catch((e: unknown) => send(res, 500, { ok: false, error: String(e) }))
           .finally(() => (busy = false));
       });
-      server.middlewares.use('/api/experiment', (req, res) => {
-        if (req.method !== 'POST') return send(res, 405, { error: 'jen POST' });
-        if ([...jobs.values()].some((j) => j.state === 'running')) {
-          return send(res, 409, { ok: false, error: 'jiný experiment ještě běží' });
-        }
-        (async () => {
-          const plan = buildExperiment(await loadCatalog(), await readBody(req));
-          if ('error' in plan) return send(res, 400, { ok: false, error: plan.error });
-          const id = `job${Date.now()}`;
-          server.config.logger.info(`[i43] uv run i43 ${plan.args.join(' ')}`);
-          jobs.set(id, startJob(repo, plan.args, id));
-          send(res, 200, { ok: true, id });
-        })().catch((e: unknown) => send(res, 500, { ok: false, error: String(e) }));
-      });
       const presetDir = join(repo, 'config', 'presets');
       server.middlewares.use('/api/presets', (req, res) => {
         const id = decodeURIComponent((req.url ?? '').replace(/^\//, '').split('?')[0]);
@@ -384,12 +230,6 @@ export function simApi(): Plugin {
           }
           send(res, 405, { error: 'GET, POST nebo DELETE /api/presets/<id>' });
         })().catch((e: unknown) => send(res, 500, { ok: false, error: String(e) }));
-      });
-      server.middlewares.use('/api/jobs', (req, res) => {
-        const id = (req.url ?? '').replace(/^\//, '').split('?')[0];
-        const job = jobs.get(id);
-        if (!job) return send(res, 404, { error: 'neznámá úloha' });
-        send(res, 200, job);
       });
     },
   };

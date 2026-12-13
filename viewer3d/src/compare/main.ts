@@ -1,15 +1,14 @@
 import '@fontsource-variable/overpass';
 import * as Plot from '@observablehq/plot';
 import './compare.css';
-import { timeParts } from './analysis';
-import { busTripRows } from './reliability';
+import { busTripRows, timeParts } from './helpers';
 import type { ExperimentData, ExperimentIndexEntry, ProfileSeries, SummaryRow } from './types';
 
 /**
- * Clean dark-mode comparison dashboard for the I/43 Lažany → Lipůvka microsimulation.
- * Always anchors S0 (baseline signal) vs S9 (underpass) using the presentation colour
- * palette (slate #7E8FA6 vs terracotta #E05A22), with dedicated tabs for signal timing
- * variants, congestion causes, and sensitivity analysis.
+ * Přehledný tmavý srovnávací dashboard pro mikrosimulaci I/43 Lažany → Lipůvka.
+ * Vždy ukotvuje porovnání S0 (výchozí semafor) vs. S9 (podchod) v prezentační
+ * barevné paletě (břidlicová #7E8FA6 vs. terakotová #E05A22), se samostatnými
+ * záložkami pro varianty řízení semaforu, příčiny kolon a citlivostní analýzu.
  */
 
 const BASE = './experiments/';
@@ -28,7 +27,7 @@ const PLOT_STYLE = {
   overflow: 'visible',
 };
 
-/** Presentation palette adapted for dark mode: S0 = slate, S9 = terracotta everywhere. */
+/** Prezentační barevná paleta upravená pro tmavý režim: S0 = břidlicová, S9 = terakotová všude. */
 const COLORS: Record<string, string> = {
   S0: '#7e8fa6',
   S9: '#e05a22',
@@ -146,9 +145,10 @@ let availableTabs: { tab: ViewTab; entry: ExperimentIndexEntry }[] = [];
 let activeTabId = 'main';
 let activeData: ExperimentData | null = null;
 let enabledScenarios = new Set<string>();
-let morningMode: 'travel_s' | 'congested_m' = 'travel_s';
-let busMode: 'travel' | 'lost' = 'travel';
-let relMode: 'percentiles' | 'parts' = 'percentiles';
+// Přepínače metrik v jednotlivých kartách dashboardu:
+let morningMode: 'travel_s' | 'congested_m' = 'travel_s'; // profil rána: doba průjezdu vs. kolona [m]
+let busMode: 'travel' | 'lost' = 'travel'; // autobusy: celková doba jízdy vs. zpoždění v koloně
+let relMode: 'percentiles' | 'parts' = 'percentiles'; // spolehlivost: P50/P85/P95 vs. rozklad času
 
 // ------------------------------------------------------------------ rendering helpers
 
@@ -193,9 +193,11 @@ function legendRow(ids: string[]): HTMLElement {
   return wrap;
 }
 
-function widthOf(host: HTMLElement, fallback = 580): number {
-  const w = host.clientWidth;
-  return w > 260 ? w : fallback;
+function mountPlot(host: HTMLElement, fallback: number, render: (width: number) => Element): void {
+  requestAnimationFrame(() => {
+    const w = host.clientWidth;
+    host.replaceChildren(render(w > 260 ? w : fallback));
+  });
 }
 
 // ------------------------------------------------------------------ KPI row
@@ -207,10 +209,11 @@ function renderKpis(data: ExperimentData, ids: string[]): HTMLElement {
   const compareLabel =
     target === 'S9' ? 'podchod proti semaforu' : `${tinyOf(target)} proti ${tinyOf(base)}`;
 
+  // Horní řada 4 hlavních KPI karet (srovnání základního scénáře S0 proti cílovému S9)
   const kpiSpec = [
     {
       label: 'Průměrný průjezd auta',
-      metric: 'mean_travel_time_s',
+      metric: 'mean_travel_time_s', // celková doba průjezdu auta vč. čekání před Lažany [s → min]
       scale: 1 / 60,
       unit: 'min',
       digits: 1,
@@ -219,7 +222,7 @@ function renderKpis(data: ExperimentData, ids: string[]): HTMLElement {
     },
     {
       label: 'Průměrný průjezd autobusu',
-      metric: 'bus_travel_time_s',
+      metric: 'bus_travel_time_s', // průměrná doba průjezdu autobusů IDS JMK vč. zastávek [s → min]
       scale: 1 / 60,
       unit: 'min',
       digits: 1,
@@ -228,7 +231,7 @@ function renderKpis(data: ExperimentData, ids: string[]): HTMLElement {
     },
     {
       label: 'Propustnost koridoru',
-      metric: 'throughput_vph',
+      metric: 'throughput_vph', // kolik vozidel projede celým úsekem za hodinu [voz/h]
       scale: 1,
       unit: 'voz/h',
       digits: 0,
@@ -237,7 +240,7 @@ function renderKpis(data: ExperimentData, ids: string[]): HTMLElement {
     },
     {
       label: 'Nejpomalejších 5 % cest (P95)',
-      metric: 'travel_time_p95_s',
+      metric: 'travel_time_p95_s', // 95. percentil doby průjezdu – ukazatel spolehlivosti [s → min]
       scale: 1 / 60,
       unit: 'min',
       digits: 1,
@@ -322,68 +325,64 @@ function renderCarBusCard(data: ExperimentData, ids: string[]): HTMLElement {
   }
 
   const maxV = Math.max(...rows.map((r) => r.high), 10);
-  const draw = () => {
-    const w = widthOf(host, 560);
-    host.replaceChildren(
-      Plot.plot({
-        width: w,
-        height: Math.max(250, ids.length * 46 + 90),
-        marginLeft: 118,
-        marginRight: 78,
-        marginTop: 18,
-        marginBottom: 38,
-        style: PLOT_STYLE,
-        x: {
-          label: 'průměrná doba průjezdu [min]',
-          domain: [0, maxV * 1.2],
-          grid: true,
-        },
-        y: { label: null, domain: ids.map(tinyOf) },
-        fy: { label: null, domain: ['Auta', 'Autobusy'] },
-        color: { domain: ids, range: ids.map(colorOf) },
-        marks: [
-          Plot.barX(rows, {
-            x: 'mean',
-            y: 'label',
-            fy: 'group',
-            fill: 'scenario',
-            rx: 4,
-            tip: {
-              ...TIP_STYLE,
-              format: {
-                x: (d: number) => `${fmt(d, 1)} min`,
-                y: true,
-                fill: false,
-                fy: true,
-              },
+  mountPlot(host, 560, (width) =>
+    Plot.plot({
+      width,
+      height: Math.max(250, ids.length * 46 + 90),
+      marginLeft: 118,
+      marginRight: 78,
+      marginTop: 18,
+      marginBottom: 38,
+      style: PLOT_STYLE,
+      x: {
+        label: 'průměrná doba průjezdu [min]',
+        domain: [0, maxV * 1.2],
+        grid: true,
+      },
+      y: { label: null, domain: ids.map(tinyOf) },
+      fy: { label: null, domain: ['Auta', 'Autobusy'] },
+      color: { domain: ids, range: ids.map(colorOf) },
+      marks: [
+        Plot.barX(rows, {
+          x: 'mean',
+          y: 'label',
+          fy: 'group',
+          fill: 'scenario',
+          rx: 4,
+          tip: {
+            ...TIP_STYLE,
+            format: {
+              x: (d: number) => `${fmt(d, 1)} min`,
+              y: true,
+              fill: false,
+              fy: true,
             },
-          }),
-          Plot.ruleY(rows, {
-            x1: 'low',
-            x2: 'high',
-            y: 'label',
-            fy: 'group',
-            stroke: INK,
-            strokeWidth: 1.6,
-            strokeOpacity: 0.8,
-          }),
-          Plot.text(rows, {
-            x: 'high',
-            y: 'label',
-            fy: 'group',
-            text: (d) => `${fmt(d.mean, 1)} min`,
-            dx: 7,
-            textAnchor: 'start',
-            fill: INK,
-            fontWeight: 600,
-            fontSize: 11.5,
-          }),
-          Plot.ruleX([0], { stroke: GRID }),
-        ],
-      }),
-    );
-  };
-  requestAnimationFrame(draw);
+          },
+        }),
+        Plot.ruleY(rows, {
+          x1: 'low',
+          x2: 'high',
+          y: 'label',
+          fy: 'group',
+          stroke: INK,
+          strokeWidth: 1.6,
+          strokeOpacity: 0.8,
+        }),
+        Plot.text(rows, {
+          x: 'high',
+          y: 'label',
+          fy: 'group',
+          text: (d) => `${fmt(d.mean, 1)} min`,
+          dx: 7,
+          textAnchor: 'start',
+          fill: INK,
+          fontWeight: 600,
+          fontSize: 11.5,
+        }),
+        Plot.ruleX([0], { stroke: GRID }),
+      ],
+    }),
+  );
   return card;
 }
 
@@ -439,86 +438,82 @@ function renderMorningCard(data: ExperimentData, ids: string[]): HTMLElement {
   }
 
   const maxY = Math.max(...pts.map((p) => p.high), 5);
-  const draw = () => {
-    const w = widthOf(host, 560);
-    host.replaceChildren(
-      Plot.plot({
-        width: w,
-        height: 310,
-        marginLeft: 54,
-        marginRight: 18,
-        marginTop: 14,
-        marginBottom: 38,
-        style: PLOT_STYLE,
-        x: {
-          label: 'čas ráno',
-          domain: [360, 600],
-          ticks: [360, 390, 420, 450, 480, 510, 540, 570, 600],
-          tickFormat: clockLabel,
-        },
-        y: {
-          label: isQueue ? 'délka kolony [m]' : 'doba průjezdu [min]',
-          domain: [0, maxY * 1.1],
-          grid: true,
-        },
-        color: { domain: ids, range: ids.map(colorOf) },
-        marks: [
-          Plot.rect([{ x1: 390, x2: 495, y1: 0, y2: maxY * 1.1 }], {
-            x1: 'x1',
-            x2: 'x2',
-            y1: 'y1',
-            y2: 'y2',
-            fill: '#ffffff',
-            fillOpacity: 0.035,
-          }),
-          ...ids.map((id) =>
-            Plot.areaY(
-              pts.filter((p) => p.scenario === id),
-              {
-                x: 't',
-                y1: 'low',
-                y2: 'high',
-                fill: colorOf(id),
-                fillOpacity: 0.16,
-              },
-            ),
-          ),
-          Plot.lineY(pts, {
-            x: 't',
-            y: 'mean',
-            stroke: 'scenario',
-            z: 'scenario',
-            strokeWidth: 2.5,
-            curve: 'monotone-x',
-          }),
-          Plot.dot(pts, {
-            x: 't',
-            y: 'mean',
-            fill: 'scenario',
-            r: 2.8,
-            tip: {
-              ...TIP_STYLE,
-              format: {
-                x: (d: number) => clockLabel(d),
-                y: (d: number) => (isQueue ? `${fmtInt(d)} m` : `${fmt(d, 1)} min`),
-                fill: (s: string) => nameOf(s),
-              },
+  mountPlot(host, 560, (width) =>
+    Plot.plot({
+      width,
+      height: 310,
+      marginLeft: 54,
+      marginRight: 18,
+      marginTop: 14,
+      marginBottom: 38,
+      style: PLOT_STYLE,
+      x: {
+        label: 'čas ráno',
+        domain: [360, 600],
+        ticks: [360, 390, 420, 450, 480, 510, 540, 570, 600],
+        tickFormat: clockLabel,
+      },
+      y: {
+        label: isQueue ? 'délka kolony [m]' : 'doba průjezdu [min]',
+        domain: [0, maxY * 1.1],
+        grid: true,
+      },
+      color: { domain: ids, range: ids.map(colorOf) },
+      marks: [
+        Plot.rect([{ x1: 390, x2: 495, y1: 0, y2: maxY * 1.1 }], {
+          x1: 'x1',
+          x2: 'x2',
+          y1: 'y1',
+          y2: 'y2',
+          fill: '#ffffff',
+          fillOpacity: 0.035,
+        }),
+        ...ids.map((id) =>
+          Plot.areaY(
+            pts.filter((p) => p.scenario === id),
+            {
+              x: 't',
+              y1: 'low',
+              y2: 'high',
+              fill: colorOf(id),
+              fillOpacity: 0.16,
             },
-          }),
-          Plot.text([{ x: 492, y: maxY * 1.04, text: 'špička 6:30–8:15' }], {
-            x: 'x',
-            y: 'y',
-            text: 'text',
-            textAnchor: 'end',
-            fill: INK_DIM,
-            fontSize: 10.5,
-            fontStyle: 'italic',
-          }),
-        ],
-      }),
-    );
-  };
-  requestAnimationFrame(draw);
+          ),
+        ),
+        Plot.lineY(pts, {
+          x: 't',
+          y: 'mean',
+          stroke: 'scenario',
+          z: 'scenario',
+          strokeWidth: 2.5,
+          curve: 'monotone-x',
+        }),
+        Plot.dot(pts, {
+          x: 't',
+          y: 'mean',
+          fill: 'scenario',
+          r: 2.8,
+          tip: {
+            ...TIP_STYLE,
+            format: {
+              x: (d: number) => clockLabel(d),
+              y: (d: number) => (isQueue ? `${fmtInt(d)} m` : `${fmt(d, 1)} min`),
+              fill: (s: string) => nameOf(s),
+            },
+          },
+        }),
+        Plot.text([{ x: 492, y: maxY * 1.04, text: 'špička 6:30–8:15' }], {
+          x: 'x',
+          y: 'y',
+          text: 'text',
+          textAnchor: 'end',
+          fill: INK_DIM,
+          fontSize: 10.5,
+          fontStyle: 'italic',
+        }),
+      ],
+    }),
+  );
   return card;
 }
 
@@ -567,104 +562,100 @@ function renderBusCard(data: ExperimentData, ids: string[]): HTMLElement {
   const line313 = all.filter((r) => r.line === '313');
   const maxY = Math.max(...all.map((r) => r.high), 5);
 
-  const draw = () => {
-    const w = widthOf(host, 680);
-    host.replaceChildren(
-      Plot.plot({
-        width: w,
-        height: 330,
-        marginLeft: 50,
-        marginRight: 18,
-        marginTop: 14,
-        marginBottom: 38,
-        style: PLOT_STYLE,
-        x: {
-          label: 'čas vjezdu autobusu do úseku (GTFS IDS JMK)',
-          domain: [358, 502],
-          ticks: [360, 390, 420, 450, 480, 500],
-          tickFormat: clockLabel,
-        },
-        y: {
-          label: isLost ? 'zpoždění v koloně [min]' : 'doba průjezdu úsekem [min]',
-          domain: [0, maxY * 1.12],
-          grid: true,
-        },
-        color: { domain: ids, range: ids.map(colorOf) },
-        marks: [
-          Plot.rect([{ x1: 390, x2: 495, y1: 0, y2: maxY * 1.12 }], {
-            x1: 'x1',
-            x2: 'x2',
-            y1: 'y1',
-            y2: 'y2',
-            fill: '#ffffff',
-            fillOpacity: 0.035,
-          }),
-          ...ids.map((id) =>
-            Plot.areaY(
-              line301.filter((p) => p.scenario === id),
-              {
-                x: 't',
-                y1: 'low',
-                y2: 'high',
-                fill: colorOf(id),
-                fillOpacity: 0.16,
-              },
-            ),
+  mountPlot(host, 680, (width) =>
+    Plot.plot({
+      width,
+      height: 330,
+      marginLeft: 50,
+      marginRight: 18,
+      marginTop: 14,
+      marginBottom: 38,
+      style: PLOT_STYLE,
+      x: {
+        label: 'čas vjezdu autobusu do úseku (GTFS IDS JMK)',
+        domain: [358, 502],
+        ticks: [360, 390, 420, 450, 480, 500],
+        tickFormat: clockLabel,
+      },
+      y: {
+        label: isLost ? 'zpoždění v koloně [min]' : 'doba průjezdu úsekem [min]',
+        domain: [0, maxY * 1.12],
+        grid: true,
+      },
+      color: { domain: ids, range: ids.map(colorOf) },
+      marks: [
+        Plot.rect([{ x1: 390, x2: 495, y1: 0, y2: maxY * 1.12 }], {
+          x1: 'x1',
+          x2: 'x2',
+          y1: 'y1',
+          y2: 'y2',
+          fill: '#ffffff',
+          fillOpacity: 0.035,
+        }),
+        ...ids.map((id) =>
+          Plot.areaY(
+            line301.filter((p) => p.scenario === id),
+            {
+              x: 't',
+              y1: 'low',
+              y2: 'high',
+              fill: colorOf(id),
+              fillOpacity: 0.16,
+            },
           ),
-          Plot.lineY(line301, {
-            x: 't',
-            y: 'mean',
-            stroke: 'scenario',
-            z: 'scenario',
-            strokeWidth: 2.5,
-            curve: 'monotone-x',
-          }),
-          Plot.dot(line301, {
-            x: 't',
-            y: 'mean',
-            fill: 'scenario',
-            stroke: '#161b22',
-            strokeWidth: 1.2,
-            r: 4.2,
-            tip: {
-              ...TIP_STYLE,
-              format: {
-                x: (d: number) => `linka 301 · ${clockLabel(d)}`,
-                y: (d: number) => `${fmt(d, 1)} min`,
-                fill: (s: string) => nameOf(s),
-              },
+        ),
+        Plot.lineY(line301, {
+          x: 't',
+          y: 'mean',
+          stroke: 'scenario',
+          z: 'scenario',
+          strokeWidth: 2.5,
+          curve: 'monotone-x',
+        }),
+        Plot.dot(line301, {
+          x: 't',
+          y: 'mean',
+          fill: 'scenario',
+          stroke: '#161b22',
+          strokeWidth: 1.2,
+          r: 4.2,
+          tip: {
+            ...TIP_STYLE,
+            format: {
+              x: (d: number) => `linka 301 · ${clockLabel(d)}`,
+              y: (d: number) => `${fmt(d, 1)} min`,
+              fill: (s: string) => nameOf(s),
             },
-          }),
-          Plot.dot(line313, {
-            x: 't',
-            y: 'mean',
-            fill: 'scenario',
-            stroke: '#161b22',
-            strokeWidth: 1.2,
-            symbol: 'diamond',
-            r: 5.2,
-            tip: {
-              ...TIP_STYLE,
-              format: {
-                x: (d: number) => `linka 313 · ${clockLabel(d)}`,
-                y: (d: number) => `${fmt(d, 1)} min`,
-                fill: (s: string) => nameOf(s),
-              },
+          },
+        }),
+        Plot.dot(line313, {
+          x: 't',
+          y: 'mean',
+          fill: 'scenario',
+          stroke: '#161b22',
+          strokeWidth: 1.2,
+          symbol: 'diamond',
+          r: 5.2,
+          tip: {
+            ...TIP_STYLE,
+            format: {
+              x: (d: number) => `linka 313 · ${clockLabel(d)}`,
+              y: (d: number) => `${fmt(d, 1)} min`,
+              fill: (s: string) => nameOf(s),
             },
-          }),
-          Plot.text([{ x: 492, y: maxY * 1.05, text: '● linka 301   ◆ linka 313' }], {
-            x: 'x',
-            y: 'y',
-            text: 'text',
-            textAnchor: 'end',
-            fill: INK_DIM,
-            fontSize: 11,
-          }),
-        ],
-      }),
-    );
-  };
-  requestAnimationFrame(draw);
+          },
+        }),
+        Plot.text([{ x: 492, y: maxY * 1.05, text: '● linka 301   ◆ linka 313' }], {
+          x: 'x',
+          y: 'y',
+          text: 'text',
+          textAnchor: 'end',
+          fill: INK_DIM,
+          fontSize: 11,
+        }),
+      ],
+    }),
+  );
 
   // Compact table of key morning trips of line 301
   const keyClocks = ['06:23', '06:53', '07:13', '07:18', '07:43', '08:13'];
@@ -758,51 +749,48 @@ function renderReliabilityCard(data: ExperimentData, ids: string[]): HTMLElement
     body.insertBefore(leg, host);
 
     const maxX = Math.max(...parts.map((p) => p.to), 10);
-    const draw = () => {
-      const w = widthOf(host, 540);
-      host.replaceChildren(
-        Plot.plot({
-          width: w,
-          height: Math.max(220, ids.length * 46 + 64),
-          marginLeft: 118,
-          marginRight: 20,
-          marginTop: 12,
-          marginBottom: 38,
-          style: PLOT_STYLE,
-          x: { label: 'průměrná doba průjezdu [min]', domain: [0, maxX * 1.08], grid: true },
-          y: { label: null, domain: ids.map(tinyOf) },
-          color: { domain: partOrder, range: partColors },
-          marks: [
-            Plot.barX(parts, {
-              x1: 'from',
-              x2: 'to',
-              y: 'label',
-              fill: 'part',
-              tip: {
-                ...TIP_STYLE,
-                format: {
-                  x1: false,
-                  x2: false,
-                  fill: true,
-                  y: true,
-                },
-                channels: { doba: (d) => `${fmt(d.value, 1)} min` },
+    mountPlot(host, 540, (width) =>
+      Plot.plot({
+        width,
+        height: Math.max(220, ids.length * 46 + 64),
+        marginLeft: 118,
+        marginRight: 20,
+        marginTop: 12,
+        marginBottom: 38,
+        style: PLOT_STYLE,
+        x: { label: 'průměrná doba průjezdu [min]', domain: [0, maxX * 1.08], grid: true },
+        y: { label: null, domain: ids.map(tinyOf) },
+        color: { domain: partOrder, range: partColors },
+        marks: [
+          Plot.barX(parts, {
+            x1: 'from',
+            x2: 'to',
+            y: 'label',
+            fill: 'part',
+            tip: {
+              ...TIP_STYLE,
+              format: {
+                x1: false,
+                x2: false,
+                fill: true,
+                y: true,
               },
-            }),
-            Plot.ruleX([0], { stroke: GRID }),
-          ],
-        }),
-      );
-    };
-    requestAnimationFrame(draw);
+              channels: { doba: (d) => `${fmt(d.value, 1)} min` },
+            },
+          }),
+          Plot.ruleX([0], { stroke: GRID }),
+        ],
+      }),
+    );
     return card;
   }
 
   body.insertBefore(legendRow(ids), host);
+  // Percentily spolehlivosti doby průjezdu pro bodový graf (karta Spolehlivost)
   const statsDef: [string, string][] = [
-    ['travel_time_p50_s', 'Medián (P50)'],
-    ['travel_time_p85_s', '85 % cest (P85)'],
-    ['travel_time_p95_s', 'Nejhorších 5 % (P95)'],
+    ['travel_time_p50_s', 'Medián (P50)'], // 50 % jízd je kratších než tato doba
+    ['travel_time_p85_s', '85 % cest (P85)'], // 85 % jízd je kratších
+    ['travel_time_p95_s', 'Nejhorších 5 % (P95)'], // časová rezerva pro špičkové zpoždění
   ];
   const pts: { stat: string; scenario: string; mean: number; low: number; high: number }[] = [];
   for (const [m, label] of statsDef) {
@@ -820,62 +808,58 @@ function renderReliabilityCard(data: ExperimentData, ids: string[]): HTMLElement
     }
   }
   const maxX = Math.max(...pts.map((p) => p.high), 10);
-  const draw = () => {
-    const w = widthOf(host, 540);
-    host.replaceChildren(
-      Plot.plot({
-        width: w,
-        height: 270,
-        marginLeft: 132,
-        marginRight: 52,
-        marginTop: 12,
-        marginBottom: 38,
-        style: PLOT_STYLE,
-        x: { label: 'doba průjezdu [min]', domain: [0, maxX * 1.14], grid: true },
-        y: { label: null, domain: statsDef.map(([, l]) => l) },
-        color: { domain: ids, range: ids.map(colorOf) },
-        marks: [
-          Plot.link(
-            statsDef.map(([, stat]) => {
-              const vs = pts.filter((p) => p.stat === stat).map((p) => p.mean);
-              return { stat, min: Math.min(...vs), max: Math.max(...vs) };
-            }),
-            { x1: 'min', x2: 'max', y1: 'stat', y2: 'stat', stroke: GRID, strokeWidth: 3 },
-          ),
-          Plot.ruleY(pts, { x1: 'low', x2: 'high', y: 'stat', stroke: 'scenario', strokeWidth: 2 }),
-          Plot.dot(pts, {
+  mountPlot(host, 540, (width) =>
+    Plot.plot({
+      width,
+      height: 270,
+      marginLeft: 132,
+      marginRight: 52,
+      marginTop: 12,
+      marginBottom: 38,
+      style: PLOT_STYLE,
+      x: { label: 'doba průjezdu [min]', domain: [0, maxX * 1.14], grid: true },
+      y: { label: null, domain: statsDef.map(([, l]) => l) },
+      color: { domain: ids, range: ids.map(colorOf) },
+      marks: [
+        Plot.link(
+          statsDef.map(([, stat]) => {
+            const vs = pts.filter((p) => p.stat === stat).map((p) => p.mean);
+            return { stat, min: Math.min(...vs), max: Math.max(...vs) };
+          }),
+          { x1: 'min', x2: 'max', y1: 'stat', y2: 'stat', stroke: GRID, strokeWidth: 3 },
+        ),
+        Plot.ruleY(pts, { x1: 'low', x2: 'high', y: 'stat', stroke: 'scenario', strokeWidth: 2 }),
+        Plot.dot(pts, {
+          x: 'mean',
+          y: 'stat',
+          fill: 'scenario',
+          stroke: '#161b22',
+          strokeWidth: 1.5,
+          r: 6.5,
+          tip: {
+            ...TIP_STYLE,
+            format: {
+              x: (d: number) => `${fmt(d, 1)} min`,
+              y: true,
+              fill: (s: string) => nameOf(s),
+            },
+          },
+        }),
+        Plot.text(
+          pts.filter((p) => p.scenario === 'S0' || p.scenario === 'S9'),
+          {
             x: 'mean',
             y: 'stat',
+            text: (d) => `${fmt(d.mean, 1)}`,
+            dy: -12,
             fill: 'scenario',
-            stroke: '#161b22',
-            strokeWidth: 1.5,
-            r: 6.5,
-            tip: {
-              ...TIP_STYLE,
-              format: {
-                x: (d: number) => `${fmt(d, 1)} min`,
-                y: true,
-                fill: (s: string) => nameOf(s),
-              },
-            },
-          }),
-          Plot.text(
-            pts.filter((p) => p.scenario === 'S0' || p.scenario === 'S9'),
-            {
-              x: 'mean',
-              y: 'stat',
-              text: (d) => `${fmt(d.mean, 1)}`,
-              dy: -12,
-              fill: 'scenario',
-              fontWeight: 700,
-              fontSize: 11,
-            },
-          ),
-        ],
-      }),
-    );
-  };
-  requestAnimationFrame(draw);
+            fontWeight: 700,
+            fontSize: 11,
+          },
+        ),
+      ],
+    }),
+  );
   return card;
 }
 
@@ -888,9 +872,10 @@ function renderMetricsTableCard(data: ExperimentData, ids: string[]): HTMLElemen
   );
 
   const base = data.meta.baseline ?? ids[0];
+  // Řádky přehledové tabulky provozních ukazatelů (klíče odpovídají RunMetrics v metrics.py)
   const rowsSpec = [
     {
-      key: 'mean_travel_time_s',
+      key: 'mean_travel_time_s', // celková průměrná doba průjezdu vč. fronty před Lažany
       label: 'Průměrný průjezd (celkem)',
       sub: 'vč. čekání před Lažany',
       scale: 1 / 60,
@@ -899,7 +884,7 @@ function renderMetricsTableCard(data: ExperimentData, ids: string[]): HTMLElemen
       lowerBetter: true,
     },
     {
-      key: 'mean_travel_time_road_s',
+      key: 'mean_travel_time_road_s', // čistá doba jízdy na modelovaném úseku P0–P8
       label: 'Doba jízdy na silnici',
       sub: 'jen úsek Lažany–Lipůvka',
       scale: 1 / 60,
@@ -908,7 +893,7 @@ function renderMetricsTableCard(data: ExperimentData, ids: string[]): HTMLElemen
       lowerBetter: true,
     },
     {
-      key: 'bus_travel_time_s',
+      key: 'bus_travel_time_s', // průměrný průjezd spojů IDS JMK vč. zastávek
       label: 'Průměrný průjezd autobusu',
       sub: 'linky IDS JMK',
       scale: 1 / 60,
@@ -917,7 +902,7 @@ function renderMetricsTableCard(data: ExperimentData, ids: string[]): HTMLElemen
       lowerBetter: true,
     },
     {
-      key: 'throughput_vph',
+      key: 'throughput_vph', // propustnost koridoru [voz/h]
       label: 'Propustnost koridoru',
       sub: 'vozidel za hodinu',
       scale: 1,
@@ -926,7 +911,7 @@ function renderMetricsTableCard(data: ExperimentData, ids: string[]): HTMLElemen
       lowerBetter: false,
     },
     {
-      key: 'max_queue_length_m',
+      key: 'max_queue_length_m', // nejdelší zaznamenaná kolona na úseku [m]
       label: 'Nejdelší kolona v úseku',
       sub: 'špičkové maximum',
       scale: 1,
@@ -935,7 +920,7 @@ function renderMetricsTableCard(data: ExperimentData, ids: string[]): HTMLElemen
       lowerBetter: true,
     },
     {
-      key: 'stops_per_vehicle',
+      key: 'stops_per_vehicle', // průměrný počet zastavení (v == 0) na 1 vozidlo
       label: 'Zastavení na vozidlo',
       sub: 'průměrný počet stop-and-go',
       scale: 1,
@@ -944,7 +929,7 @@ function renderMetricsTableCard(data: ExperimentData, ids: string[]): HTMLElemen
       lowerBetter: true,
     },
     {
-      key: 'ped_wait_mean_s.P6',
+      key: 'ped_wait_mean_s.P6', // průměrné čekání chodců před přechodem / podchodem P6 [s]
       label: 'Čekání chodců u P6',
       sub: 'průměr u semaforu / podchodu',
       scale: 1,
@@ -1066,51 +1051,47 @@ function renderSensitivityView(data: ExperimentData): HTMLElement {
     },
   ]);
 
-  const draw = () => {
-    const w = widthOf(host, 960);
-    host.replaceChildren(
-      Plot.plot({
-        width: w,
-        height: Math.max(360, items.length * 42 + 64),
-        marginLeft: 260,
-        marginRight: 40,
-        marginTop: 18,
-        marginBottom: 42,
-        style: PLOT_STYLE,
-        x: {
-          label: 'rozdíl průměrné doby průjezdu: Podchod (S9) − Semafor (S0) [min]',
-          domain: [minVal - 2, Math.max(1, maxVal + 1.5)],
-          grid: true,
-        },
-        y: { label: null, domain: items.map((x) => x.label) },
-        color: { domain: ['low', 'high'], range: ['#5ba4e5', '#e05a22'] },
-        marks: [
-          Plot.ruleX([0], { stroke: INK, strokeWidth: 1.5, strokeOpacity: 0.7 }),
-          Plot.ruleX([baseDiff], { stroke: INK_DIM, strokeDasharray: '4,4', strokeWidth: 1.4 }),
-          Plot.barX(bars, {
-            x1: 'x1',
-            x2: 'x2',
-            y: 'label',
-            fill: 'side',
-            rx: 4,
-            tip: {
-              ...TIP_STYLE,
-              format: { x1: false, x2: false, fill: false, y: true },
-              channels: { rozdíl: (d) => `${fmt(d.val, 1)} min` },
-            },
-          }),
-          Plot.dot(
-            items.flatMap((x) => [
-              { label: x.label, x: x.low, side: 'low' },
-              { label: x.label, x: x.high, side: 'high' },
-            ]),
-            { x: 'x', y: 'label', fill: 'side', stroke: '#161b22', strokeWidth: 1.5, r: 5 },
-          ),
-        ],
-      }),
-    );
-  };
-  requestAnimationFrame(draw);
+  mountPlot(host, 960, (width) =>
+    Plot.plot({
+      width,
+      height: Math.max(360, items.length * 42 + 64),
+      marginLeft: 260,
+      marginRight: 40,
+      marginTop: 18,
+      marginBottom: 42,
+      style: PLOT_STYLE,
+      x: {
+        label: 'rozdíl průměrné doby průjezdu: Podchod (S9) − Semafor (S0) [min]',
+        domain: [minVal - 2, Math.max(1, maxVal + 1.5)],
+        grid: true,
+      },
+      y: { label: null, domain: items.map((x) => x.label) },
+      color: { domain: ['low', 'high'], range: ['#5ba4e5', '#e05a22'] },
+      marks: [
+        Plot.ruleX([0], { stroke: INK, strokeWidth: 1.5, strokeOpacity: 0.7 }),
+        Plot.ruleX([baseDiff], { stroke: INK_DIM, strokeDasharray: '4,4', strokeWidth: 1.4 }),
+        Plot.barX(bars, {
+          x1: 'x1',
+          x2: 'x2',
+          y: 'label',
+          fill: 'side',
+          rx: 4,
+          tip: {
+            ...TIP_STYLE,
+            format: { x1: false, x2: false, fill: false, y: true },
+            channels: { rozdíl: (d) => `${fmt(d.val, 1)} min` },
+          },
+        }),
+        Plot.dot(
+          items.flatMap((x) => [
+            { label: x.label, x: x.low, side: 'low' },
+            { label: x.label, x: x.high, side: 'high' },
+          ]),
+          { x: 'x', y: 'label', fill: 'side', stroke: '#161b22', strokeWidth: 1.5, r: 5 },
+        ),
+      ],
+    }),
+  );
   wrap.append(card);
   return wrap;
 }

@@ -1,4 +1,4 @@
-/** Data of the comparison page (``i43 report build`` → public/experiments/*.json). */
+/** Datové struktury srovnávací stránky (``i43 report build`` → public/experiments/*.json). */
 
 export interface ExperimentIndexEntry {
   name: string;
@@ -10,81 +10,60 @@ export interface ExperimentIndexEntry {
   file: string;
 }
 
+/** Metadata jedné metriky z report.py (jednotka, přepočet a směr zlepšení). */
 export interface MetricInfo {
-  label: string;
-  unit: string;
-  scale: number;
-  lower_better: boolean;
-  note: string;
+  label: string; // český název metriky pro grafy a tabulky
+  unit: string; // zobrazovaná jednotka po přepočtu (např. min, m, voz/h)
+  scale: number; // násobitel pro převod ze surových SI hodnot (např. 1/60 pro s → min)
+  lower_better: boolean; // true = nižší hodnota je lepší (doba průjezdu, kolona)
+  note: string; // krátké vysvětlení rozsahu měření
 }
 
+/** Souhrn jedné metriky pro jeden scénář přes všechny replikace (seedy). */
 export interface SummaryRow {
-  variant: string;
-  metric: string;
-  mean: number | null;
-  ci_low: number | null;
-  ci_high: number | null;
-  n: number;
+  variant: string; // kód scénáře / varianty (např. S0, S9, S11:10)
+  metric: string; // klíč metriky z RunMetrics (např. mean_travel_time_s)
+  mean: number | null; // výběrový průměr v původních jednotkách (s, m, voz/h…)
+  ci_low: number | null; // dolní mez 95% intervalu spolehlivosti
+  ci_high: number | null; // horní mez 95% intervalu spolehlivosti
+  n: number; // počet platných replikací (seedů)
 }
 
+/** Párový rozdíl (other − baseline) počítaný nad stejnými seedy (pro zvýraznění v tabulce KPI). */
 export interface PairedRow {
-  metric: string;
-  base: number | null;
-  other_value: number | null;
-  other: string;
-  diff: number | null;
-  diff_low: number | null;
-  diff_high: number | null;
-  n: number;
+  metric: string; // klíč metriky z RunMetrics
+  base: number | null; // průměr základního scénáře (typicky S0)
+  other_value: number | null; // průměr porovnávaného scénáře (např. S9)
+  other: string; // kód porovnávaného scénáře
+  diff: number | null; // průměrný párový rozdíl other − base (záporný = úspora času)
+  diff_low: number | null; // dolní mez 95% IS rozdílu (pokud < 0 i diff_high < 0 → statisticky významné)
+  diff_high: number | null; // horní mez 95% IS rozdílu
+  n: number; // počet párovaných běhů
 }
 
+/** Časový průběh jedné veličiny po 10min oknech (graf „Průběh ranní špičky“). */
 export interface ProfileSeries {
-  mean: (number | null)[];
-  low: (number | null)[];
-  high: (number | null)[];
-  seeds: Record<string, (number | null)[]>;
+  mean: (number | null)[]; // průměr přes seedy v každém 10min okně
+  low: (number | null)[]; // dolní okraj 95% pásu spolehlivosti
+  high: (number | null)[]; // horní okraj 95% pásu spolehlivosti
+  seeds: Record<string, (number | null)[]>; // průběhy jednotlivých seedů
 }
 
 export type ScenarioProfiles = { clock: string[] } & Record<string, ProfileSeries | string[]>;
 
-export interface ValidationRow {
-  clock: string;
-  ref_min: number;
-  restricted_km: number;
-  model_min: number | null;
-  model_low: number | null;
-  model_high: number | null;
-  diff_min: number | null;
-}
-
-export interface ValidationStats {
-  bins: number;
-  bias_min: number | null;
-  rmse_min: number | null;
-  corr: number | null;
-  peak_model: string;
-  peak_ref: string;
-  peak_model_min: number | null;
-  peak_ref_min: number | null;
-  onset_model: string;
-  onset_ref: string;
-  end_model: string;
-  end_ref: string;
-  threshold_min: number;
-}
-
+/** Jeden řádek citlivostní analýzy (tornádový graf na záložce „Citlivost modelu“). */
 export interface SensitivityRow {
-  key: string;
-  label: string;
-  level: 'base' | 'low' | 'high';
-  value: string;
-  metric: string;
-  base: number | null;
-  alt: number | null;
-  diff: number | null;
-  diff_low: number | null;
-  diff_high: number | null;
-  n: number;
+  key: string; // klíč testovaného parametru (nebo "base" pro výchozí nastavení)
+  label: string; // český popis předpokladu zobrazený na ose Y tornádového grafu
+  level: 'base' | 'low' | 'high'; // úroveň parametru: výchozí / nízká / vysoká krajní hodnota
+  value: string; // konkrétní hodnota parametru v daném případu
+  metric: string; // sledovaná metrika (v grafu se používá mean_travel_time_s)
+  base: number | null; // průměr se semaforem (S0) při tomto nastavení
+  alt: number | null; // průměr s podchodem (S9) při tomto nastavení
+  diff: number | null; // rozdíl alt − base [s] (v grafu přepočten na minuty)
+  diff_low: number | null; // dolní mez 95% IS rozdílu
+  diff_high: number | null; // horní mez 95% IS rozdílu
+  n: number; // počet replikací
 }
 
 export interface ExperimentData {
@@ -107,23 +86,5 @@ export interface ExperimentData {
   paired: PairedRow[];
   runs: Record<string, number | string | null>[];
   profiles: Record<string, ScenarioProfiles>;
-  reference: { clock: string; delay_min: number; restricted_km: number }[];
-  validation: ValidationRow[];
-  validation_stats: ValidationStats[];
   sensitivity: SensitivityRow[];
-  /** `i43 sweep`: scenario × intensity × metric (raw units, × metrics[...].scale to show) */
-  sweep?: SweepRow[];
-}
-
-export interface SweepRow {
-  scenario: string;
-  vph: number;
-  metric: string;
-  mean: number | null;
-  ci_low: number | null;
-  ci_high: number | null;
-  n: number;
-  diff: number | null;
-  diff_low: number | null;
-  diff_high: number | null;
 }

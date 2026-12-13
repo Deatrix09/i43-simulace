@@ -1,9 +1,9 @@
-"""Cellular automaton rules: Nagel–Schreckenberg, two-lane changes/zip, and grade cap."""
+"""Pravidla celulárního automatu: Nagel–Schreckenberg, dva pruhy/zip a omezení ve stoupání."""
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
@@ -17,7 +17,6 @@ IntArray = NDArray[np.int64]
 FloatArray = NDArray[np.float64]
 BoolArray = NDArray[np.bool_]
 
-InitMode = Literal["random", "uniform", "jam"]
 FREE_GAP = 1_000_000
 RIGHT, LEFT = 0, 1
 NO_CAP = math.inf
@@ -27,180 +26,29 @@ Rounding = Literal["stochastic", "nearest"]
 # ========================================================================= Nagel–Schreckenberg
 
 
-@dataclass(frozen=True, slots=True)
-class NaSchParams:
-    """Parameters of the homogeneous NaSch automaton (ring)."""
-
-    vmax: int
-    p_slowdown: float
-
-    def __post_init__(self) -> None:
-        if self.vmax < 1:
-            raise ValueError("vmax must be >= 1 cell/step")
-        if not 0.0 <= self.p_slowdown <= 1.0:
-            raise ValueError("p_slowdown must be in [0, 1]")
-
-
 def accelerate(v: IntArray, vmax: IntArray | int) -> IntArray:
-    """Rule 1: ``v = min(v + 1, vmax)`` [cells/step]."""
+    """Pravidlo 1: ``v = min(v + 1, vmax)`` [buňky/krok]."""
     return np.minimum(v + 1, vmax)
 
 
-def gaps_ring(x: IntArray, length_cells: IntArray, road_cells: int) -> IntArray:
-    """Free cells in front of each vehicle on a closed ring."""
-    if x.size == 0:
-        return np.empty(0, dtype=np.int64)
-    leader_x = np.roll(x, -1)
-    leader_len = np.roll(length_cells, -1)
-    gap: IntArray = np.mod(leader_x - leader_len - x, road_cells).astype(np.int64)
-    return gap
-
-
 def brake_to_gap(v: IntArray, gap: IntArray) -> IntArray:
-    """Rule 2: ``v = min(v, gap)`` [cells/step]."""
+    """Pravidlo 2: ``v = min(v, gap)`` [buňky/krok]."""
     return np.minimum(v, gap)
 
 
 def randomize(v: IntArray, p: FloatArray | float, rng: np.random.Generator) -> IntArray:
-    """Rule 3: reduce speed by 1 with probability ``p`` (always draws ``v.size`` uniforms)."""
+    """Pravidlo 3: sníží rychlost o 1 s pstí ``p`` (vždy losuje ``v.size`` čísel)."""
     slow = rng.random(v.size) < p
     return np.where(slow, np.maximum(v - 1, 0), v)
 
 
 def move(x: IntArray, v: IntArray) -> IntArray:
-    """Rule 4: ``x = x + v`` [cells]."""
+    """Pravidlo 4: ``x = x + v`` [buňky]."""
     return x + v
 
 
-def init_ring(
-    n_vehicles: int,
-    road_cells: int,
-    rng: np.random.Generator,
-    mode: InitMode = "random",
-    v0: int = 0,
-) -> tuple[IntArray, IntArray]:
-    """Initial head cells and speeds of one-cell vehicles on a closed ring."""
-    if not 0 <= n_vehicles <= road_cells:
-        raise ValueError("need 0 <= n_vehicles <= road_cells")
-    if mode == "random":
-        x = np.sort(rng.choice(road_cells, size=n_vehicles, replace=False))
-    elif mode == "uniform":
-        x = np.floor(np.arange(n_vehicles) * road_cells / max(n_vehicles, 1))
-    elif mode == "jam":
-        x = np.arange(n_vehicles)
-    else:  # pragma: no cover
-        raise ValueError(f"unknown init mode {mode!r}")
-    return x.astype(np.int64), np.full(n_vehicles, v0, dtype=np.int64)
-
-
-def step_ring(
-    x: IntArray, v: IntArray, road_cells: int, params: NaSchParams, rng: np.random.Generator
-) -> tuple[IntArray, IntArray, IntArray]:
-    """One synchronous NaSch update on a closed single-lane ring."""
-    ones = np.ones_like(x)
-    v = accelerate(v, params.vmax)
-    v = brake_to_gap(v, gaps_ring(x, ones, road_cells))
-    v = randomize(v, params.p_slowdown, rng)
-    x_new = np.mod(move(x, v), road_cells)
-    order = np.argsort(x_new, kind="stable")
-    return x_new[order], v[order], order
-
-
-@dataclass
-class RingHistory:
-    """Recorded evolution of a closed-ring simulation."""
-
-    road_cells: int
-    x: IntArray = field(repr=False)
-    v: IntArray = field(repr=False)
-
-    @property
-    def n_steps(self) -> int:
-        """Number of recorded steps."""
-        return int(self.x.shape[0])
-
-    @property
-    def n_vehicles(self) -> int:
-        """Number of vehicles on the ring."""
-        return int(self.x.shape[1])
-
-    @property
-    def density(self) -> float:
-        """Density [veh/cell]."""
-        return self.n_vehicles / self.road_cells
-
-    def flow_per_step(self) -> FloatArray:
-        """Global flow per step: ``Σ v / road_cells`` [veh/step]."""
-        return self.v.sum(axis=1) / self.road_cells
-
-    def speed_grid(self) -> NDArray[np.int8]:
-        """Space-time speed grid ``(steps, cells)`` (-1 = empty)."""
-        grid = np.full((self.n_steps, self.road_cells), -1, dtype=np.int8)
-        rows = np.repeat(np.arange(self.n_steps), self.n_vehicles)
-        grid[rows, self.x.ravel()] = self.v.ravel().astype(np.int8)
-        return grid
-
-
-def simulate_ring(
-    x0: IntArray,
-    v0: IntArray,
-    road_cells: int,
-    params: NaSchParams,
-    steps: int,
-    rng: np.random.Generator,
-    record_from: int = 0,
-) -> RingHistory:
-    """Run ``steps`` ring updates and record states from ``record_from``."""
-    if not 0 <= record_from <= steps:
-        raise ValueError("need 0 <= record_from <= steps")
-    n = x0.size
-    ids = np.arange(n)
-    x, v = x0.astype(np.int64), v0.astype(np.int64)
-    xs = np.empty((steps - record_from, n), dtype=np.int64)
-    vs = np.empty((steps - record_from, n), dtype=np.int64)
-    for k in range(steps):
-        x, v, order = step_ring(x, v, road_cells, params, rng)
-        ids = ids[order]
-        if k >= record_from:
-            r = k - record_from
-            xs[r, ids] = x
-            vs[r, ids] = v
-    return RingHistory(road_cells=road_cells, x=xs, v=vs)
-
-
-def mean_flow_ring(
-    n_vehicles: int,
-    road_cells: int,
-    params: NaSchParams,
-    steps: int,
-    warmup_steps: int,
-    rng: np.random.Generator,
-    init: InitMode = "random",
-) -> float:
-    """Time-averaged flow [veh/step] on a ring after warm-up."""
-    if n_vehicles == 0:
-        return 0.0
-    x, v = init_ring(n_vehicles, road_cells, rng, mode=init)
-    total = 0
-    for k in range(warmup_steps + steps):
-        x, v, _ = step_ring(x, v, road_cells, params, rng)
-        if k >= warmup_steps:
-            total += int(v.sum())
-    return total / (steps * road_cells)
-
-
-def deterministic_flow(density: FloatArray, vmax: int) -> FloatArray:
-    """Analytic NaSch flow for ``p = 0``: ``min(ρ·vmax, 1 − ρ)`` [veh/step]."""
-    return np.minimum(density * vmax, 1.0 - density)
-
-
-def exact_flow_vmax1(density: FloatArray, p_slowdown: float) -> FloatArray:
-    """Exact NaSch flow for ``vmax = 1`` [veh/step]."""
-    return 0.5 * (1.0 - np.sqrt(1.0 - 4.0 * (1.0 - p_slowdown) * density * (1.0 - density)))
-
-
 def gaps_open(x: IntArray, length_cells: IntArray, blocked_cells: IntArray) -> IntArray:
-    """Free cells ahead of each vehicle on an open lane, bounded by leaders and obstacles."""
+    """Volné buňky před každým vozidlem v otevřeném pruhu omezené vozidly a překážkami."""
     n = x.size
     gap = np.full(n, FREE_GAP, dtype=np.int64)
     if n == 0:
@@ -226,18 +74,18 @@ def step_open(
     blocked_cells: IntArray,
     rng: np.random.Generator,
 ) -> tuple[IntArray, IntArray]:
-    """One synchronous NaSch update of a single open lane."""
+    """Jeden synchronní krok modelu NaSch pro jeden otevřený pruh."""
     v = accelerate(v, vmax)
     v = brake_to_gap(v, gaps_open(x, length_cells, blocked_cells))
     v = randomize(v, p, rng)
     return move(x, v), v
 
 
-# ========================================================================= two lanes & merge
+# ===================================================================== dva pruhy a řazení
 
 
 class MergeStrategy(StrEnum):
-    """Driver behaviour at the end of the climbing lane."""
+    """Chování řidičů na konci stoupacího pruhu."""
 
     ZIP = "zip"
     EARLY = "early"
@@ -245,7 +93,7 @@ class MergeStrategy(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class LaneChangeParams:
-    """Lane-change rule parameters (Rickert et al. 1996)."""
+    """Parametry pravidel změny pruhu (Rickert et al. 1996)."""
 
     rule_set: Literal["asymmetric", "symmetric"]
     lookahead_extra_cells: int
@@ -255,7 +103,7 @@ class LaneChangeParams:
 
 @dataclass(frozen=True, slots=True)
 class MergeParams:
-    """Geometry of the climbing lane and merge zone in cells."""
+    """Geometrie stoupacího pruhu a zóny řazení v buňkách."""
 
     strategy: MergeStrategy
     lane_start_cell: int
@@ -284,7 +132,7 @@ class MergeParams:
         cut_in_cells: int = 0,
         zip_merge_cells: int | None = None,
     ) -> MergeParams:
-        """Compute mandatory / no-entry / cut-in cell thresholds from strategy."""
+        """Spočítá prahy buněk pro povinné řazení, zákaz vjezdu a předbíhání."""
         if strategy is MergeStrategy.EARLY:
             if early_merge_cells is None:
                 raise ValueError("early merge needs merge.early_merge_distance_m")
@@ -299,13 +147,13 @@ class MergeParams:
 
     @property
     def cut_in_start(self) -> int:
-        """First cell where cut-in drivers force their way right."""
+        """První buňka, odkud si předbíhající řidiči vynucují zařazení vpravo."""
         return self.mandatory_from_cell if self.cut_in_from_cell < 0 else self.cut_in_from_cell
 
 
 @dataclass(frozen=True, slots=True)
 class OtherLaneGaps:
-    """Gaps towards the other lane (−1 = side-by-side overlap)."""
+    """Mezery vůči druhému pruhu (−1 = boční překryv)."""
 
     ahead: IntArray
     back: IntArray
@@ -321,7 +169,7 @@ def other_lane_gaps(
     v_o: IntArray,
     obstacle_cell: int | None = None,
 ) -> OtherLaneGaps:
-    """Gaps of vehicles ``(x, length)`` towards sorted other-lane vehicles ``(x_o, length_o)``."""
+    """Mezery vozidel ``(x, length)`` vůči seřazeným vozidlům ``(x_o, length_o)`` vedle."""
     rear = x - length + 1
     if x_o.size == 0:
         ahead = np.full(x.size, FREE_GAP, dtype=np.int64)
@@ -362,7 +210,7 @@ def _own_gaps(x: IntArray, length: IntArray, obstacle_cell: int | None) -> IntAr
 
 @dataclass(frozen=True, slots=True)
 class LaneChangeStats:
-    """Lane changes performed in one sub-step."""
+    """Změny jízdního pruhu provedené v jednom podkroku."""
 
     to_left: int
     to_right: int
@@ -373,7 +221,7 @@ class LaneChangeStats:
 def entry_lane(
     fleet: Fleet, i: int, lane_start_cell: int, prefer_right: bool
 ) -> tuple[int, int | None]:
-    """Choose lane at P2 for single-lane head ``i`` and return ``(lane, blocking_cell)``."""
+    """Zvolí pruh u P2 pro vozidlo ``i`` z jednopruhu a vrátí ``(lane, blocking_cell)``."""
     x, length, lane = fleet.head_cell, fleet.length_cells, fleet.lane
     rear = x - length + 1
     ahead = x > x[i]
@@ -407,7 +255,7 @@ def lane_change_step(
     admits: BoolArray | None = None,
     keep_right: BoolArray | None = None,
 ) -> LaneChangeStats:
-    """Apply one two-pass lane-change sub-step (L→R then R→L) to ``fleet`` in place."""
+    """Provede dvoufázový podkrok změny pruhu (L→P, pak P→L) nad ``fleet`` na místě."""
     n = fleet.size
     u_right = rng.random(n)
     u_left = rng.random(n)
@@ -485,12 +333,12 @@ def lane_change_step(
     )
 
 
-# ========================================================================= grade cap
+# =================================================================== omezení ve stoupání
 
 
 @dataclass(frozen=True, slots=True)
 class GradeParams:
-    """Climb speed parameters of heavy vehicles."""
+    """Parametry rychlosti těžkých vozidel ve stoupání."""
 
     climb_cells: tuple[int, int]
     climb_kinds: frozenset[VehicleKind]
@@ -513,7 +361,7 @@ class GradeParams:
 
 
 def draw_climb_speed_kmh(kind: VehicleKind, params: GradeParams, rng: np.random.Generator) -> float:
-    """Draw sustainable climb speed [km/h] (always draws 2 uniforms for stream stability)."""
+    """Vylosuje udržitelnou rychlost ve stoupání [km/h] (vždy 2 rovnoměrné tahy)."""
     u_loaded, u_speed = rng.random(2)
     if kind not in params.climb_kinds:
         return NO_CAP
@@ -523,7 +371,7 @@ def draw_climb_speed_kmh(kind: VehicleKind, params: GradeParams, rng: np.random.
 
 
 def climb_cap_cells(climb_speed_kmh: float, cell_length_m: float, time_step_s: float) -> float:
-    """Fractional climb cap [cells/step] (``inf`` stays ``inf``)."""
+    """Desetinné omezení ve stoupání [buňky/krok] (``inf`` zůstává ``inf``)."""
     if math.isinf(climb_speed_kmh):
         return NO_CAP
     return units.kmh_to_cells_per_step(climb_speed_kmh, cell_length_m, time_step_s)
@@ -532,7 +380,7 @@ def climb_cap_cells(climb_speed_kmh: float, cell_length_m: float, time_step_s: f
 def round_cap(
     cap_cells: NDArray[np.float64], rounding: Rounding, u: NDArray[np.float64]
 ) -> NDArray[np.int64]:
-    """Convert fractional caps to integer v_max [cells/step] (min. 1)."""
+    """Převede desetinná omezení na celočíselné v_max [buňky/krok] (min. 1)."""
     if rounding == "nearest":
         out = np.floor(cap_cells + 0.5)
     else:
@@ -548,7 +396,7 @@ def apply_climb_cap(
     params: GradeParams,
     rng: np.random.Generator,
 ) -> NDArray[np.bool_]:
-    """Lower ``vmax`` in place for capped vehicles on the climb; return affected mask."""
+    """Sníží ``vmax`` na místě pro omezená vozidla ve stoupání; vrátí jejich masku."""
     u = rng.random(vmax.size)
     a, b = params.climb_cells
     on = (head_cell >= a) & (head_cell < b) & np.isfinite(cap_cells)

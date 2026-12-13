@@ -4,7 +4,7 @@ import { PRESET_LABELS, type CameraPreset } from '../camera/controls';
 import type { ColorMode } from '../scene/vehicles';
 import { describeRun } from '../scenarioLabels';
 
-/** Actions the panel can trigger (implemented by the app). */
+/** Akce, které může ovládací panel vyvolat (implementuje aplikace). */
 export interface PanelActions {
   selectRun(id: string): void;
   togglePlay(): void;
@@ -34,12 +34,12 @@ export interface PanelState {
   view: CameraPreset;
 }
 
-/** Default vertical exaggeration of the terrain and road (the climb reads better at 1,5×). */
+/** Výchozí svislé převýšení terénu a silnice (stoupání je při 1,5× lépe čitelné). */
 export const DEFAULT_EXAGGERATION = 1.5;
 
 /**
- * Control panel (lil-gui), from the most used down: run, playback, camera; view settings,
- * simulation (added by SimPanel) and export are folded away.
+ * Ovládací panel (lil-gui) řazený od nejpoužívanějšího: běh, přehrávání, kamera;
+ * nastavení zobrazení, simulace (přidávaná třídou SimPanel) a export jsou sbalené.
  */
 export class Panel {
   readonly gui: GUI;
@@ -153,12 +153,12 @@ export class Panel {
     this.recCtrl.name(rec ? '⏹ zastavit nahrávání' : '⏺ nahrávat WebM');
   }
 
-  /** Clear Czech scenario names (hides seed unless the same scenario has multiple runs). */
+  /** Srozumitelné české názvy scénářů (skrývá seed, pokud stejný scénář nemá více běhů). */
   static runOptions(runs: RunIndexEntry[]): Record<string, string> {
     return Object.fromEntries(runs.map((r) => [describeRun(r, runs), r.id]));
   }
 
-  /** Replace the list of runs (after a new simulation) and select `current`. */
+  /** Nahradí seznam běhů (po nové simulaci) a vybere `current`. */
   setRuns(runs: RunIndexEntry[], current: string): void {
     this.state.run = current;
     this.runCtrl = this.runCtrl
