@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
@@ -11,7 +12,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from i43sim import units
-from i43sim.vehicles import Fleet, VehicleKind
+from i43sim.vehicles import TRAIT_ZIP_LEFT, Fleet, VehicleKind
 
 IntArray = NDArray[np.int64]
 FloatArray = NDArray[np.float64]
@@ -202,6 +203,7 @@ def other_lane_gaps(
 
 
 def _own_gaps(x: IntArray, length: IntArray, obstacle_cell: int | None) -> IntArray:
+    """Volné buňky před každým vozidlem ve vlastním pruhu včetně případné překážky."""
     gap = np.full(x.size, FREE_GAP, dtype=np.int64)
     if x.size > 1:
         gap[:-1] = x[1:] - length[1:] - x[:-1]
@@ -230,10 +232,12 @@ def entry_lane(
     straddle = ahead & (rear < lane_start_cell)
 
     def leader_rear(target: int) -> int | None:
+        """Zadní buňka nejbližšího vozidla vpředu v cílovém pruhu (nebo překážejícího v P2)."""
         r = rear[ahead & ((lane == target) | straddle)]
         return int(r.min()) if r.size else None
 
     def fits(block: int | None) -> bool:
+        """Vrátí True, pokud se celé vozidlo ``i`` vejde za začátek pruhu P2 před ``block``."""
         return block is None or block - lane_start_cell >= int(length[i])
 
     preferred, alternate = (RIGHT, LEFT) if prefer_right else (LEFT, RIGHT)
@@ -338,6 +342,100 @@ def lane_change_step(
         mandatory=int(mandatory.sum()),
         cut_ins=int(cut_ins.sum()),
     )
+
+
+class ZipController:
+    """Řízení zipového řazení 1:1 (``merge.zip_compliance``) a evidence průjezdů zúžením."""
+
+    def __init__(
+        self,
+        merge: MergeParams | None,
+        compliance: float,
+        vmax_lookback_max: int,
+        rng: np.random.Generator,
+    ) -> None:
+        self.merge = merge
+        self.compliance = compliance
+        self._lookback_max = vmax_lookback_max
+        self._rng = rng
+        self._decision: dict[int, bool] = {}
+
+    @property
+    def active(self) -> bool:
+        """True, pokud je zapnuto zipové řazení 1:1."""
+        return (
+            self.merge is not None
+            and self.compliance > 0
+            and self.merge.strategy is MergeStrategy.ZIP
+        )
+
+    def _complies(self, fleet: Fleet, i: int) -> bool:
+        """Vrátí (a pro vozidlo zapamatuje), zda řidič ``i`` dodržuje pravidlo zipu 1:1."""
+        vid = int(fleet.vid[i])
+        decided = self._decision.get(vid)
+        if decided is None:
+            decided = bool(self._rng.random() < self.compliance)
+            self._decision[vid] = decided
+        return decided
+
+    def admits(self, fleet: Fleet) -> BoolArray | None:
+        """Booleovská maska vozidel v pravém pruhu ochotných pustit vozidlo zleva."""
+        if not self.active:
+            return None
+        assert self.merge is not None
+        m = self.merge
+        admits = np.ones(fleet.size, dtype=bool)
+        right = np.flatnonzero(fleet.lane == RIGHT)
+        lo = m.cut_in_start - self._lookback_max - 1
+        for k, i in enumerate(right.tolist()):
+            if not (lo <= int(fleet.head_cell[i]) < m.lane_end_cell):
+                continue
+            came_left = bool(int(fleet.trait[i]) & TRAIT_ZIP_LEFT)
+            leader_left = k + 1 < right.size and bool(
+                int(fleet.trait[int(right[k + 1])]) & TRAIT_ZIP_LEFT
+            )
+            if came_left or leader_left or not self._complies(fleet, i):
+                admits[i] = False
+        return admits
+
+    def blocks(self, fleet: Fleet) -> list[int]:
+        """Buňka v pravém pruhu blokovaná pro vytvoření mezery před čekajícím zipem."""
+        if not self.active:
+            return []
+        assert self.merge is not None
+        m = self.merge
+        waiting = np.flatnonzero((fleet.lane == LEFT) & (fleet.head_cell >= m.mandatory_from_cell))
+        if waiting.size == 0:
+            return []
+        w = int(waiting[-1])
+        rear = int(fleet.head_cell[w] - fleet.length_cells[w] + 1)
+        right = np.flatnonzero(fleet.lane == RIGHT)
+        behind = right[fleet.head_cell[right] < rear]
+        if behind.size == 0:
+            return []
+        i = int(behind[-1])
+        ahead = right[fleet.head_cell[right] > fleet.head_cell[i]]
+        if int(fleet.trait[i]) & TRAIT_ZIP_LEFT or (
+            ahead.size and int(fleet.trait[int(ahead[0])]) & TRAIT_ZIP_LEFT
+        ):
+            return []
+        gap = rear - int(fleet.head_cell[i]) - 1
+        if gap < int(fleet.speed[i]):
+            return []
+        return [rear] if self._complies(fleet, i) else []
+
+    def record_passes(
+        self, t_s: float, fleet: Fleet, x_new: IntArray, on_pass: Callable[[float, bool], None]
+    ) -> None:
+        """Zaznamená průjezdy koncem stoupacího pruhu a vyčistí stav rozhodnutí."""
+        if self.merge is None:
+            return
+        end = self.merge.lane_end_cell
+        passed = np.flatnonzero((fleet.lane == RIGHT) & (fleet.head_cell < end) & (x_new >= end))
+        for j in passed[np.argsort(-x_new[passed], kind="stable")]:
+            from_left = bool(int(fleet.trait[int(j)]) & TRAIT_ZIP_LEFT)
+            on_pass(t_s, from_left)
+            self._decision.pop(int(fleet.vid[int(j)]), None)
 
 
 # =================================================================== omezení ve stoupání

@@ -9,6 +9,7 @@ MS_PER_KMH = 1000.0 / SECONDS_PER_HOUR
 
 
 def _check_positive(value: float, name: str) -> None:
+    """Ověří, že fyzikální parametr ``name`` je kladný."""
     if value <= 0:
         raise ValueError(f"{name} must be positive, got {value}")
 

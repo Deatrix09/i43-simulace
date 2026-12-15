@@ -3,20 +3,28 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict
 
+import i43sim
 from i43sim import units
 from i43sim.support.config import DATA_DIR, PROJECT_ROOT, load_inputs, load_road_data
 from i43sim.vehicles import Fleet
+
+if TYPE_CHECKING:
+    from i43sim.events import Access, Crossing, PedestrianSignal
+    from i43sim.support.config import SimulationConfig
+    from i43sim.support.schemas import InputsData, RoadData
+    from i43sim.vehicles import VehicleKind, VehicleType
 
 FORMAT_NAME: Final = "i43sim-run"
 FORMAT_VERSION: Final = 3
@@ -370,6 +378,151 @@ def read_occupancy(directory: Path) -> dict[str, NDArray[Any]]:
     """Načte soubor ``occupancy.npz``."""
     with np.load(directory / FILES["occupancy"]) as data:
         return {k: data[k] for k in data.files}
+
+
+def build_time_profile(
+    start_clock: str,
+    t_end_s: float,
+    free_flow_s: float,
+    cell_m: float,
+    exits: list[tuple[float, float]],
+    timeseries: dict[str, NDArray[np.float64]],
+    red_intervals: list[tuple[float, float]],
+    bin_s: float = 600.0,
+) -> pd.DataFrame:
+    """Sestaví průběh běhu v časových oknech zarovnaných na hodiny (celé okno)."""
+    start = units.clock_to_s(start_clock)
+    first = math.floor(start / bin_s) * bin_s - start
+    n_bins = math.ceil((t_end_s - first) / bin_s)
+    edges = first + np.arange(n_bins + 1) * bin_s
+    ex = np.array(exits, dtype=np.float64).reshape(-1, 2)
+    idx = np.digitize(ex[:, 0], edges) - 1 if ex.size else np.empty(0, dtype=np.int64)
+    tidx = np.digitize(timeseries["t_s"], edges) - 1
+    rows = []
+    nan = float("nan")
+    for b in range(n_bins):
+        a0, a1 = edges[b], edges[b + 1]
+        sel = ex[idx == b, 1] if ex.size else np.empty(0)
+        m = tidx == b
+        q, eq = timeseries["queue_m"][m], timeseries["entry_queue"][m]
+        red = sum(max(0.0, min(e, a1) - max(s, a0)) for s, e in red_intervals)
+        # Sloupce časové řady po 10min oknech
+        # (ukládá se do experimentu -> graf „Průběh ranní špičky“)
+        rows.append(
+            {
+                "t_s": float(a0),  # začátek časového okna [s od startu simulace]
+                "clock": units.s_to_clock(start + a0)[:5],  # reálný čas okna (HH:MM)
+                "n": int(sel.size),  # počet vozidel projetých v tomto okně
+                "travel_s": float(sel.mean()) if sel.size else nan,  # průměrný průjezd [s]
+                "delay_s": float(sel.mean() - free_flow_s) if sel.size else nan,  # zdržení
+                "travel_p95_s": float(np.percentile(sel, 95)) if sel.size else nan,  # P95 [s]
+                "queue_m": float(q.mean()) if q.size else nan,  # průměrná kolona v úseku [m]
+                "queue_max_m": float(q.max()) if q.size else nan,  # max. kolona v okně [m]
+                "entry_queue": float(eq.mean()) if eq.size else nan,  # fronta před Lažany
+                "congested_m": float((q + eq * cell_m).mean()) if q.size else nan,  # celk.
+                "red_share": red / bin_s,  # podíl červené na semaforu v okně [0..1]
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def build_pedestrians_table(crossings: list[Crossing]) -> pd.DataFrame:
+    """Sestaví tabulku všech skupin chodců z daného běhu."""
+    rows = [
+        (g.crossing, c.s_m, g.t_arrive_s, g.t_start_s, g.t_end_s, g.size, g.direction, g.source)
+        for c in crossings
+        for g in c.all_groups()
+    ]
+    df = pd.DataFrame(rows, columns=list(PEDESTRIAN_COLUMNS))
+    return (
+        df.sort_values("t_arrive_s", kind="stable")
+        .reset_index(drop=True)
+        .astype(PEDESTRIAN_COLUMNS)
+    )
+
+
+def build_events_table(
+    events: list[tuple[float, str, float, str]],
+    signal: PedestrianSignal | None,
+    signal_s_m: float | None,
+) -> pd.DataFrame:
+    """Sestaví tabulku událostí semaforu, autobusů a odbočování z daného běhu."""
+    rows = list(events)
+    if signal is not None and signal_s_m is not None:
+        rows += [(t, "button_press", signal_s_m, "") for t in signal.presses]
+        for a, b in signal.red_intervals:
+            rows += [(a, "red_start", signal_s_m, ""), (b, "red_end", signal_s_m, "")]
+    df = pd.DataFrame(rows, columns=list(EVENT_COLUMNS))
+    return df.sort_values("t_s", kind="stable").reset_index(drop=True).astype(EVENT_COLUMNS)
+
+
+def build_export_meta(
+    cfg: SimulationConfig,
+    road_data: RoadData,
+    inputs: InputsData,
+    *,
+    scenario_id: str,
+    label: str,
+    seed: int,
+    cell_m: float,
+    dt: float,
+    n_steps: int,
+    n_cells: int,
+    n_lanes: int,
+    road_length_m: float,
+    types: dict[VehicleKind, VehicleType],
+    accesses: list[Access],
+    crossings: list[Crossing],
+) -> ExportMeta:
+    """Sestaví metadata jednoho běhu pro soubor ``meta.json``."""
+    return ExportMeta(
+        created_utc=datetime.now(UTC),
+        i43sim_version=i43sim.__version__,
+        scenario_id=scenario_id,
+        label=label,
+        seed=seed,
+        cell_length_m=cell_m,
+        time_step_s=dt,
+        start_clock=cfg.window.start_clock,
+        warmup_s=cfg.window.warmup_s,
+        duration_s=cfg.window.duration_s,
+        n_steps=n_steps,
+        n_cells=n_cells,
+        n_lanes=n_lanes,
+        road_length_m=road_length_m,
+        polyline=[
+            PolylinePoint(code=p.code, s_m=p.s_m, lat=p.lat, lon=p.lon, z_m=p.z_m, kind=p.kind)
+            for p in sorted(road_data.points, key=lambda p: p.s_m)
+            if p.in_model
+        ],
+        segments=[
+            SegmentMeta(
+                code=s.code,
+                s_start_m=s.s_start_m,
+                s_end_m=s.s_end_m,
+                lanes=s.lanes,
+                speed_limit_kmh=float(s.speed_limit_kmh),
+            )
+            for s in road_data.segments
+        ],
+        signal_s_m=road_data.point(cfg.signal.point).s_m if cfg.signal.enabled else None,
+        bus_stops_s_m=[s.s_m for s in inputs.buses.stops],
+        vehicle_types=[
+            VehicleTypeMeta(
+                code=int(k), name=k.data_name, length_m=t.length_m, length_cells=t.length_cells
+            )
+            for k, t in sorted(types.items())
+        ],
+        accesses=[
+            AccessMeta(name=a.name, label=a.label, side=a.side, s_m=a.s_m, parking=a.parking)
+            for a in accesses
+        ],
+        crossings=[
+            CrossingMeta(code=c.code, kind=c.kind, s_m=c.s_m, width_m=c.width_m) for c in crossings
+        ],
+        files=dict(FILES),
+        config=cfg.model_dump(mode="json"),
+    )
 
 
 # ========================================================================= 3D viewer export

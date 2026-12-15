@@ -112,6 +112,7 @@ def build_demand(
         profile = DemandProfile(QUARTER_S, (demand.constant_vph * demand.scale,), 0.0)
 
     def to_kinds(shares: dict[str, float]) -> dict[VehicleKind, float]:
+        """Převede názvy typů vozidel ze vstupních dat na výčet :class:`VehicleKind`."""
         return {VehicleKind.from_data_name(k): v for k, v in shares.items()}
 
     if demand.mix == "profile":
@@ -497,6 +498,7 @@ class OncomingStream:
     next_t_s: float = -math.inf
 
     def _advance_from(self, t0: float) -> float:
+        """Navzorkuje čas dalšího protijedoucího vozidla po čase ``t0`` metodou ředění."""
         lam_max = self.profile.max_rate_vph
         if lam_max <= 0:
             return math.inf

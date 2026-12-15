@@ -6,8 +6,9 @@ Jádro simulace:
     vehicles    – typy vozidel, vzorkování skladby a NumPy pole flotily
     ca          – pravidla celulárního automatu (NaSch, dva pruhy/zip, omezení ve stoupání)
     events      – procesy SimPy (příjezdy, chodecký semafor, autobusy, přechody, napojení)
+    subsystems  – řídicí subsystémy (chodci, autobusy/zálivy, vedlejší napojení)
     metrics     – jízdní doba, kolony, propustnost, zastavení a řazení na zip
-    engine      – SimulationEngine propojující události SimPy a kroky CA
+    engine      – SimulationEngine propojující události SimPy, subsystémy a kroky CA
 
 Podpůrné moduly (``i43sim.support``):
     schemas     – Pydantic schémata pro data/usek.json a data/vstupy.json

@@ -106,6 +106,7 @@ def queue_ranges(
 def _queue_extent(
     first: int, last: int, head: IntArray, length: IntArray, cell_m: float
 ) -> tuple[float, float]:
+    """Vrátí ``(poloha_čela_m, délka_kolony_m)`` pro rozsah vozidel ``first..last``."""
     rear_cell = int(head[first] - length[first] + 1)
     front_cell = int(head[last])
     return (front_cell + 1) * cell_m, (front_cell - rear_cell + 1) * cell_m
@@ -123,6 +124,7 @@ class ZipOrder:
 
 
 def _mean_or_nan(values: Sequence[float]) -> float:
+    """Vrátí aritmetický průměr hodnot, nebo ``NaN`` pro prázdnou posloupnost."""
     return float(np.mean(values)) if values else float("nan")
 
 
@@ -259,6 +261,7 @@ class MetricsCollector:
         self._max_entry = max(self._max_entry, entry_queue)
 
     def _queue_cause(self, members: list[int], head_s: float) -> str:
+        """Určí zónu vzniku kolony (dědí se z vozidel předchozího kroku, jinak dle čela)."""
         for v in reversed(members):
             zone = self._zone_of_vid.get(v)
             if zone is not None:
@@ -312,6 +315,7 @@ class MetricsCollector:
             self._climb[row] += (float(speed[m].sum()), float(m.sum()))
 
     def _climb_kmh(self, row: int) -> float:
+        """Průměrná rychlost ve stoupání [km/h] pro řádek ``row`` (0 = zpomalená, 1 = ostatní)."""
         total, n = self._climb[row]
         if n == 0:
             return float("nan")

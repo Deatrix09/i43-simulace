@@ -97,6 +97,7 @@ def vmax_map_for(
 
 
 def _normalise(shares: dict[VehicleKind, float]) -> dict[VehicleKind, float]:
+    """Normalizuje slovník nezáporných vah typů vozidel tak, aby dal součet 1."""
     total = sum(shares.values())
     if total <= 0 or any(v < 0 for v in shares.values()):
         raise ValueError("shares must be non-negative with a positive sum")
@@ -152,10 +153,12 @@ class VehicleMix:
 
 
 def _ints() -> IntArray:
+    """Vytvoří prázdné celočíselné pole ``int64`` pro výchozí atributy flotily."""
     return np.empty(0, dtype=np.int64)
 
 
 def _floats() -> FloatArray:
+    """Vytvoří prázdné desetinné pole ``float64`` pro výchozí atributy flotily."""
     return np.empty(0, dtype=np.float64)
 
 
