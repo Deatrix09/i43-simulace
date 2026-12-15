@@ -2,7 +2,7 @@
 
 import pytest
 
-from i43sim.config import (
+from i43sim.support.config import (
     ScenarioConfig,
     deep_merge,
     list_scenarios,

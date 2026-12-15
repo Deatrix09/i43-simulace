@@ -13,15 +13,15 @@ from i43sim.ca import (
     MergeStrategy,
     lane_change_step,
 )
-from i43sim.config import (
+from i43sim.engine import SimulationEngine
+from i43sim.metrics import zip_order
+from i43sim.support.config import (
     load_default_config,
     load_inputs,
     load_road_data,
     load_scenario,
     scenario_variants,
 )
-from i43sim.engine import SimulationEngine
-from i43sim.metrics import zip_order
 from i43sim.vehicles import Fleet, VehicleKind, build_vehicle_types
 
 

@@ -10,8 +10,8 @@ import pandas as pd
 import pytest
 from scipy import stats
 
-from i43sim import report
-from i43sim.experiments import required_runs
+from i43sim.support import report
+from i43sim.support.experiments import required_runs
 
 
 def test_required_runs_matches_the_fhwa_formula() -> None:

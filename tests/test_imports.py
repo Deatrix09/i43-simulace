@@ -12,20 +12,20 @@ MODULES = sorted(
 )
 
 EXPECTED = {
-    "i43sim.cli",
-    "i43sim.config",
+    "i43sim.support.cli",
+    "i43sim.support.config",
     "i43sim.units",
-    "i43sim.schemas",
+    "i43sim.support.schemas",
     "i43sim.road",
     "i43sim.vehicles",
     "i43sim.ca",
     "i43sim.events",
     "i43sim.engine",
     "i43sim.metrics",
-    "i43sim.experiments",
-    "i43sim.export",
-    "i43sim.report",
-    "i43sim.catalog",
+    "i43sim.support.experiments",
+    "i43sim.support.export",
+    "i43sim.support.report",
+    "i43sim.support.catalog",
 }
 
 

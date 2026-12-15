@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.scripts]
-i43 = "i43sim.cli:app"
+i43 = "i43sim.support.cli:app"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

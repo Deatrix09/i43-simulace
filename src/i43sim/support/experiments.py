@@ -15,8 +15,9 @@ import pandas as pd
 from numpy.typing import NDArray
 from scipy import stats
 
-from i43sim.catalog import apply_sets
-from i43sim.config import (
+from i43sim.metrics import RunMetrics
+from i43sim.support.catalog import apply_sets
+from i43sim.support.config import (
     DATA_DIR,
     Variant,
     load_default_config,
@@ -25,7 +26,6 @@ from i43sim.config import (
     load_scenario,
     scenario_variants,
 )
-from i43sim.metrics import RunMetrics
 
 LONDIN_FILE: Final = DATA_DIR / "validation" / "londin2022_zdrzeni_pondeli_rano.csv"
 CONGESTED_MIN: Final = 2.0
@@ -110,29 +110,38 @@ def flat_metrics(m: RunMetrics) -> dict[str, float]:
     return out
 
 
+def precision_row(
+    label: str, samples: NDArray[np.float64], level: float, rel: float = 0.05
+) -> dict[str, float | int | str]:
+    """Řádek hlášení přesnosti (počet běhů, relativní pološířka IS, potřebný počet běhů)."""
+    ci = confidence_interval(samples, level)
+    half = (ci.high - ci.low) / 2 if ci.n > 1 else float("nan")
+    return {
+        "variant": label,
+        "runs": ci.n,
+        "rel_half_width": half / abs(ci.mean) if ci.mean else float("nan"),
+        "required_runs": required_runs(samples, level, rel),
+    }
+
+
 def precision_report(
     results: list[VariantResult], metric: str, level: float, rel: float = 0.05
 ) -> list[dict[str, float | int | str]]:
     """Relativní pološířka IS a potřebný počet běhů podle varianty pro ``metric``."""
-    out: list[dict[str, float | int | str]] = []
-    for r in results:
-        x = np.array([flat_metrics(m).get(metric, np.nan) for m in r.runs], dtype=np.float64)
-        ci = confidence_interval(x, level)
-        half = (ci.high - ci.low) / 2 if ci.n > 1 else float("nan")
-        out.append(
-            {
-                "variant": r.label,
-                "runs": ci.n,
-                "rel_half_width": half / abs(ci.mean) if ci.mean else float("nan"),
-                "required_runs": required_runs(x, level, rel),
-            }
+    return [
+        precision_row(
+            r.label,
+            np.array([flat_metrics(m).get(metric, np.nan) for m in r.runs], dtype=np.float64),
+            level,
+            rel,
         )
-    return out
+        for r in results
+    ]
 
 
 def _run_one(job: tuple[dict[str, object], int, float]) -> tuple[RunMetrics, pd.DataFrame]:
-    from i43sim.config import SimulationConfig
     from i43sim.engine import SimulationEngine
+    from i43sim.support.config import SimulationConfig
 
     cfg, seed, bin_s = job
     engine = SimulationEngine(
@@ -233,26 +242,19 @@ def sweep_table(
     by_level: dict[tuple[str, int], VariantResult], baseline: str, level: float = 0.95
 ) -> pd.DataFrame:
     """Agreguje výsledky intenzitního sweepu do jedné tabulky s párovými rozdíly."""
-    from i43sim.report import METRICS
+    from i43sim.support.report import METRICS
 
     rows = []
+    nan = float("nan")
     for (sid, vph), res in by_level.items():
         summary = summarize([res], level)
         summary = summary[summary["metric"].isin(METRICS)]
         base = by_level.get((baseline, vph))
-        diff = (
-            compare_paired(base, res, level)[["metric", "diff", "diff_low", "diff_high"]].set_index(
-                "metric"
-            )
+        diffs: dict[str, Any] = (
+            {str(d.metric): d for d in compare_paired(base, res, level).itertuples(index=False)}
             if base is not None and sid != baseline
-            else None
-        )
-        diffs: dict[str, dict[str, float]] = (
-            {str(k): {str(c): float(v) for c, v in row.items()} for k, row in diff.iterrows()}
-            if diff is not None
             else {}
         )
-        nan = float("nan")
         for r in summary.itertuples(index=False):
             d = diffs.get(str(r.metric))
             rows.append(
@@ -264,9 +266,9 @@ def sweep_table(
                     "ci_low": r.ci_low,
                     "ci_high": r.ci_high,
                     "n": r.n,
-                    "diff": float(d["diff"]) if d is not None else nan,
-                    "diff_low": float(d["diff_low"]) if d is not None else nan,
-                    "diff_high": float(d["diff_high"]) if d is not None else nan,
+                    "diff": float(d.diff) if d is not None else nan,
+                    "diff_low": float(d.diff_low) if d is not None else nan,
+                    "diff_high": float(d.diff_high) if d is not None else nan,
                 }
             )
     return pd.DataFrame(rows)
@@ -347,9 +349,7 @@ def run_sensitivity(
             cases.append((a.key, a.label, level_name, value, [f"{a.key}={value}"]))
     jobs = []
     for _, _, _, _, sets in cases:
-        b = apply_sets([base_v], [*(extra_sets or []), *sets])[0]
-        c = apply_sets([alt_v], [*(extra_sets or []), *sets])[0]
-        for v in (b, c):
+        for v in apply_sets([base_v, alt_v], [*(extra_sets or []), *sets]):
             cfg = v.config.model_dump()
             jobs += [(cfg, seed, 600.0) for seed in seeds]
     results = run_jobs(jobs, workers, progress)

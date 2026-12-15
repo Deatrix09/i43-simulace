@@ -14,7 +14,9 @@ from i43sim.ca import (
     lane_change_step,
     other_lane_gaps,
 )
-from i43sim.config import (
+from i43sim.engine import N_LANES, SimulationEngine
+from i43sim.road import build_road
+from i43sim.support.config import (
     SimulationConfig,
     deep_merge,
     load_default_config,
@@ -22,9 +24,7 @@ from i43sim.config import (
     load_inputs,
     load_road_data,
 )
-from i43sim.engine import N_LANES, SimulationEngine
-from i43sim.export import TrajectoryRecorder
-from i43sim.road import build_road
+from i43sim.support.export import TrajectoryRecorder
 from i43sim.vehicles import TRAIT_LEFT_HEAVY, Fleet, VehicleKind, build_vehicle_types
 
 

@@ -10,8 +10,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from i43sim import units
-from i43sim.config import VehicleConfig
-from i43sim.schemas import InputsData
+from i43sim.support.config import VehicleConfig
+from i43sim.support.schemas import InputsData
 
 IntArray = NDArray[np.int64]
 FloatArray = NDArray[np.float64]

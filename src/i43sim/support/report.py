@@ -12,8 +12,14 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 
-from i43sim.config import OUTPUT_DIR, PROJECT_ROOT
-from i43sim.experiments import VariantResult, compare_paired, flat_metrics, summarize
+from i43sim.support.config import OUTPUT_DIR, PROJECT_ROOT
+from i43sim.support.experiments import (
+    VariantResult,
+    compare_paired,
+    confidence_interval,
+    flat_metrics,
+    summarize,
+)
 
 EXPERIMENTS_DIR: Final = OUTPUT_DIR / "experiments"
 WEB_DIR: Final = PROJECT_ROOT / "viewer3d" / "public" / "experiments"
@@ -225,30 +231,31 @@ def _records(df: pd.DataFrame | None) -> list[dict[str, Any]]:
 
 
 def _profiles(profiles: pd.DataFrame | None, level: float) -> dict[str, Any]:
-    from i43sim.experiments import confidence_interval
-
     out: dict[str, Any] = {}
     if profiles is None or profiles.empty:
         return out
     for scenario, g in profiles.groupby("scenario", sort=False):
         clocks = sorted(g["clock"].unique())
+        by_clock = {c: grp for c, grp in g.groupby("clock")}
         sc: dict[str, Any] = {"clock": clocks}
         for col, info in PROFILE_COLUMNS.items():
             if col not in g:
                 continue
-            mean, low, high = [], [], []
-            for clock in clocks:
-                ci = confidence_interval(
-                    g.loc[g["clock"] == clock, col].to_numpy(np.float64) * info["scale"], level
-                )
-                mean.append(ci.mean)
-                low.append(ci.low)
-                high.append(ci.high)
+            scale = info["scale"]
+            cis = [
+                confidence_interval(by_clock[c][col].to_numpy(np.float64) * scale, level)
+                for c in clocks
+            ]
             seeds = {
-                str(seed): (gs.set_index("clock")[col].reindex(clocks) * info["scale"]).tolist()
+                str(seed): (gs.set_index("clock")[col].reindex(clocks) * scale).tolist()
                 for seed, gs in g.groupby("seed")
             }
-            sc[col] = {"mean": mean, "low": low, "high": high, "seeds": seeds}
+            sc[col] = {
+                "mean": [ci.mean for ci in cis],
+                "low": [ci.low for ci in cis],
+                "high": [ci.high for ci in cis],
+                "seeds": seeds,
+            }
         out[str(scenario)] = sc
     return out
 

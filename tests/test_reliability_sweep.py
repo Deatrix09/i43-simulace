@@ -10,9 +10,9 @@ import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
-from i43sim import cli
-from i43sim.experiments import VariantResult, flat_metrics
 from i43sim.metrics import MetricsCollector, QueueDefinition
+from i43sim.support import cli
+from i43sim.support.experiments import VariantResult, flat_metrics
 
 
 def _collector() -> MetricsCollector:
@@ -42,8 +42,8 @@ def test_percentiles_and_bus_trips() -> None:
 
 
 def test_engine_records_bus_trips_and_p95_profile() -> None:
-    from i43sim.config import load_inputs, load_road_data, load_scenario, scenario_variants
     from i43sim.engine import SimulationEngine
+    from i43sim.support.config import load_inputs, load_road_data, load_scenario, scenario_variants
 
     v = scenario_variants(load_scenario("S0"))[0]
     cfg = v.config.model_copy(deep=True)
@@ -90,11 +90,13 @@ def test_sweep_table_pairs_each_level_with_the_baseline() -> None:
     assert row["diff"].iloc[0] == pytest.approx(-190)
     base = t[(t["scenario"] == "S0") & (t["metric"] == "mean_delay_s")]
     assert base["diff"].isna().all()  # the baseline has no difference to itself
-    assert set(t["metric"]) <= set(__import__("i43sim.report").report.METRICS)
+    assert set(t["metric"]) <= set(
+        __import__("i43sim.support.report", fromlist=["METRICS"]).METRICS
+    )
 
 
 def test_cli_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
-    import i43sim.report as report
+    import i43sim.support.report as report
 
     saved: dict[str, Any] = {}
 

@@ -181,21 +181,23 @@ def other_lane_gaps(
             np.zeros(x.size, dtype=np.int64),
             np.full(x.size, -1, dtype=np.int64),
         )
-    rear_o = x_o - length_o + 1
-    lead = np.searchsorted(rear_o, x, side="right")
-    foll = np.searchsorted(x_o, rear, side="left") - 1
-    n_o = x_o.size
-    ahead = np.where(lead < n_o, rear_o[np.minimum(lead, n_o - 1)] - x - 1, FREE_GAP)
+    rear_other = x_o - length_o + 1
+    leader = np.searchsorted(rear_other, x, side="right")
+    follower = np.searchsorted(x_o, rear, side="left") - 1
+    n_other = x_o.size
+    ahead = np.where(
+        leader < n_other, rear_other[np.minimum(leader, n_other - 1)] - x - 1, FREE_GAP
+    )
     if obstacle_cell is not None:
         ahead = np.minimum(ahead, obstacle_cell - x - 1)
-    back = np.where(foll >= 0, rear - x_o[np.maximum(foll, 0)] - 1, FREE_GAP)
-    v_back = np.where(foll >= 0, v_o[np.maximum(foll, 0)], 0)
-    overlap = lead != foll + 1
+    back = np.where(follower >= 0, rear - x_o[np.maximum(follower, 0)] - 1, FREE_GAP)
+    v_back = np.where(follower >= 0, v_o[np.maximum(follower, 0)], 0)
+    overlap = leader != follower + 1
     return OtherLaneGaps(
         np.where(overlap, -1, ahead).astype(np.int64),
         np.where(overlap, -1, back).astype(np.int64),
         v_back.astype(np.int64),
-        np.where(foll >= 0, foll, -1).astype(np.int64),
+        np.where(follower >= 0, follower, -1).astype(np.int64),
     )
 
 
@@ -234,13 +236,13 @@ def entry_lane(
     def fits(block: int | None) -> bool:
         return block is None or block - lane_start_cell >= int(length[i])
 
-    want, other = (RIGHT, LEFT) if prefer_right else (LEFT, RIGHT)
-    b_want, b_other = leader_rear(want), leader_rear(other)
-    if fits(b_want):
-        return want, b_want
-    if fits(b_other):
-        return other, b_other
-    return want, lane_start_cell if b_want is None else min(b_want, lane_start_cell)
+    preferred, alternate = (RIGHT, LEFT) if prefer_right else (LEFT, RIGHT)
+    block_pref, block_alt = leader_rear(preferred), leader_rear(alternate)
+    if fits(block_pref):
+        return preferred, block_pref
+    if fits(block_alt):
+        return alternate, block_alt
+    return preferred, lane_start_cell if block_pref is None else min(block_pref, lane_start_cell)
 
 
 def lane_change_step(
@@ -276,36 +278,41 @@ def lane_change_step(
     mandatory = np.zeros(n, dtype=bool)
     cut_ins = np.zeros(n, dtype=bool)
     if left.size:
-        g = other_lane_gaps(x[left], length[left], x[right], length[right], v[right])
-        own = _own_gaps(x[left], length[left], end)
-        must = x[left] >= merge.mandatory_from_cell
-        early_cut = cut[left] & ~must & (x[left] >= merge.cut_in_start)
-        safe = (g.ahead > v[left] + extra) & (g.back > vmax_back[left])
-        blocked_own = own < v[left] + extra
+        gaps = other_lane_gaps(x[left], length[left], x[right], length[right], v[right])
+        own_gap = _own_gaps(x[left], length[left], end)
+        must_merge = x[left] >= merge.mandatory_from_cell
+        early_cut = cut[left] & ~must_merge & (x[left] >= merge.cut_in_start)
+        safe = (gaps.ahead > v[left] + extra) & (gaps.back > vmax_back[left])
+        blocked_own = own_gap < v[left] + extra
         incentive = (
             np.ones(left.size, dtype=bool) if params.rule_set == "asymmetric" else blocked_own
         )
         if keep_right is not None:
             incentive &= keep_right[left] | blocked_own
-        whole = x[left] - length[left] + 1 >= merge.lane_start_cell
-        foll = g.back_idx
-        entering = np.zeros(left.size, dtype=bool)
-        has_f = foll >= 0
-        r_idx = right[foll[has_f]]
-        entering[has_f] = x[r_idx] - length[r_idx] + 1 < merge.lane_start_cell
+        fully_past_start = x[left] - length[left] + 1 >= merge.lane_start_cell
+        has_follower = gaps.back_idx >= 0
+        right_follower = right[gaps.back_idx[has_follower]]
+        follower_entering = np.zeros(left.size, dtype=bool)
+        follower_entering[has_follower] = (
+            x[right_follower] - length[right_follower] + 1 < merge.lane_start_cell
+        )
         voluntary = (
-            incentive & safe & whole & ~entering & (u_right[left] < params.p_change)
+            incentive
+            & safe
+            & fully_past_start
+            & ~follower_entering
+            & (u_right[left] < params.p_change)
             & ~stay_left[left]
-        )  # fmt: skip
-        squeeze = (g.ahead >= 0) & (g.back >= g.v_back)
+        )
+        can_squeeze = (gaps.ahead >= 0) & (gaps.back >= gaps.v_back)
         if admits is not None:
-            ok = np.ones(left.size, dtype=bool)
-            ok[has_f] = admits[r_idx]
-            free = (g.ahead >= 0) & (g.back > g.v_back + extra)
-            squeeze = free | (squeeze & ok)
-        forced = (must | early_cut) & squeeze
+            admitted = np.ones(left.size, dtype=bool)
+            admitted[has_follower] = admits[right_follower]
+            free_gap = (gaps.ahead >= 0) & (gaps.back > gaps.v_back + extra)
+            can_squeeze = free_gap | (can_squeeze & admitted)
+        forced = (must_merge | early_cut) & can_squeeze
         to_right[left] = voluntary | forced
-        mandatory[left] = forced & ~voluntary & must
+        mandatory[left] = forced & ~voluntary & must_merge
         cut_ins[left] = forced & ~voluntary & early_cut
     lane = np.where(to_right, RIGHT, lane)
 
@@ -315,14 +322,14 @@ def lane_change_step(
     to_left = np.zeros(n, dtype=bool)
     if right.size:
         xr, lr, vr = x[right], length[right], v[right]
-        g = other_lane_gaps(xr, lr, x[left], length[left], v[left], obstacle_cell=end)
-        own = _own_gaps(xr, lr, None)
+        gaps = other_lane_gaps(xr, lr, x[left], length[left], v[left], obstacle_cell=end)
+        own_gap = _own_gaps(xr, lr, None)
         inside = (xr - lr + 1 >= merge.lane_start_cell) & (xr < merge.no_entry_from_cell)
         allowed = inside & ~to_right[right]
         if params.trucks_keep_right:
             allowed &= ~heavy[right] | stay_left[right]
-        incentive = own < vr + extra
-        safe = (g.ahead > vr + extra) & (g.back > vmax_back[right])
+        incentive = own_gap < vr + extra
+        safe = (gaps.ahead > vr + extra) & (gaps.back > vmax_back[right])
         to_left[right] = allowed & incentive & safe & (u_left[right] < params.p_change)
     fleet.lane = np.where(to_left, LEFT, lane).astype(np.int64)
     return LaneChangeStats(

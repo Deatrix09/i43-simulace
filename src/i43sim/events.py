@@ -13,8 +13,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from i43sim import units
-from i43sim.config import DemandConfig, VehicleConfig
-from i43sim.schemas import BusArrival, InputsData
+from i43sim.support.config import DemandConfig, VehicleConfig
+from i43sim.support.schemas import BusArrival, InputsData
 from i43sim.vehicles import VehicleKind, VehicleMix
 
 IntArray = NDArray[np.int64]
@@ -385,10 +385,10 @@ def side_entry_ok(
     rear = head_cell - length_cells + 1
     if rear < 0:
         return False
-    i = int(np.searchsorted(lane_heads, rear, side="left"))
-    if i < lane_heads.size and lane_heads[i] - lane_lengths[i] + 1 <= head_cell:
+    leader = int(np.searchsorted(lane_heads, rear, side="left"))
+    if leader < lane_heads.size and lane_heads[leader] - lane_lengths[leader] + 1 <= head_cell:
         return False
-    return not (i > 0 and rear - int(lane_heads[i - 1]) - 1 < int(lane_speeds[i - 1]))
+    return leader == 0 or rear - int(lane_heads[leader - 1]) - 1 >= int(lane_speeds[leader - 1])
 
 
 # ================================================================================= chodci
@@ -441,10 +441,8 @@ class Crossing:
         """Přesune skupiny, které dokončily přecházení, do ``done``."""
         if not self.active:
             return
-        still: list[PedGroup] = []
-        for g in self.active:
-            (self.done if g.t_end_s <= t_s else still).append(g)
-        self.active = still
+        self.done.extend(g for g in self.active if g.t_end_s <= t_s)
+        self.active = [g for g in self.active if g.t_end_s > t_s]
 
     def occupied(self, t_s: float) -> bool:
         """True, dokud jsou chodci na vozovce."""
@@ -483,8 +481,8 @@ def zebra_safe(cell: int, heads: np.ndarray, lengths: np.ndarray, speeds: np.nda
     before = np.flatnonzero(heads < cell)
     if before.size == 0:
         return True
-    i = int(before[-1])
-    return bool(cell - int(heads[i]) - 1 >= int(speeds[i]))
+    nearest = int(before[-1])
+    return bool(cell - int(heads[nearest]) - 1 >= int(speeds[nearest]))
 
 
 # =============================================================================== napojení

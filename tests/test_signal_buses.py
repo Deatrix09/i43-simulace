@@ -5,13 +5,6 @@ import pandas as pd
 import pytest
 import simpy
 
-from i43sim.config import (
-    SimulationConfig,
-    deep_merge,
-    load_default_config_dict,
-    load_inputs,
-    load_road_data,
-)
 from i43sim.engine import N_LANES, SimulationEngine
 from i43sim.events import (
     BusState,
@@ -24,8 +17,15 @@ from i43sim.events import (
     signal_controller,
     trips_from_data,
 )
-from i43sim.export import TrajectoryRecorder
 from i43sim.road import build_road
+from i43sim.support.config import (
+    SimulationConfig,
+    deep_merge,
+    load_default_config_dict,
+    load_inputs,
+    load_road_data,
+)
+from i43sim.support.export import TrajectoryRecorder
 
 PARAMS = SignalParams(
     red_duration_s=10, request_delay_s=3, min_green_gap_s=30, pedestrian_rate_per_h=0

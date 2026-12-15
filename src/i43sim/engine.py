@@ -10,7 +10,7 @@ from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import numpy as np
 import pandas as pd
@@ -34,7 +34,6 @@ from i43sim.ca import (
     lane_change_step,
     step_open,
 )
-from i43sim.config import SimulationConfig
 from i43sim.events import (
     Access,
     Arrival,
@@ -58,7 +57,10 @@ from i43sim.events import (
     trips_from_data,
     zebra_safe,
 )
-from i43sim.export import (
+from i43sim.metrics import MetricsCollector, QueueDefinition, RunMetrics
+from i43sim.road import build_road
+from i43sim.support.config import SimulationConfig
+from i43sim.support.export import (
     EVENT_COLUMNS,
     FILES,
     PEDESTRIAN_COLUMNS,
@@ -72,9 +74,7 @@ from i43sim.export import (
     run_dir,
     write_run,
 )
-from i43sim.metrics import MetricsCollector, QueueDefinition, RunMetrics
-from i43sim.road import build_road
-from i43sim.schemas import InputsData, RoadData
+from i43sim.support.schemas import InputsData, RoadData
 from i43sim.vehicles import (
     TRAIT_COURTEOUS,
     TRAIT_CUT_IN,
@@ -219,16 +219,15 @@ class SimulationEngine:
         self.types = build_vehicle_types(self.inputs, cfg.vehicles, self.cell_m)
         n_kinds = max(int(k) for k in VehicleKind) + 1
         self.vmax_table = np.zeros((n_kinds, self.n_cells), dtype=np.int64)
+        self.heavy_by_kind = np.zeros(n_kinds, dtype=bool)
         for kind, vt in self.types.items():
             self.vmax_table[int(kind)] = vmax_map_for(
                 vt, self.maps.speed_limit_kmh, self.cell_m, self.dt
             )
+            self.heavy_by_kind[int(kind)] = vt.is_heavy
         car_vmax = self.vmax_table[int(VehicleKind.AUTO)]
         self.free_flow_s = float(np.sum(self.dt / np.maximum(car_vmax, 1)))
         self.vmax_lookback = self.vmax_table.max(axis=0)
-        self.heavy_by_kind = np.zeros(n_kinds, dtype=bool)
-        for kind, vt in self.types.items():
-            self.heavy_by_kind[int(kind)] = vt.is_heavy
         self.slow_by_kind = self.heavy_by_kind.copy()
         self.slow_by_kind[int(VehicleKind.AUTOBUS)] = True
         self.grade: GradeParams | None = None
@@ -295,10 +294,10 @@ class SimulationEngine:
             self.bus_trips = trips_from_data(
                 self.inputs.buses.arrivals, cfg.window.start_clock, self.t_end_s
             )
-        self.bus_press_stop_s = {stop_s[n] for n in cfg.signal.bus_press_stops if n in stop_s}
         unknown_press = set(cfg.signal.bus_press_stops) - set(stop_s)
         if unknown_press:
             raise ValueError(f"signal.bus_press_stops: neznámé zastávky {sorted(unknown_press)}")
+        self.bus_press_stop_s = {stop_s[n] for n in cfg.signal.bus_press_stops}
 
     def _setup_accesses(self) -> None:
         cfg = self.config
@@ -357,40 +356,30 @@ class SimulationEngine:
         pc = cfg.pedestrians
         self.crossings: list[Crossing] = []
         self.signal_crossing = -1
+        pts = self.road.points_s_m
         if pc.enabled:
+
+            def _add_crossing(
+                code: str, kind: Literal["signal", "zebra", "underpass"], extra_w: float = 0.0
+            ) -> None:
+                self.crossings.append(
+                    Crossing(
+                        code,
+                        kind,
+                        self.road.cell_of_point(code),
+                        pts[code],
+                        pc.crossing_width_m + extra_w,
+                    )
+                )
+
             if pc.underpass_point is not None:
                 self.signal_crossing = len(self.crossings)
-                self.crossings.append(
-                    Crossing(
-                        pc.underpass_point,
-                        "underpass",
-                        self.road.cell_of_point(pc.underpass_point),
-                        self.road.points_s_m[pc.underpass_point],
-                        pc.crossing_width_m + pc.underpass_extra_m,
-                    )
-                )
+                _add_crossing(pc.underpass_point, "underpass", pc.underpass_extra_m)
             elif self.signal is not None:
                 self.signal_crossing = len(self.crossings)
-                self.crossings.append(
-                    Crossing(
-                        cfg.signal.point,
-                        "signal",
-                        self.signal.cell,
-                        self.road.points_s_m[cfg.signal.point],
-                        pc.crossing_width_m,
-                    )
-                )
+                _add_crossing(cfg.signal.point, "signal")
             for z in pc.zebras:
-                self.crossings.append(
-                    Crossing(
-                        z.point,
-                        "zebra",
-                        self.road.cell_of_point(z.point),
-                        self.road.points_s_m[z.point],
-                        pc.crossing_width_m,
-                    )
-                )
-        pts = self.road.points_s_m
+                _add_crossing(z.point, "zebra")
         self.metrics = MetricsCollector(
             cfg.window.warmup_s,
             QueueDefinition(
@@ -490,13 +479,15 @@ class SimulationEngine:
             if rng.random() * lam < rate:
                 self._ped_arrive(idx, t, "walk")
 
-    def _ped_green_window(self, sig: PedestrianSignal) -> tuple[float, float]:
+    def _is_ped_green(self, sig: PedestrianSignal, t_s: float) -> bool:
+        if not sig.is_red:
+            return False
         sc = self.config.signal
         start = sig.red_since_s + sc.all_red_before_ped_s
         end_cap = sig.red_since_s + max(
             sc.all_red_before_ped_s + 1.0, sig.params.red_duration_s - sc.red_yellow_s
         )
-        return start, min(start + self.config.pedestrians.signal_green_s, end_cap)
+        return start <= t_s < min(start + self.config.pedestrians.signal_green_s, end_cap)
 
     def _ped_arrive(self, idx: int, t_s: float, source: str) -> None:
         pc = self.config.pedestrians
@@ -507,45 +498,50 @@ class SimulationEngine:
             source, direction,
         )  # fmt: skip
         if c.kind == "signal" and self.signal is not None:
-            sig = self.signal
-            pg_start, pg_end = self._ped_green_window(sig)
-            if sig.is_red and pg_start <= t_s < pg_end:
+            if self._is_ped_green(self.signal, t_s):
                 c.start(g, t_s)
                 return
             c.waiting.append(g)
-            if sig.phase is SignalPhase.GREEN:
-                sig.press(t_s)
+            if self.signal.phase is SignalPhase.GREEN:
+                self.signal.press(t_s)
             return
         if c.kind == "underpass":
             c.start(g, t_s)
             return
         c.waiting.append(g)
 
-    def _walk_to_signal(self, env: Any, delay_s: float, source: str) -> Generator[Any, Any]:
+    def _walk_to_signal(
+        self, env: Any, delay_s: float, source: str, trip_id: str | None = None
+    ) -> Generator[Any, Any]:
         yield env.timeout(delay_s)
+        t = float(env.now)
         if self.signal_crossing >= 0:
-            self._ped_arrive(self.signal_crossing, float(env.now), source)
+            self._ped_arrive(self.signal_crossing, t, source)
         elif self.signal is not None:
-            self.signal.press(float(env.now))
+            self.signal.press(t)
+        else:
+            return
+        if trip_id is not None and self.signal is not None:
+            self.metrics.on_bus_press(t)
+            self.events.append(
+                (t, "bus_press", self.road.points_s_m[self.config.signal.point], trip_id)
+            )
 
     def _update_crossings(self, t_s: float, f: Fleet) -> list[int]:
         blocked: list[int] = []
-        r = f.lane == 0
+        r = f.lane == RIGHT
         for c in self.crossings:
             c.finish(t_s)
             if c.kind == "underpass":
                 continue
             if c.kind == "signal" and self.signal is not None:
-                sig = self.signal
-                pg_start, pg_end = self._ped_green_window(sig)
-                if sig.is_red and pg_start <= t_s < pg_end:
+                if self._is_ped_green(self.signal, t_s):
                     c.start_all_waiting(t_s)
-                elif c.waiting and sig.phase is SignalPhase.GREEN:
-                    sig.press(t_s)
+                elif c.waiting and self.signal.phase is SignalPhase.GREEN:
+                    self.signal.press(t_s)
                 continue
             if c.waiting and (
-                c.occupied(t_s)
-                or zebra_safe(c.cell, f.head_cell[r], f.length_cells[r], f.speed[r])
+                c.occupied(t_s) or zebra_safe(c.cell, f.head_cell[r], f.length_cells[r], f.speed[r])
             ):
                 c.start_all_waiting(t_s)
             if c.occupied(t_s):
@@ -564,20 +560,6 @@ class SimulationEngine:
         after = float(csd[sr.count_section_after]["SV"])
         before = float(csd[sr.count_section_before]["SV"])
         return max(0.0, (after - before) / before)
-
-    def _bus_press(self, env: Any, delay_s: float, trip_id: str) -> Generator[Any, Any]:
-        yield env.timeout(delay_s)
-        t = float(env.now)
-        if self.signal_crossing >= 0:
-            self._ped_arrive(self.signal_crossing, t, "bus")
-        elif self.signal is not None:
-            self.signal.press(t)
-        else:
-            return
-        if self.signal is not None:
-            self.metrics.on_bus_press(t)
-            s_sig = self.road.points_s_m[self.config.signal.point]
-            self.events.append((t, "bus_press", s_sig, trip_id))
 
     def _on_bus(self, trip: BusTrip) -> None:
         self.n_arrived += 1
@@ -632,7 +614,9 @@ class SimulationEngine:
             t_s, stats.to_left + stats.to_right, stats.mandatory, stats.cut_ins
         )
         merged = (
-            (lane_before == 1) & (f.lane == 0) & (f.head_cell >= self.merge.no_entry_from_cell)
+            (lane_before == LEFT)
+            & (f.lane == RIGHT)
+            & (f.head_cell >= self.merge.no_entry_from_cell)
         )
         if merged.any():
             f.trait = np.where(merged, f.trait | TRAIT_ZIP_LEFT, f.trait)
@@ -654,25 +638,28 @@ class SimulationEngine:
         for q in np.flatnonzero(f.exit_idx >= 0).tolist():
             acc = self.accesses[int(f.exit_idx[q])]
             vmax[q] = min(int(vmax[q]), max(0, acc.cell - int(f.head_cell[q])))
-        red = self.signal is not None and self.signal.is_red
+        sig_cells = [self.signal.cell] if self.signal is not None and self.signal.is_red else []
         lane0_blocks = (
             self._courtesy_blocks(f)
             + self._zip_blocks(f)
             + self._update_crossings(float(self.env.now), f)
         )
+        single, entry = self._single_lane(f)
+        right_cells = [*sig_cells, *lane0_blocks]
+        left_cells = [*sig_cells, *([self.merge.lane_end_cell] if self.merge is not None else [])]
+        single_cells = [
+            *right_cells,
+            *([entry[1]] if entry is not None and entry[1] is not None else []),
+        ]
         x_new = f.head_cell.copy()
         v_new = f.speed.copy()
-        single, entry = self._single_lane(f)
-        for g, m in enumerate(((f.lane == 0) & ~single, f.lane == 1, single)):
+        for m, cells in (
+            ((f.lane == RIGHT) & ~single, right_cells),
+            (f.lane == LEFT, left_cells),
+            (single, single_cells),
+        ):
             if not m.any():
                 continue
-            cells = [self.signal.cell] if red and self.signal is not None else []
-            if g == 1 and self.merge is not None:
-                cells.append(self.merge.lane_end_cell)
-            if g != 1:
-                cells.extend(lane0_blocks)
-            if g == 2 and entry is not None and entry[1] is not None:
-                cells.append(entry[1])
             blocked = np.unique(np.array(cells, dtype=np.int64))
             x_new[m], v_new[m] = step_open(
                 f.head_cell[m], f.speed[m], f.length_cells[m], vmax[m], f.p_slowdown[m],
@@ -704,9 +691,7 @@ class SimulationEngine:
         for i in self._bus_indices(f):
             st = self.bus_states[int(f.vid[i])]
             stop = st.next_stop
-            if st.after_move(
-                int(f.head_cell[i]), int(f.speed[i]), t_s, self.dt, self._draw_dwell
-            ):
+            if st.after_move(int(f.head_cell[i]), int(f.speed[i]), t_s, self.dt, self._draw_dwell):
                 s_stop = st.trip.stop_s_m[stop]
                 self.events.append((t_s, "bus_stop_start", s_stop, st.trip.trip_id))
                 self._maybe_bus_press(s_stop, st.trip.trip_id)
@@ -734,9 +719,7 @@ class SimulationEngine:
                     self.metrics.on_bus_exit(
                         t_s, st_exit.t_enter_s, st_exit.stopped_s, self._trip_key(st_exit.trip)
                     )
-                    self.events.append(
-                        (t_s, "bus_exit", self.road.length_m, st_exit.trip.trip_id)
-                    )
+                    self.events.append((t_s, "bus_exit", self.road.length_m, st_exit.trip.trip_id))
                     continue
                 if int(f.trait[j]) & TRAIT_SIDE_ROAD:
                     continue
@@ -809,7 +792,7 @@ class SimulationEngine:
         exit_idx = self._draw_exit(kind, head, trip is not None)
         self.fleet.spawn(
             vt,
-            lane=0,
+            lane=RIGHT,
             head_cell=head,
             speed=speed,
             t_s=t_s,
@@ -860,7 +843,7 @@ class SimulationEngine:
         return -1
 
     def _turn_off(self, t_s: float, f: Fleet) -> Fleet:
-        idx = np.flatnonzero((f.exit_idx >= 0) & (f.lane == 0))
+        idx = np.flatnonzero((f.exit_idx >= 0) & (f.lane == RIGHT))
         if idx.size == 0:
             return f
         gone = np.zeros(f.size, dtype=bool)
@@ -901,10 +884,17 @@ class SimulationEngine:
         sc = self.config.signal
         if u < sc.bus_press_probability:
             a, b = sc.bus_press_delay_s
-            self.env.process(self._bus_press(self.env, a + (b - a) * float(w), trip_id))
+            self.env.process(self._walk_to_signal(self.env, a + (b - a) * float(w), "bus", trip_id))
 
     def _entry_rear(self, acc: Access) -> int:
         return acc.cell - self.types[acc.queue[0].kind].length_cells + 1
+
+    def _zip_active(self) -> bool:
+        return (
+            self.merge is not None
+            and self.config.merge.zip_compliance > 0
+            and self.merge.strategy is MergeStrategy.ZIP
+        )
 
     def _zip_complies(self, f: Fleet, i: int) -> bool:
         vid = int(f.vid[i])
@@ -915,15 +905,12 @@ class SimulationEngine:
         return decided
 
     def _zip_admits(self, f: Fleet) -> NDArray[np.bool_] | None:
-        m = self.merge
-        if (
-            m is None
-            or self.config.merge.zip_compliance <= 0
-            or m.strategy is not MergeStrategy.ZIP
-        ):
+        if not self._zip_active():
             return None
+        assert self.merge is not None
+        m = self.merge
         admits = np.ones(f.size, dtype=bool)
-        right = np.flatnonzero(f.lane == 0)
+        right = np.flatnonzero(f.lane == RIGHT)
         lo = m.cut_in_start - int(self.vmax_lookback.max()) - 1
         for k, i in enumerate(right.tolist()):
             if not (lo <= int(f.head_cell[i]) < m.lane_end_cell):
@@ -937,19 +924,16 @@ class SimulationEngine:
         return admits
 
     def _zip_blocks(self, f: Fleet) -> list[int]:
-        m = self.merge
-        if (
-            m is None
-            or self.config.merge.zip_compliance <= 0
-            or m.strategy is not MergeStrategy.ZIP
-        ):
+        if not self._zip_active():
             return []
-        waiting = np.flatnonzero((f.lane == 1) & (f.head_cell >= m.mandatory_from_cell))
+        assert self.merge is not None
+        m = self.merge
+        waiting = np.flatnonzero((f.lane == LEFT) & (f.head_cell >= m.mandatory_from_cell))
         if waiting.size == 0:
             return []
         w = int(waiting[-1])
         rear = int(f.head_cell[w] - f.length_cells[w] + 1)
-        right = np.flatnonzero(f.lane == 0)
+        right = np.flatnonzero(f.lane == RIGHT)
         behind = right[f.head_cell[right] < rear]
         if behind.size == 0:
             return []
@@ -967,7 +951,7 @@ class SimulationEngine:
     def _record_merge_passes(self, t_s: float, f: Fleet, x_new: NDArray[np.int64]) -> None:
         assert self.merge is not None
         end = self.merge.lane_end_cell
-        passed = np.flatnonzero((f.lane == 0) & (f.head_cell < end) & (x_new >= end))
+        passed = np.flatnonzero((f.lane == RIGHT) & (f.head_cell < end) & (x_new >= end))
         for j in passed[np.argsort(-x_new[passed], kind="stable")]:
             from_left = bool(int(f.trait[int(j)]) & TRAIT_ZIP_LEFT)
             self.metrics.on_merge_pass(t_s, from_left)
@@ -980,7 +964,7 @@ class SimulationEngine:
                 acc.yielding_vid = -1
                 continue
             rear = self._entry_rear(acc)
-            r = np.flatnonzero((f.lane == 0) & (f.head_cell < rear))
+            r = np.flatnonzero((f.lane == RIGHT) & (f.head_cell < rear))
             if r.size == 0:
                 acc.yielding_vid = -1
                 continue
@@ -1001,6 +985,12 @@ class SimulationEngine:
                 acc.yielding_vid = -1
         return cells
 
+    def _can_enter_right(self, cell: int, length: int, ignore_speed: bool = False) -> bool:
+        f = self.fleet
+        r = f.lane == RIGHT
+        speeds = np.zeros_like(f.speed[r]) if ignore_speed else f.speed[r]
+        return side_entry_ok(cell, length, f.head_cell[r], f.length_cells[r], speeds)
+
     def _insert_accesses(self, t_s: float) -> None:
         crit = self.config.turns.critical_gap_left_from_minor_s
         for idx, acc in enumerate(self.accesses):
@@ -1009,15 +999,11 @@ class SimulationEngine:
             arrival = acc.queue[0]
             length = self.types[arrival.kind].length_cells
             f = self.fleet
-            r = f.lane == 0
-            speeds = f.speed[r]
             courtesy = False
             if acc.yielding_vid >= 0:
                 j = np.flatnonzero(f.vid == acc.yielding_vid)
-                if j.size and int(f.speed[j[0]]) == 0:
-                    speeds = np.zeros_like(speeds)
-                    courtesy = True
-            if not side_entry_ok(acc.cell, length, f.head_cell[r], f.length_cells[r], speeds):
+                courtesy = bool(j.size and int(f.speed[j[0]]) == 0)
+            if not self._can_enter_right(acc.cell, length, ignore_speed=courtesy):
                 continue
             if acc.oncoming is not None and not acc.oncoming.gap_ok(t_s, crit):
                 continue
@@ -1037,18 +1023,15 @@ class SimulationEngine:
             st = self.bus_states[bb.vid]
             if st.dwell_until_s is None or t_s < st.dwell_until_s:
                 continue
-            f = self.fleet
-            r = f.lane == 0
-            speeds = (
-                np.zeros_like(f.speed[r]) if self.config.buses.bay_exit_priority else f.speed[r]
-            )
-            if not side_entry_ok(bb.cell, length, f.head_cell[r], f.length_cells[r], speeds):
+            if not self._can_enter_right(
+                bb.cell, length, ignore_speed=self.config.buses.bay_exit_priority
+            ):
                 continue
             st.dwell_until_s = None
             st.next_stop += 1
-            f.spawn(
+            self.fleet.spawn(
                 self.types[VehicleKind.AUTOBUS],
-                lane=0,
+                lane=RIGHT,
                 head_cell=bb.cell,
                 speed=0,
                 t_s=t_s,
@@ -1063,12 +1046,10 @@ class SimulationEngine:
     def _insert(self, t_s: float) -> None:
         self._leave_bays(t_s)
         self._insert_accesses(t_s)
+        bus_len = self.types[VehicleKind.AUTOBUS].length_cells
         for trip in list(self.pending_buses):
-            f = self.fleet
             head = self.road.cell_of(trip.entry_s_m)
-            r = f.lane == 0
-            length = self.types[VehicleKind.AUTOBUS].length_cells
-            if side_entry_ok(head, length, f.head_cell[r], f.length_cells[r], f.speed[r]):
+            if self._can_enter_right(head, bus_len):
                 self._spawn(VehicleKind.AUTOBUS, head, 0, t_s, trip.entry_t_s, trip)
                 self.pending_buses.remove(trip)
         if not self.entry_queue:
@@ -1076,7 +1057,7 @@ class SimulationEngine:
         arrival = self.entry_queue[0]
         length = self.types[arrival.kind].length_cells
         f = self.fleet
-        right = np.flatnonzero(f.lane == 0)
+        right = np.flatnonzero(f.lane == RIGHT)
         rear_first = (
             int(f.head_cell[right[0]] - f.length_cells[right[0]] + 1) if right.size else FREE_GAP
         )
@@ -1104,7 +1085,7 @@ class SimulationEngine:
             )
         per: dict[str, tuple[int, int, float]] = {}
         for c in self.crossings:
-            gs = [g for g in c.all_groups() if g.t_arrive_s >= t0 and g.t_start_s == g.t_start_s]
+            gs = [g for g in c.all_groups() if g.t_arrive_s >= t0 and not math.isnan(g.t_start_s)]
             waits = [g.t_start_s - g.t_arrive_s for g in gs]
             per[c.code] = (
                 len(gs),
@@ -1159,7 +1140,8 @@ class SimulationEngine:
             m = tidx == b
             q, eq = ts["queue_m"][m], ts["entry_queue"][m]
             red = sum(max(0.0, min(e, a1) - max(s, a0)) for s, e in reds)
-# Sloupce časové řady po 10min oknech (ukládá se do experimentu -> graf „Průběh ranní špičky“)
+            # Sloupce časové řady po 10min oknech
+            # (ukládá se do experimentu -> graf „Průběh ranní špičky“)
             rows.append(
                 {
                     "t_s": float(a0),  # začátek časového okna [s od startu simulace]

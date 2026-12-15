@@ -15,7 +15,7 @@ from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict
 
 from i43sim import units
-from i43sim.config import DATA_DIR, PROJECT_ROOT, load_inputs, load_road_data
+from i43sim.support.config import DATA_DIR, PROJECT_ROOT, load_inputs, load_road_data
 from i43sim.vehicles import Fleet
 
 FORMAT_NAME: Final = "i43sim-run"
@@ -316,14 +316,17 @@ def write_run(
     """Zapíše všechny soubory jednoho simulačního běhu."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "meta.json").write_text(meta.model_dump_json(indent=2) + "\n", encoding="utf-8")
-    _write_table(trajectories, directory / FILES["trajectories"])
-    _write_table(events, directory / FILES["events"])
     np.savez_compressed(directory / FILES["occupancy"], **occupancy)  # type: ignore[arg-type]
-    _write_table(pd.DataFrame(timeseries), directory / FILES["timeseries"])
-    if vehicles is not None:
-        _write_table(vehicles, directory / FILES["vehicles"])
-    if pedestrians is not None:
-        _write_table(pedestrians, directory / FILES["pedestrians"])
+    tables = {
+        "trajectories": trajectories,
+        "events": events,
+        "timeseries": pd.DataFrame(timeseries),
+        "vehicles": vehicles,
+        "pedestrians": pedestrians,
+    }
+    for key, table in tables.items():
+        if table is not None:
+            _write_table(table, directory / FILES[key])
     (directory / FILES["metrics"]).write_text(
         json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=True) + "\n",
         encoding="utf-8",
@@ -597,24 +600,19 @@ def export_for_viewer(
     ]
     seen = set(np.unique(ids).tolist()) | {bi["vehicle_id"] for bi in bays}
     veh = vehicles[vehicles["vehicle_id"].isin(seen)].sort_values("vehicle_id")
-    vblob, vlayout = _columns_blob(
-        {
-            "id": veh["vehicle_id"].to_numpy(np.int32),
-            "t_arrival": veh["t_arrival_s"].to_numpy(np.float32),
-            "t_enter": veh["t_enter_s"].to_numpy(np.float32),
-            "t_exit": veh["t_exit_s"].to_numpy(np.float32),
-            "kind": veh["kind"].to_numpy(np.uint8),
-            **({"trait": veh["trait"].to_numpy(np.uint8)} if "trait" in veh else {}),
-            **(
-                {
-                    "origin": (veh["origin"].to_numpy(np.int16) + 1).astype(np.uint8),
-                    "exit": (veh["exit_idx"].to_numpy(np.int16) + 1).astype(np.uint8),
-                }
-                if "origin" in veh
-                else {}
-            ),
-        }
-    )
+    vcols: dict[str, NDArray[Any]] = {
+        "id": veh["vehicle_id"].to_numpy(np.int32),
+        "t_arrival": veh["t_arrival_s"].to_numpy(np.float32),
+        "t_enter": veh["t_enter_s"].to_numpy(np.float32),
+        "t_exit": veh["t_exit_s"].to_numpy(np.float32),
+        "kind": veh["kind"].to_numpy(np.uint8),
+    }
+    if "trait" in veh:
+        vcols["trait"] = veh["trait"].to_numpy(np.uint8)
+    if "origin" in veh:
+        vcols["origin"] = (veh["origin"].to_numpy(np.int16) + 1).astype(np.uint8)
+        vcols["exit"] = (veh["exit_idx"].to_numpy(np.int16) + 1).astype(np.uint8)
+    vblob, vlayout = _columns_blob(vcols)
     (out_dir / "vehicles.bin").write_bytes(vblob)
     total += len(vblob)
 
@@ -636,16 +634,12 @@ def export_for_viewer(
     accesses = [a.model_dump() for a in meta.accesses]
     crossings = [c.model_dump() for c in meta.crossings]
     acc_idx = {a["name"]: i for i, a in enumerate(accesses)}
-    turns = [
-        [int(vid), round(float(t), 2), acc_idx[name]]
-        for t, ref in zip(
-            events.loc[events["event"] == "turn_off", "t_s"],
-            events.loc[events["event"] == "turn_off", "ref"],
-            strict=True,
-        )
-        for name, _, vid in [str(ref).rpartition(":")]
-        if t0 - 10 <= float(t) <= t1 and name in acc_idx
-    ]
+    turn_ev = events.loc[events["event"] == "turn_off"]
+    turns: list[list[Any]] = []
+    for t, ref in zip(turn_ev["t_s"], turn_ev["ref"], strict=True):
+        name, _, vid = str(ref).rpartition(":")
+        if t0 - 10 <= float(t) <= t1 and name in acc_idx:
+            turns.append([int(vid), round(float(t), 2), acc_idx[name]])
     metrics_file = run_dir / "metrics.json"
     manifest: dict[str, Any] = {
         "format": VIEWER_FORMAT,

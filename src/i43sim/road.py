@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from i43sim import units
-from i43sim.schemas import RoadData
+from i43sim.support.schemas import RoadData
 
 
 @dataclass(frozen=True, slots=True)

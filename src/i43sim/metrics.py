@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import itertools
+import math
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any, Final
 
@@ -120,6 +122,10 @@ class ZipOrder:
     right_run_mean: float  # průměrný počet aut zprava mezi dvěma auty zleva
 
 
+def _mean_or_nan(values: Sequence[float]) -> float:
+    return float(np.mean(values)) if values else float("nan")
+
+
 def zip_order(passes: list[tuple[float, bool]], dense_s: float = ZIP_DENSE_HEADWAY_S) -> ZipOrder:
     """Spočítá metriky střídání pruhů z dvojic ``(pass_time_s, came_from_left)``."""
     nan = float("nan")
@@ -141,20 +147,15 @@ def zip_order(passes: list[tuple[float, bool]], dense_s: float = ZIP_DENSE_HEADW
             if a or b:
                 pairs += 1
                 switches += int(a != b)
-        runs: list[tuple[bool, int]] = []
-        for left in seg:
-            if runs and runs[-1][0] == left:
-                runs[-1] = (left, runs[-1][1] + 1)
-            else:
-                runs.append((left, 1))
+        runs = [(left, sum(1 for _ in grp)) for left, grp in itertools.groupby(seg)]
         left_runs += [k for left, k in runs if left]
         right_runs += [k for i, (left, k) in enumerate(runs) if not left and 0 < i < len(runs) - 1]
     return ZipOrder(
         merges=lefts,
         left_share=lefts / n,
         switch_share=switches / pairs if pairs else nan,
-        left_run_mean=float(np.mean(left_runs)) if left_runs else nan,
-        right_run_mean=float(np.mean(right_runs)) if right_runs else nan,
+        left_run_mean=_mean_or_nan(left_runs),
+        right_run_mean=_mean_or_nan(right_runs),
     )
 
 
@@ -169,38 +170,36 @@ class MetricsCollector:
         time_step_s: float = 1.0,
         queue_zones_m: dict[str, tuple[float, float]] | None = None,
     ) -> None:
+        self.warmup_s = warmup_s
+        self.queue_definition = queue_definition
+        self.cell_length_m = cell_length_m
+        self.time_step_s = time_step_s
         self.queue_zones_m = dict(queue_zones_m or {})
         self._zone_max = dict.fromkeys(self.queue_zones_m, 0.0)
         self._zone_reach = dict.fromkeys(self.queue_zones_m, float("nan"))
         self._zone_sum = dict.fromkeys(self.queue_zones_m, 0.0)
         self._zone_ticks = 0
         self._zone_of_vid: dict[int, str] = {}
-        self.series_zone_m: dict[str, list[float]] = {z: [] for z in self.queue_zones_m}
+        self._max_queue = (0.0, float("nan"))
+        self._max_entry = 0
+        self._arrivals = 0
+        self._travel: list[float] = []
+        self._travel_road: list[float] = []
+        self._stops: list[int] = []
+        self.exits: list[tuple[float, float]] = []
+        self._lane_changes = 0
+        self._mandatory = 0
+        self._cut_ins = 0
+        self._merge_passes: list[tuple[float, bool]] = []
+        self._climb = np.zeros((2, 2), dtype=np.float64)
+        self._signal = (0, 0, 0.0)
         self._bus_travel: list[float] = []
         self._bus_lost: list[float] = []
         self._bus_trip_travel: dict[str, float] = {}
         self._bus_trip_lost: dict[str, float] = {}
-        self._merge_passes: list[tuple[float, bool]] = []
-        self._signal = (0, 0, 0.0)
-        self.warmup_s = warmup_s
-        self.queue_definition = queue_definition
-        self.cell_length_m = cell_length_m
-        self.time_step_s = time_step_s
-        self._climb = np.zeros((2, 2), dtype=np.float64)
-        self._travel: list[float] = []
-        self._travel_road: list[float] = []
-        self.exits: list[tuple[float, float]] = []
-        self._stops: list[int] = []
-        self._arrivals = 0
-        self._max_queue = (0.0, float("nan"))
-        self._max_entry = 0
-        self._lane_changes = 0
-        self._mandatory = 0
-        self._cut_ins = 0
+        self._bus_presses = 0
         self._side_wait: list[float] = []
         self._courtesy = 0
-        self._bus_presses = 0
-        self.series_extra: dict[str, list[float]] = {}
         self._turn_offs: dict[str, int] = {}
         self._turn_wait: list[float] = []
         self._ped: dict[str, tuple[int, int, float]] = {}
@@ -209,6 +208,8 @@ class MetricsCollector:
         self.series_entry_queue: list[int] = []
         self.series_queue_m: list[float] = []
         self.series_queue_head_s_m: list[float] = []
+        self.series_zone_m: dict[str, list[float]] = {z: [] for z in self.queue_zones_m}
+        self.series_extra: dict[str, list[float]] = {}
 
     def on_arrival(self, t_s: float) -> None:
         """Zaznamená příjezd vozidla na vstup úseku."""
@@ -252,7 +253,7 @@ class MetricsCollector:
             self._zone_sum[z] += length
         for z, tail in reach_now.items():
             old = self._zone_reach[z]
-            self._zone_reach[z] = tail if old != old else min(old, tail)
+            self._zone_reach[z] = tail if math.isnan(old) else min(old, tail)
         if best[0] > self._max_queue[0]:
             self._max_queue = best
         self._max_entry = max(self._max_entry, entry_queue)
@@ -353,12 +354,12 @@ class MetricsCollector:
             (float(x) for x in np.percentile(self._travel, [50, 85, 95])) if n else (nan,) * 3
         )
         return RunMetrics(
-            mean_travel_time_s=float(np.mean(self._travel)) if n else nan,
-            mean_travel_time_road_s=float(np.mean(self._travel_road)) if n else nan,
+            mean_travel_time_s=_mean_or_nan(self._travel),
+            mean_travel_time_road_s=_mean_or_nan(self._travel_road),
             max_queue_length_m=self._max_queue[0],
             queue_head_s_m=self._max_queue[1],
             throughput_vph=n * 3600.0 / measured_duration_s,
-            stops_per_vehicle=float(np.mean(self._stops)) if n else nan,
+            stops_per_vehicle=_mean_or_nan(self._stops),
             max_entry_queue_veh=self._max_entry,
             lane_changes_per_vehicle=self._lane_changes / n if n else nan,
             mandatory_merges=self._mandatory,
@@ -376,16 +377,16 @@ class MetricsCollector:
             n_red_phases=self._signal[1],
             red_time_share=self._signal[2] / measured_duration_s,
             n_buses=len(self._bus_travel),
-            bus_travel_time_s=float(np.mean(self._bus_travel)) if self._bus_travel else nan,
-            bus_lost_time_s=float(np.mean(self._bus_lost)) if self._bus_lost else nan,
+            bus_travel_time_s=_mean_or_nan(self._bus_travel),
+            bus_lost_time_s=_mean_or_nan(self._bus_lost),
             n_cut_ins=self._cut_ins,
             n_side_vehicles=len(self._side_wait),
-            side_wait_mean_s=float(np.mean(self._side_wait)) if self._side_wait else nan,
+            side_wait_mean_s=_mean_or_nan(self._side_wait),
             side_wait_max_s=float(np.max(self._side_wait)) if self._side_wait else nan,
             n_courtesy=self._courtesy,
             n_bus_presses=self._bus_presses,
             access_turn_offs=dict(self._turn_offs),
-            left_turn_wait_mean_s=float(np.mean(self._turn_wait)) if self._turn_wait else nan,
+            left_turn_wait_mean_s=_mean_or_nan(self._turn_wait),
             ped_groups={k: v[0] for k, v in self._ped.items()},
             ped_people={k: v[1] for k, v in self._ped.items()},
             ped_wait_mean_s={k: v[2] for k, v in self._ped.items()},

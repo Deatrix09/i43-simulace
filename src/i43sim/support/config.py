@@ -9,7 +9,7 @@ from typing import Any, Literal, Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from i43sim.schemas import (
+from i43sim.support.schemas import (
     RANDOM_VEHICLE_TYPES,
     InputsData,
     RoadData,
@@ -17,7 +17,7 @@ from i43sim.schemas import (
     load_road_data_file,
 )
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DATA_DIR = PROJECT_ROOT / "data"
 CONFIG_DIR = PROJECT_ROOT / "config"
 SCENARIO_DIR = CONFIG_DIR / "scenarios"
@@ -28,6 +28,7 @@ INPUTS_FILE = DATA_DIR / "vstupy.json"
 DEFAULT_CONFIG_FILE = CONFIG_DIR / "default.yaml"
 
 SUPPORTED_CELL_LENGTHS_M: tuple[float, ...] = (7.5, 2.5)
+_KNOWN_VEHICLE_TYPES: frozenset[str] = frozenset((*RANDOM_VEHICLE_TYPES, "autobus"))
 
 
 class _Cfg(BaseModel):
@@ -66,8 +67,7 @@ class VehicleConfig(_Cfg):
 
     @model_validator(mode="after")
     def _known_types(self) -> Self:
-        known = {*RANDOM_VEHICLE_TYPES, "autobus"}
-        unknown = (set(self.p_slowdown) | set(self.heavy_types)) - known
+        unknown = (set(self.p_slowdown) | set(self.heavy_types)) - _KNOWN_VEHICLE_TYPES
         if unknown:
             raise ValueError(f"unknown vehicle types {sorted(unknown)}")
         if any(not 0.0 <= p <= 1.0 for p in self.p_slowdown.values()):
@@ -90,8 +90,7 @@ class GradeConfig(_Cfg):
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
-        known = {*RANDOM_VEHICLE_TYPES, "autobus"}
-        unknown = (set(self.climb_types) | set(self.loaded_types)) - known
+        unknown = (set(self.climb_types) | set(self.loaded_types)) - _KNOWN_VEHICLE_TYPES
         if unknown:
             raise ValueError(f"unknown vehicle types {sorted(unknown)}")
         if not set(self.loaded_types) <= set(self.climb_types):

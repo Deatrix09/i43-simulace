@@ -14,7 +14,8 @@ from i43sim.ca import (
     draw_climb_speed_kmh,
     round_cap,
 )
-from i43sim.config import (
+from i43sim.engine import SimulationEngine
+from i43sim.support.config import (
     SimulationConfig,
     deep_merge,
     load_default_config,
@@ -22,7 +23,6 @@ from i43sim.config import (
     load_inputs,
     load_road_data,
 )
-from i43sim.engine import SimulationEngine
 from i43sim.vehicles import VehicleKind
 
 K = VehicleKind
@@ -130,7 +130,7 @@ def test_apply_cap_only_on_climb_and_only_capped() -> None:
 def test_default_config_matches_data_recommendation() -> None:
     import json
 
-    from i43sim.config import INPUTS_FILE
+    from i43sim.support.config import INPUTS_FILE
 
     g = load_default_config().grade
     rec = json.loads(INPUTS_FILE.read_text(encoding="utf-8"))["heavy_vehicles_on_grade"][

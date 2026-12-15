@@ -10,7 +10,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from i43sim.config import (
+from i43sim.engine import SimulationEngine
+from i43sim.support.config import (
     SimulationConfig,
     Variant,
     deep_merge,
@@ -19,8 +20,7 @@ from i43sim.config import (
     load_scenario,
     scenario_variants,
 )
-from i43sim.engine import SimulationEngine
-from i43sim.experiments import (
+from i43sim.support.experiments import (
     Assumption,
     compare_to_reference,
     load_reference,
@@ -28,7 +28,7 @@ from i43sim.experiments import (
     run_sensitivity,
     run_variant,
 )
-from i43sim.report import build, list_experiments, load_experiment, save_experiment
+from i43sim.support.report import build, list_experiments, load_experiment, save_experiment
 
 SHORT = ["window.start_clock=06:50", "window.warmup_s=600", "window.duration_s=1800"]
 

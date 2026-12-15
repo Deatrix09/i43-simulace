@@ -9,7 +9,9 @@ import pytest
 
 from i43sim.ca import LEFT, RIGHT, LaneChangeParams, MergeParams, MergeStrategy
 from i43sim.ca import lane_change_step as _lcs
-from i43sim.config import (
+from i43sim.engine import N_LANES, SimulationEngine
+from i43sim.road import build_road
+from i43sim.support.config import (
     SimulationConfig,
     deep_merge,
     load_default_config,
@@ -17,9 +19,7 @@ from i43sim.config import (
     load_inputs,
     load_road_data,
 )
-from i43sim.engine import N_LANES, SimulationEngine
-from i43sim.export import TrajectoryRecorder
-from i43sim.road import build_road
+from i43sim.support.export import TrajectoryRecorder
 from i43sim.vehicles import (
     TRAIT_CUT_IN,
     TRAIT_LEFT_HEAVY,

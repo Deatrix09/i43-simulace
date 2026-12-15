@@ -7,7 +7,10 @@ import pytest
 
 from i43sim import units
 from i43sim.ca import FREE_GAP, gaps_open, step_open
-from i43sim.config import (
+from i43sim.engine import N_LANES, RandomStreams, SimulationEngine
+from i43sim.events import DemandProfile, arrival_times, build_demand
+from i43sim.road import build_road
+from i43sim.support.config import (
     SimulationConfig,
     deep_merge,
     load_default_config,
@@ -15,16 +18,13 @@ from i43sim.config import (
     load_inputs,
     load_road_data,
 )
-from i43sim.engine import N_LANES, RandomStreams, SimulationEngine
-from i43sim.events import DemandProfile, arrival_times, build_demand
-from i43sim.export import (
+from i43sim.support.export import (
     TrajectoryRecorder,
     read_events,
     read_meta,
     read_occupancy,
     read_trajectories,
 )
-from i43sim.road import build_road
 from i43sim.vehicles import Fleet, VehicleKind, VehicleMix, build_vehicle_types, vmax_map_for
 
 

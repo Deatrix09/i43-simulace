@@ -7,8 +7,8 @@ import pytest
 from pydantic import ValidationError
 
 from i43sim import units
-from i43sim.config import DATA_DIR, load_inputs, load_road_data
-from i43sim.schemas import InputsData, RoadData
+from i43sim.support.config import DATA_DIR, load_inputs, load_road_data
+from i43sim.support.schemas import InputsData, RoadData
 
 
 @pytest.fixture(scope="module")
