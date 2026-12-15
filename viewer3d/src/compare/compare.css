@@ -1,24 +1,22 @@
-/* Clean dark dashboard matching the presentation palette:
-   Deep charcoal-slate canvas, elevated cards, terracotta accent (#D9480F / #E05A22)
-   for underpass (S9) and cool slate (#7E8FA6) for baseline signal (S0). */
+/* Sharp-edged engineering dashboard with classic MATLAB-style figure boxes. */
 
 :root {
   --bg: #0e1117;
   --surface: #161b22;
-  --surface-2: #1d2430;
-  --border: #262f3d;
-  --border-soft: #1f2733;
+  --surface-2: #1f2633;
+  --border: #303a4a;
+  --border-soft: #222a36;
   --ink: #f3f4f6;
   --ink-dim: #9ca3af;
-  --ink-muted: #6b7280;
-  --accent: #e05a22;
-  --accent-soft: rgba(224, 90, 34, 0.14);
-  --slate: #7e8fa6;
-  --good: #34d399;
-  --good-bg: rgba(52, 211, 153, 0.12);
+  --ink-muted: #768091;
+  --accent: #0072bd;
+  --matlab-orange: #d95319;
+  --matlab-green: #77ac30;
+  --accent-soft: rgba(217, 83, 25, 0.14);
+  --good: #4ade80;
+  --good-bg: rgba(74, 222, 128, 0.12);
   --bad: #f87171;
   --bad-bg: rgba(248, 113, 113, 0.12);
-  --warn: #f59e0b;
   --font: 'Overpass Variable', 'Overpass', system-ui, -apple-system, sans-serif;
   color-scheme: dark;
 }
@@ -35,7 +33,7 @@ body {
   color: var(--ink);
   font-family: var(--font);
   font-feature-settings: 'tnum' 1;
-  line-height: 1.5;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -49,69 +47,56 @@ a {
   outline-offset: 2px;
 }
 
+.ui-icon {
+  display: inline-block;
+  flex: none;
+}
+
 /* ---------------------------------------------------------------- topbar */
 
 .topbar {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: rgba(14, 17, 23, 0.88);
-  backdrop-filter: blur(12px);
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
 
 .topbar-inner {
   max-width: 1320px;
   margin: 0 auto;
-  padding: 14px 24px;
+  padding: 12px 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.brand-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 12px rgba(224, 90, 34, 0.65);
-}
-
-.brand strong {
+.brand-title {
   font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
-.brand-sub {
-  margin-left: 10px;
-  font-size: 13px;
-  color: var(--ink-dim);
-}
-
 .nav-link {
   display: inline-flex;
   align-items: center;
-  padding: 7px 14px;
-  border-radius: 8px;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
-  transition: border-color 0.15s, background 0.15s;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
 }
 
 .nav-link:hover {
   background: var(--surface-2);
-  border-color: var(--accent);
+  border-color: var(--ink-dim);
 }
 
 /* ---------------------------------------------------------------- layout */
@@ -119,7 +104,7 @@ a {
 .shell {
   max-width: 1320px;
   margin: 0 auto;
-  padding: 24px 24px 48px;
+  padding: 20px 24px 40px;
 }
 
 .controls {
@@ -127,36 +112,42 @@ a {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 22px;
+  gap: 12px;
+  margin-bottom: 18px;
 }
 
 .tabs {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 4px;
+  gap: 0;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 0;
 }
 
 .tab {
   border: 0;
+  border-right: 1px solid var(--border);
   background: transparent;
   color: var(--ink-dim);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   padding: 8px 14px;
-  border-radius: 7px;
+  border-radius: 0;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+
+.tab:last-child {
+  border-right: 0;
 }
 
 .tab:hover {
   color: var(--ink);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
 }
 
 .tab.active {
@@ -168,15 +159,15 @@ a {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 12px;
-  border-radius: 999px;
+  padding: 6px 10px;
+  border-radius: 0;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--ink);
@@ -184,15 +175,18 @@ a {
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: opacity 0.15s, border-color 0.15s, background 0.15s;
+  transition:
+    opacity 0.12s,
+    border-color 0.12s,
+    background 0.12s;
 }
 
 .chip:hover {
-  border-color: var(--ink-muted);
+  border-color: var(--ink-dim);
 }
 
 .chip.off {
-  opacity: 0.42;
+  opacity: 0.4;
   background: transparent;
 }
 
@@ -201,9 +195,9 @@ a {
 }
 
 .chip-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 0;
   flex-shrink: 0;
 }
 
@@ -212,28 +206,28 @@ a {
 .dashboard {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
 }
 
 .kpi {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 16px 18px;
+  border-radius: 0;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
 .kpi-label {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--ink-dim);
@@ -242,12 +236,12 @@ a {
 .kpi-main {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 
 .kpi-value {
-  font-size: 24px;
+  font-size: 21px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--ink);
@@ -255,21 +249,26 @@ a {
 
 .kpi-arrow {
   color: var(--ink-muted);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 400;
 }
 
+.kpi-mid {
+  color: var(--matlab-green);
+}
+
 .kpi-target {
-  color: var(--accent);
+  color: var(--matlab-orange);
 }
 
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 0;
+  font-size: 11.5px;
   font-weight: 700;
+  border: 1px solid currentColor;
 }
 
 .badge.good {
@@ -287,33 +286,28 @@ a {
   color: var(--ink-dim);
 }
 
-.kpi-note {
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
 .grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  gap: 16px;
 }
 
-/* ---------------------------------------------------------------- cards */
+/* ---------------------------------------------------------------- cards & MATLAB figures */
 
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 20px 22px;
+  border-radius: 0;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 
 .card-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
@@ -321,39 +315,36 @@ a {
 
 .card-title {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--ink);
   letter-spacing: -0.01em;
 }
 
-.card-explain {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--ink-dim);
-  max-width: 78ch;
-}
-
 .seg {
   display: inline-flex;
-  gap: 3px;
-  padding: 3px;
+  gap: 0;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 0;
   flex-shrink: 0;
 }
 
 .seg button {
   border: 0;
+  border-right: 1px solid var(--border);
   background: transparent;
   color: var(--ink-dim);
   font: inherit;
   font-size: 12px;
   font-weight: 600;
   padding: 5px 10px;
-  border-radius: 6px;
+  border-radius: 0;
   cursor: pointer;
+}
+
+.seg button:last-child {
+  border-right: 0;
 }
 
 .seg button:hover {
@@ -361,15 +352,15 @@ a {
 }
 
 .seg button.active {
-  background: var(--surface-2);
-  color: var(--ink);
+  background: var(--accent);
+  color: #ffffff;
 }
 
 .legend-inline {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
-  font-size: 12.5px;
+  gap: 8px 16px;
+  font-size: 12px;
   color: var(--ink-dim);
 }
 
@@ -380,15 +371,20 @@ a {
 }
 
 .legend-swatch {
-  width: 10px;
+  width: 12px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: 0;
+  border: 1px solid rgba(255, 255, 255, 0.25);
   flex-shrink: 0;
 }
 
+/* Klasický bílý rámeček MATLAB figury */
 .chart-host {
   width: 100%;
   overflow-x: auto;
+  background: #ffffff;
+  border: 1px solid #000000;
+  padding: 8px 10px;
 }
 
 .chart-host svg {
@@ -402,7 +398,7 @@ a {
 .bus-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(290px, 1fr);
-  gap: 20px;
+  gap: 16px;
   align-items: start;
 }
 
@@ -417,6 +413,7 @@ table.clean {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
+  border: 1px solid var(--border);
 }
 
 table.clean th {
@@ -424,16 +421,24 @@ table.clean th {
   font-size: 11.5px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--ink-muted);
+  letter-spacing: 0.03em;
+  color: var(--ink-dim);
+  background: var(--surface-2);
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border-soft);
   white-space: nowrap;
 }
 
+table.clean th:last-child,
+table.clean td:last-child {
+  border-right: 0;
+}
+
 table.clean td {
-  padding: 9px 10px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--border-soft);
+  border-right: 1px solid var(--border-soft);
   color: var(--ink);
   white-space: nowrap;
 }
@@ -451,15 +456,8 @@ table.clean tr.hi td {
   background: var(--accent-soft);
 }
 
-table.clean .sub-label {
-  display: block;
-  font-size: 11.5px;
-  color: var(--ink-muted);
-  font-weight: 400;
-}
-
 table.clean td.val-accent {
-  color: var(--accent);
+  color: var(--matlab-orange);
   font-weight: 700;
 }
 
@@ -480,8 +478,8 @@ table.clean td.val-dim {
 /* ---------------------------------------------------------------- footer & states */
 
 .foot {
-  margin-top: 26px;
-  padding-top: 16px;
+  margin-top: 22px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-soft);
   font-size: 12px;
   color: var(--ink-muted);
@@ -500,10 +498,10 @@ table.clean td.val-dim {
 
 .error-box {
   background: var(--bad-bg);
-  border: 1px solid rgba(248, 113, 113, 0.35);
+  border: 1px solid var(--bad);
   color: #fecaca;
-  padding: 16px 20px;
-  border-radius: 10px;
+  padding: 14px 18px;
+  border-radius: 0;
   font-size: 14px;
 }
 
@@ -527,8 +525,5 @@ table.clean td.val-dim {
   .shell {
     padding-left: 14px;
     padding-right: 14px;
-  }
-  .brand-sub {
-    display: none;
   }
 }

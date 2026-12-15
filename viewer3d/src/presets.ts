@@ -1,13 +1,10 @@
 /**
- * Saved configurations („presety“): a simulation run from the panel Simulace or an experiment
- * from the comparison page, stored under a name so it can be loaded, exported as JSON,
- * imported again and re-run (also from the command line: `uv run i43 preset run <id>`).
- *
- * Storage: in `npm run dev` the dev server keeps them as files in `config/presets/<id>.json`
- * (durable, versionable); without the server they live in the browser (localStorage).
- * The file format is the same everywhere – an exported file can be dropped into
- * `config/presets/` by hand.
+ * Uložené konfigurace běhů („presety“) pro panel Simulace.
+ * V `npm run dev` se ukládají jako JSON soubory v `config/presets/<id>.json`;
+ * ve statickém buildu se ukládají do localStorage prohlížeče.
  */
+
+import { download } from './capture/record';
 
 export type PresetValue = number | string | boolean | null;
 
@@ -16,52 +13,34 @@ export const PRESET_VERSION = 1;
 
 export interface RunConfig {
   scenario: string;
-  /** full variant label (e.g. `S3[merge.strategy=zip]`; = scenario id for one-variant ones) */
+  /** celý název varianty (např. `S3[merge.strategy=zip]`; u jednovariantních scénářů shodný s id scénáře) */
   variant: string;
   seed: number;
-  /** only the parameters that differ from the variant's values */
+  /** pouze parametry, které se liší od hodnot varianty */
   set: Record<string, PresetValue>;
 }
 
-export type ExperimentKind = 'compare' | 'validation' | 'sensitivity' | 'sweep';
-
-export interface ExperimentConfig {
-  kind: ExperimentKind;
-  /** first = baseline */
-  scenarios: string[];
-  runs: number;
-  /** parameter changes applied to every scenario (`--set`) */
-  set: Record<string, PresetValue>;
-}
-
-interface PresetBase {
+export interface Preset {
   format: typeof PRESET_FORMAT;
   version: number;
   id: string;
   name: string;
   note?: string;
   saved_utc: string;
+  target: 'run';
+  run: RunConfig;
 }
 
-export type Preset =
-  | (PresetBase & { target: 'run'; run: RunConfig })
-  | (PresetBase & { target: 'experiment'; experiment: ExperimentConfig });
-
-export type PresetTarget = Preset['target'];
-
-const KINDS: ExperimentKind[] = ['compare', 'validation', 'sensitivity', 'sweep'];
-
-/** How many saved configurations the lists offer (the newest ones; older files stay). */
+/** Kolik uložených konfigurací seznam nabízí (nejnovější; starší soubory zůstávají zachovány). */
 export const PRESETS_SHOWN = 3;
 
-/** Newest first (by the time they were last saved). */
 export const byNewest = (a: Preset, b: Preset) => b.saved_utc.localeCompare(a.saved_utc);
 
-/** File-name safe id from a (Czech) name: „Červená 20 s“ → `cervena-20-s`. */
+/** Bezpečné id pro název souboru z (českého) názvu: „Červená 20 s“ → `cervena-20-s`. */
 export function presetId(name: string): string {
   const slug = name
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
@@ -93,11 +72,7 @@ function checkSet(raw: unknown): Record<string, PresetValue> | string {
   return out;
 }
 
-/**
- * Shape check of an imported / received preset (types only; whether the scenario and the
- * parameter values exist is checked against the catalogue by the dev server).
- * Returns the normalised preset or an error text.
- */
+/** Kontrola struktury importované či přijaté konfigurace; vrátí normalizovanou konfiguraci, nebo text chyby. */
 export function parsePreset(raw: unknown): Preset | string {
   if (typeof raw !== 'object' || raw === null) return 'soubor není JSON objekt';
   const r = raw as Record<string, unknown>;
@@ -106,126 +81,60 @@ export function parsePreset(raw: unknown): Preset | string {
     return `nepodporovaná verze ${String(r.version)}`;
   const name = typeof r.name === 'string' ? r.name.trim().slice(0, 80) : '';
   if (!name) return 'chybí název';
-  const base: PresetBase = {
+  if (r.target !== 'run') return 'podporovány jsou jen konfigurace běhu (target = „run“)';
+  const c = r.run as Record<string, unknown> | undefined;
+  if (!c || typeof c !== 'object') return 'chybí část run';
+  if (typeof c.scenario !== 'string' || typeof c.variant !== 'string')
+    return 'run: chybí scénář nebo varianta';
+  if (typeof c.seed !== 'number' || !Number.isInteger(c.seed) || c.seed < 0)
+    return 'run: seed musí být celé nezáporné číslo';
+  const set = checkSet(c.set);
+  if (typeof set === 'string') return `run.${set}`;
+  const preset: Preset = {
     format: PRESET_FORMAT,
     version: PRESET_VERSION,
     id: typeof r.id === 'string' && PRESET_ID_RE.test(r.id) ? r.id : presetId(name),
     name,
     saved_utc: typeof r.saved_utc === 'string' ? r.saved_utc : new Date().toISOString(),
+    target: 'run',
+    run: { scenario: c.scenario, variant: c.variant, seed: c.seed, set },
   };
-  if (typeof r.note === 'string' && r.note.trim()) base.note = r.note.trim().slice(0, 500);
-  if (r.target === 'run') {
-    const c = r.run as Record<string, unknown> | undefined;
-    if (!c || typeof c !== 'object') return 'chybí část run';
-    if (typeof c.scenario !== 'string' || typeof c.variant !== 'string')
-      return 'run: chybí scénář nebo varianta';
-    if (typeof c.seed !== 'number' || !Number.isInteger(c.seed) || c.seed < 0)
-      return 'run: seed musí být celé nezáporné číslo';
-    const set = checkSet(c.set);
-    if (typeof set === 'string') return `run.${set}`;
-    return {
-      ...base,
-      target: 'run',
-      run: { scenario: c.scenario, variant: c.variant, seed: c.seed, set },
-    };
-  }
-  if (r.target === 'experiment') {
-    const c = r.experiment as Record<string, unknown> | undefined;
-    if (!c || typeof c !== 'object') return 'chybí část experiment';
-    if (!KINDS.includes(c.kind as ExperimentKind)) return 'experiment: neznámý druh';
-    if (!Array.isArray(c.scenarios) || c.scenarios.some((s) => typeof s !== 'string'))
-      return 'experiment: scenarios musí být seznam';
-    if (typeof c.runs !== 'number' || !Number.isInteger(c.runs))
-      return 'experiment: runs musí být celé číslo';
-    const set = checkSet(c.set);
-    if (typeof set === 'string') return `experiment.${set}`;
-    return {
-      ...base,
-      target: 'experiment',
-      experiment: {
-        kind: c.kind as ExperimentKind,
-        scenarios: c.scenarios as string[],
-        runs: c.runs,
-        set,
-      },
-    };
-  }
-  return 'target musí být „run“ nebo „experiment“';
+  if (typeof r.note === 'string' && r.note.trim()) preset.note = r.note.trim().slice(0, 500);
+  return preset;
 }
 
-export function makePreset(
-  name: string,
-  config: { run: RunConfig } | { experiment: ExperimentConfig },
-  note = '',
-): Preset {
-  const base: PresetBase = {
+export function makePreset(name: string, run: RunConfig, note = ''): Preset {
+  const preset: Preset = {
     format: PRESET_FORMAT,
     version: PRESET_VERSION,
     id: presetId(name),
     name: name.trim().slice(0, 80),
     saved_utc: new Date().toISOString(),
+    target: 'run',
+    run,
   };
-  if (note.trim()) base.note = note.trim();
-  return 'run' in config
-    ? { ...base, target: 'run', run: config.run }
-    : { ...base, target: 'experiment', experiment: config.experiment };
+  if (note.trim()) preset.note = note.trim();
+  return preset;
 }
 
-/** `--set` value as the CLI expects it (YAML scalar). */
+/** Hodnota parametru `--set` ve formátu očekávaném CLI (skalár YAML). */
 export const setArg = (key: string, v: PresetValue) => `${key}=${v === null ? 'null' : String(v)}`;
 
-/** `key=value` strings (experiment metadata, CLI) → typed values. */
-export function parseSetStrings(sets: string[]): Record<string, PresetValue> {
-  const out: Record<string, PresetValue> = {};
-  for (const s of sets) {
-    const i = s.indexOf('=');
-    if (i <= 0) continue;
-    const raw = s.slice(i + 1).trim();
-    let v: PresetValue = raw;
-    if (raw === 'null' || raw === '~' || raw === '') v = null;
-    else if (raw === 'true') v = true;
-    else if (raw === 'false') v = false;
-    else if (/^-?\d+(\.\d+)?(e-?\d+)?$/i.test(raw)) v = Number(raw);
-    out[s.slice(0, i).trim()] = v;
-  }
-  return out;
-}
-
-/** Equivalent command line (shown in the UI, copied into notes). */
+/** Ekvivalentní příkaz do příkazové řádky (zobrazený v rozhraní a kopírovatelný do poznámek). */
 export function presetCommand(p: Preset): string {
-  const sets = (set: Record<string, PresetValue>) =>
-    Object.entries(set)
-      .map(([k, v]) => ` --set ${setArg(k, v)}`)
-      .join('');
-  if (p.target === 'run') {
-    const r = p.run;
-    const variant = r.variant !== r.scenario ? ` --variant "${r.variant}"` : '';
-    return `uv run i43 export -s ${r.scenario}${variant} --seed ${r.seed}${sets(r.set)}`;
-  }
-  const e = p.experiment;
-  if (e.kind === 'compare')
-    return `uv run i43 compare ${e.scenarios.map((s) => `-s ${s}`).join(' ')} -n ${e.runs}${sets(e.set)}`;
-  if (e.kind === 'validation')
-    return `uv run i43 validate-delay -s ${e.scenarios[0] ?? 'S0'} -n ${e.runs}${sets(e.set)}`;
-  if (e.kind === 'sweep')
-    return `uv run i43 sweep ${e.scenarios.map((s) => `-s ${s}`).join(' ')} -n ${e.runs}${sets(e.set)}`;
-  return `uv run i43 sensitivity --base ${e.scenarios[0] ?? 'S0'} --alt ${e.scenarios[1] ?? 'S9'} -n ${e.runs}${sets(e.set)}`;
+  const r = p.run;
+  const variant = r.variant !== r.scenario ? ` --variant "${r.variant}"` : '';
+  const sets = Object.entries(r.set)
+    .map(([k, v]) => ` --set ${setArg(k, v)}`)
+    .join('');
+  return `uv run i43 export -s ${r.scenario}${variant} --seed ${r.seed}${sets}`;
 }
 
-export const KIND_NAME: Record<ExperimentKind, string> = {
-  compare: 'porovnání',
-  validation: 'srovnání s měřením',
-  sensitivity: 'citlivost',
-  sweep: 'bod zlomu',
-};
-
-/** One-line human summary for lists. */
+/** Jednořádkové přehledové shrnutí pro seznamy. */
 export function presetSummary(p: Preset): string {
-  const n = Object.keys(p.target === 'run' ? p.run.set : p.experiment.set).length;
+  const n = Object.keys(p.run.set).length;
   const changes = n ? `, ${n} ${n === 1 ? 'změna' : n < 5 ? 'změny' : 'změn'}` : '';
-  if (p.target === 'run') return `${p.run.variant}, seed ${p.run.seed}${changes}`;
-  const e = p.experiment;
-  return `${KIND_NAME[e.kind]} ${e.scenarios.join(' × ')}, ${e.runs} běhů${changes}`;
+  return `${p.run.variant}, seed ${p.run.seed}${changes}`;
 }
 
 // ------------------------------------------------------------------ storage
@@ -249,10 +158,7 @@ function writeLocal(list: Preset[]): void {
   }
 }
 
-/**
- * Preset storage: the dev server (`/api/presets` → config/presets/*.json) when it answers,
- * otherwise the browser. `where` tells the UI which one is used.
- */
+/** Úložiště konfigurací: vývojový server (`/api/presets`), pokud je dostupný, jinak localStorage prohlížeče. */
 export class PresetStore {
   private server: boolean | null = null;
   private memory: Preset[] | null = null;
@@ -272,7 +178,7 @@ export class PresetStore {
     return this.server;
   }
 
-  async list(target?: PresetTarget): Promise<Preset[]> {
+  async list(): Promise<Preset[]> {
     let all: Preset[];
     if (await this.useServer()) {
       const res = await fetch('./api/presets', { cache: 'no-cache' });
@@ -281,11 +187,10 @@ export class PresetStore {
     } else {
       all = this.memory ?? readLocal();
     }
-    all.sort(byNewest);
-    return target ? all.filter((p) => p.target === target) : all;
+    return all.sort(byNewest);
   }
 
-  /** Saves (overwrites a preset with the same id) stamped with the current time. */
+  /** Uloží (nebo přepíše při shodném id) konfiguraci s aktuálním časovým razítkem. */
   async save(preset: Preset): Promise<Preset> {
     const p: Preset = { ...preset, saved_utc: new Date().toISOString() };
     if (await this.useServer()) {
@@ -324,23 +229,12 @@ export class PresetStore {
 
 // ------------------------------------------------------------------ file export / import
 
-/** Offers `data` as a file download. */
-export function downloadFile(name: string, data: BlobPart, type: string): void {
-  const url = URL.createObjectURL(new Blob([data], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 export function exportPreset(p: Preset): void {
-  downloadFile(`i43-${p.id}.json`, JSON.stringify(p, null, 2) + '\n', 'application/json');
+  const blob = new Blob([JSON.stringify(p, null, 2) + '\n'], { type: 'application/json' });
+  download(blob, `i43-${p.id}.json`);
 }
 
-/** Lets the user pick JSON file(s); resolves with parsed presets and per-file errors. */
+/** Nechá uživatele vybrat JSON soubor(y); vrátí načtené konfigurace a chyby pro jednotlivé soubory. */
 export function importPresetFiles(): Promise<{ presets: Preset[]; errors: string[] }> {
   return new Promise((done) => {
     const input = document.createElement('input');

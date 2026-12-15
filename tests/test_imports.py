@@ -12,27 +12,20 @@ MODULES = sorted(
 )
 
 EXPECTED = {
-    "i43sim.cli",
-    "i43sim.config",
+    "i43sim.support.cli",
+    "i43sim.support.config",
     "i43sim.units",
-    "i43sim.schemas",
-    "i43sim.road.segment",
-    "i43sim.road.loader",
-    "i43sim.vehicles.types",
-    "i43sim.vehicles.fleet",
-    "i43sim.ca.nasch",
-    "i43sim.ca.lanes",
-    "i43sim.ca.grade",
-    "i43sim.events.arrivals",
-    "i43sim.events.buses",
-    "i43sim.events.signal",
+    "i43sim.support.schemas",
+    "i43sim.road",
+    "i43sim.vehicles",
+    "i43sim.ca",
+    "i43sim.events",
     "i43sim.engine",
     "i43sim.metrics",
-    "i43sim.experiments",
-    "i43sim.export",
-    "i43sim.viz.spacetime",
-    "i43sim.viz.fundamental",
-    "i43sim.viz.animation",
+    "i43sim.support.experiments",
+    "i43sim.support.export",
+    "i43sim.support.report",
+    "i43sim.support.catalog",
 }
 
 

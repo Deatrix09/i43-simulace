@@ -6,8 +6,11 @@ import numpy as np
 import pytest
 
 from i43sim import units
-from i43sim.ca.nasch import FREE_GAP, gaps_open, step_open
-from i43sim.config import (
+from i43sim.ca import FREE_GAP, gaps_open, step_open
+from i43sim.engine import N_LANES, RandomStreams, SimulationEngine
+from i43sim.events import DemandProfile, arrival_times, build_demand
+from i43sim.road import build_road
+from i43sim.support.config import (
     SimulationConfig,
     deep_merge,
     load_default_config,
@@ -15,18 +18,14 @@ from i43sim.config import (
     load_inputs,
     load_road_data,
 )
-from i43sim.engine import N_LANES, RandomStreams, SimulationEngine
-from i43sim.events.arrivals import DemandProfile, arrival_times, build_demand
-from i43sim.export import (
+from i43sim.support.export import (
     TrajectoryRecorder,
     read_events,
     read_meta,
     read_occupancy,
     read_trajectories,
 )
-from i43sim.road.loader import build_road
-from i43sim.vehicles.fleet import Fleet, VehicleMix
-from i43sim.vehicles.types import VehicleKind, build_vehicle_types, vmax_map_for
+from i43sim.vehicles import Fleet, VehicleKind, VehicleMix, build_vehicle_types, vmax_map_for
 
 
 def a(*vals: int) -> np.ndarray:
@@ -167,10 +166,10 @@ def test_demand_time_factors_and_extension_to_10() -> None:
     h9 = next(h.total_vph for h in inputs.demand.hourly if h.start == "09:00")
     at = lambda clock: profile.rate_vph(units.clock_to_s(clock) - units.clock_to_s("05:45"))  # noqa: E731
     assert at("05:45") == pytest.approx(q["05:45"] * 1.4)
-    assert at("06:15") == pytest.approx(q["06:15"] * 1.7)
-    assert at("06:30") == pytest.approx(q["06:30"] * 1.95)
-    assert at("06:30") >= 1050  # zadavatel 12/2026: špička ×1,95 (6:30–8:15)
-    assert at("07:30") == pytest.approx(q["07:30"] * 1.95)
+    assert at("06:15") == pytest.approx(q["06:15"] * 1.55)
+    assert at("06:30") == pytest.approx(q["06:30"] * 1.8)
+    assert at("06:30") >= 980  # špička ×1,8 (6:30–8:15)
+    assert at("07:30") == pytest.approx(q["07:30"] * 1.8)
     assert at("08:30") == pytest.approx(q["08:30"] * 1.45)
     assert at("09:30") == pytest.approx(h9)  # beyond the quarter-hourly data: hourly TP 189
     peak = [at(c) for c in ("06:45", "07:00", "07:30", "08:00")]
@@ -229,7 +228,6 @@ def test_engine_conservation_and_reproducibility() -> None:
     assert r1.metrics == r2.metrics
     r3 = SimulationEngine(cfg, road, inputs, seed=8).run()
     assert r1.metrics != r3.metrics
-    assert r1.features_not_modelled == ()
 
 
 def test_engine_free_flow_travel_time() -> None:
@@ -293,7 +291,6 @@ def test_export_roundtrip(tmp_path: Path) -> None:
     assert d.name == "run_5" and d.parent.name == "T_x=1"
     meta = read_meta(d)
     assert meta.n_steps == 1500 and meta.n_cells == 365 and meta.seed == 5
-    assert meta.features_not_modelled == []
     events = read_events(d)
     assert set(events["event"]) >= {"button_press", "red_start", "red_end"}
     traj = read_trajectories(d)

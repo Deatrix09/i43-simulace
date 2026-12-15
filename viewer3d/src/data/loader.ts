@@ -8,7 +8,7 @@ import type {
   VehicleTable,
 } from './types';
 
-/** Fallback when public/runs/index.json is missing or empty (only the versioned sample exists). */
+/** Záložní položka, pokud chybí nebo je prázdný soubor public/runs/index.json (existuje jen verzovaná ukázka). */
 export const SAMPLE_ENTRY: RunIndexEntry = {
   id: 'sample_S0',
   label: 'S0 (ukázka)',
@@ -22,7 +22,7 @@ export const SAMPLE_ENTRY: RunIndexEntry = {
 
 type Typed = Uint32Array | Int32Array | Float32Array | Uint8Array;
 
-/** Typed-array view of one column of a little-endian blob (offsets are 4-byte aligned). */
+/** Pohled typovaného pole na jeden sloupec little-endian bloku (offsety jsou zarovnány na 4 bajty). */
 export function column(buf: ArrayBuffer, spec: ColumnSpec): Typed {
   switch (spec.type) {
     case 'u32':
@@ -38,7 +38,7 @@ export function column(buf: ArrayBuffer, spec: ColumnSpec): Typed {
 
 export type Fetcher = (path: string) => Promise<ArrayBuffer>;
 
-/** Browser fetcher relative to `base` (e.g. "./runs/"). */
+/** Prohlížečový fetcher relativní vůči cestě `base` (např. "./runs/"). */
 export function httpFetcher(base: string): Fetcher {
   return async (path) => {
     const res = await fetch(base + path, { cache: 'no-cache' }); // runs can be re-exported
@@ -59,7 +59,7 @@ export async function loadIndex(fetcher: Fetcher): Promise<RunIndexEntry[]> {
   return [SAMPLE_ENTRY];
 }
 
-/** Parse the manifest and all binary files of one run into flat typed arrays. */
+/** Načte manifest a všechny binární soubory jednoho běhu do plochých typovaných polí. */
 export async function loadRun(
   entry: RunIndexEntry,
   fetcher: Fetcher,
@@ -162,7 +162,7 @@ export function buildSeries(m: Manifest, buf: ArrayBuffer): Series {
   return { t0: t.length ? t[0] : 0, dt, count: t.length, columns };
 }
 
-/** Value of a series column at time `t` (nearest earlier sample). */
+/** Hodnota sloupce časové řady v čase `t` (nejbližší dřívější vzorek). */
 export function seriesAt(series: Series, name: string, t: number): number {
   const col = series.columns[name];
   if (!col || series.count === 0) return NaN;

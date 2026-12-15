@@ -11,25 +11,25 @@ import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
-from i43sim.cli import app
-from i43sim.config import (
+from i43sim.engine import N_LANES, SimulationEngine
+from i43sim.road import build_road
+from i43sim.support.cli import app
+from i43sim.support.config import (
     SimulationConfig,
     deep_merge,
     load_default_config_dict,
     load_inputs,
     load_road_data,
 )
-from i43sim.engine import N_LANES, SimulationEngine
-from i43sim.export import (
+from i43sim.support.export import (
     FORMAT_VERSION,
     TrajectoryRecorder,
+    export_for_viewer,
     read_events,
     read_meta,
     read_trajectories,
     read_vehicles,
 )
-from i43sim.export_viewer import export_for_viewer
-from i43sim.road.loader import build_road
 
 DTYPES = {"u32": "<u4", "i32": "<i4", "f32": "<f4", "u8": "u1"}
 

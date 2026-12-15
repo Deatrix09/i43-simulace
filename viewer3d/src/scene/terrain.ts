@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import type { RoadFrame } from './road';
 
 /**
- * Simple terrain: a strip ±200 m around the road that follows the road height along s
- * (flat across), extended 300 m beyond both model ends, plus a large base plane.
- * The DMR 5G profile is known only on the axis, so the terrain beside the road is flat.
+ * Jednoduchý terén: pás ±200 m kolem silnice sledující výšku vozovky podél s
+ * (příčně rovný), prodloužený o 300 m za oba konce modelu, plus velká základní rovina.
+ * Profil DMR 5G je znám pouze na ose, takže terén vedle silnice je rovný.
  */
 export function buildTerrain(frame: RoadFrame): THREE.Group {
   const group = new THREE.Group();

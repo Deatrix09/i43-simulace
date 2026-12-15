@@ -2,11 +2,12 @@ import '@fontsource-variable/overpass';
 import * as THREE from 'three';
 import './style.css';
 import { CameraRig, type CameraPreset } from './camera/controls';
-import { blobToBase64, download, snapshot, WebmRecorder } from './capture/record';
+import { download, snapshot, WebmRecorder } from './capture/record';
 import { httpFetcher, loadIndex, loadRun, seriesAt } from './data/loader';
 import type { RunData, RunIndexEntry } from './data/types';
 import { PlaybackClock } from './playback/clock';
 import { SignalTimeline } from './playback/events';
+import { PetriModel } from './playback/petri';
 import { buildMap, type MapData, type MapLayer } from './scene/buildings';
 import { textSprite } from './scene/labels';
 import { buildProps, type Props } from './scene/props';
@@ -26,6 +27,7 @@ import { Hud } from './ui/hud';
 import { vehicleIcon } from './ui/icons';
 import { VehicleCard } from './ui/vehicleCard';
 import { DEFAULT_EXAGGERATION, Panel } from './ui/panel';
+import { PetriPanel } from './ui/petriPanel';
 import { fetchCatalog, SimPanel } from './ui/simPanel';
 import { describeScenario } from './scenarioLabels';
 
@@ -40,18 +42,19 @@ interface World {
   sampler: VehicleSampler;
   layer: VehicleLayer;
   signal: SignalTimeline;
+  petri: PetriModel;
   clock: PlaybackClock;
-  /** Length [m] per vehicle kind code. */
+  /** Délka [m] podle kódu typu vozidla. */
   kindLength: Float32Array;
   peds: PedestrianLayer | null;
   stubs: Stub[];
   lots: ParkingLot[];
   decor: Decor;
-  /** Buildings and built-up areas from OSM (null without public/map/buildings.json). */
+  /** Budovy a zastavěná území z OSM (null, pokud chybí public/map/buildings.json). */
   map: MapLayer | null;
 }
 
-/** Buildings along the section (scripts/fetch_buildings.py); null when missing. */
+/** Načte budovy podél úseku (public/map/buildings.json); pokud soubor chybí, vrátí null. */
 async function loadMapData(): Promise<MapData | null> {
   try {
     const res = await fetch('./map/buildings.json');
@@ -63,7 +66,7 @@ async function loadMapData(): Promise<MapData | null> {
   }
 }
 
-/** OSM attribution (ODbL) in the bottom-right corner. */
+/** Zobrazí atribuci OSM (ODbL) v pravém dolním rohu. */
 function showAttribution(text: string): void {
   const el = document.createElement('a');
   el.className = 'map-credit';
@@ -95,6 +98,7 @@ class App {
   readonly fetcher = httpFetcher(RUNS_BASE);
   readonly hud = new Hud(document.getElementById('hud')!);
   readonly card = new VehicleCard(document.getElementById('card')!);
+  readonly petriPanel = new PetriPanel(document.getElementById('petri')!);
   readonly tip = document.getElementById('tip')!;
   readonly toastEl = document.getElementById('toast')!;
   readonly loading = document.getElementById('loading')!;
@@ -114,17 +118,10 @@ class App {
   private hoverDirty = false;
   private toastTimer = 0;
   private last = performance.now();
-  private fpsFrames = 0;
-  private fpsT = performance.now();
-  fps = 0;
-  /** CPU time of the last frame (sampling + matrices + render submit) [ms]. */
-  frameMs = 0;
   private readonly tmpV = new THREE.Vector3();
   private readonly tmpD = new THREE.Vector3();
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
-  ready = false;
-  error: string | null = null;
 
   constructor() {
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
@@ -178,25 +175,29 @@ class App {
       preset: (p) => this.rig.preset(p),
       snapshot: () => void this.savePng(),
       toggleRecording: () => void this.toggleRecording(),
+      togglePetri: () => this.togglePetri(),
     });
+    this.petriPanel.onClose = () => this.panel.setPetriOpen(false);
+    this.petriPanel.onFocusP6 = () => {
+      this.rig.preset('signal');
+      this.panel.state.view = 'signal';
+    };
     void fetchCatalog().then(
       (cat) => new SimPanel(this.panel.gui, cat, (id) => this.reloadRuns(id), entry.scenario_id),
     );
     if (params.has('nogui')) this.panel.gui.hide();
     if (params.has('nohud')) this.hud.visible = false;
+    if (params.has('petri')) this.togglePetri();
     await this.selectRun(entry.id);
     const clockParam = params.get('t');
     if (clockParam) this.world?.clock.seekClock(clockParam);
-    const stress = Number(params.get('stress') ?? 0);
-    if (stress > 0 && this.world) this.world.sampler.stressTarget = stress;
     const view = params.get('view') as CameraPreset | null;
     this.rig.preset(view ?? 'overview', false);
     if (view) this.panel.state.view = view;
-    this.ready = true;
     requestAnimationFrame((t) => this.loop(t));
   }
 
-  /** Reload index.json (a new run was exported) and show run `id`. */
+  /** Znovu načte index.json (po exportu nového běhu) a zobrazí běh `id`. */
   async reloadRuns(id: string): Promise<void> {
     this.runs = await loadIndex(this.fetcher);
     this.panel.setRuns(this.runs, id);
@@ -292,6 +293,7 @@ class App {
       sampler,
       layer,
       signal: new SignalTimeline(run.manifest.signal),
+      petri: new PetriModel(run.manifest),
       clock,
       kindLength,
       peds,
@@ -304,7 +306,7 @@ class App {
     else this.rig = new CameraRig(this.camera, this.canvas, frame, layout, run.manifest);
   }
 
-  /** Rebuild the static scene with a new vertical exaggeration (vehicles follow live). */
+  /** Přestaví statickou scénu s novým svislým převýšením (vozidla plynule navážou). */
   setExaggeration(x: number): void {
     this.exaggeration = x;
     const w = this.world;
@@ -327,6 +329,13 @@ class App {
     }
   }
 
+  togglePetri(): void {
+    const open = this.petriPanel.toggle();
+    this.panel.setPetriOpen(open);
+    const w = this.world;
+    if (open && w) this.petriPanel.update(w.petri.evaluate(w.clock.t, w.signal, w.run.series));
+  }
+
   togglePlay(): void {
     const c = this.world?.clock;
     if (!c) return;
@@ -335,7 +344,7 @@ class App {
     this.panel.setPlaying(c.playing);
   }
 
-  /** Sample vehicles at the clock time and update all dynamic objects (no allocation). */
+  /** Navzorkuje vozidla v aktuálním čase a aktualizuje všechny dynamické objekty (bez alokací). */
   update(): void {
     const w = this.world;
     if (!w) return;
@@ -360,11 +369,14 @@ class App {
     this.rig.update(followPos, followDir);
     w.map?.update(this.camera.position, this.rig.controls.target);
     this.hud.update(w.clock, w.signal, this.colorMode);
+    if (this.petriPanel.visible) {
+      this.petriPanel.update(w.petri.evaluate(t, w.signal, w.run.series));
+    }
     if (this.hoverDirty) this.updateHover();
     if (this.selectedId >= 0) this.updateInfo();
   }
 
-  /** Cars waiting at the accesses (from the queue series) and parked cars (no allocation). */
+  /** Doplní auta čekající na vjezdech (z řady front) a zaparkovaná auta (bez alokací). */
   private fillDecor(w: World, t: number): void {
     const d = w.decor;
     d.count = 0;
@@ -408,16 +420,8 @@ class App {
       if (wasPlaying !== w.clock.playing) this.panel.setPlaying(w.clock.playing);
       this.panel.setTime(w.clock.t);
     }
-    const c0 = performance.now();
     this.update();
     this.render();
-    this.frameMs = performance.now() - c0;
-    this.fpsFrames++;
-    if (now - this.fpsT >= 1000) {
-      this.fps = (this.fpsFrames * 1000) / (now - this.fpsT);
-      this.fpsFrames = 0;
-      this.fpsT = now;
-    }
     requestAnimationFrame((t) => this.loop(t));
   }
 
@@ -449,7 +453,8 @@ class App {
       if (e.code === 'Space') {
         e.preventDefault();
         this.togglePlay();
-      } else if (e.code === 'ArrowRight') c.seek(c.t + (e.shiftKey ? 60 : 1));
+      } else if (e.code === 'KeyP') this.togglePetri();
+      else if (e.code === 'ArrowRight') c.seek(c.t + (e.shiftKey ? 60 : 1));
       else if (e.code === 'ArrowLeft') c.seek(c.t - (e.shiftKey ? 60 : 1));
     });
   }
@@ -482,7 +487,7 @@ class App {
     }
   }
 
-  /** Hover: lighten the vehicle under the pointer and show its type next to the cursor. */
+  /** Hover: zesvětlí vozidlo pod kurzorem a zobrazí u něj jeho typ a rychlost. */
   private updateHover(): void {
     this.hoverDirty = false;
     const w = this.world;
@@ -574,184 +579,9 @@ class App {
   }
 }
 
-// ---------------------------------------------------------------------- automation API
-
 const app = new App();
 
-/** API for scripts/record.mjs (Playwright): deterministic rendering, capture and checks. */
-const api = {
-  get ready() {
-    return app.ready;
-  },
-  get error() {
-    return app.error;
-  },
-  runs: () => app.runs.map((r) => r.id),
-  loadRun: (id: string) => app.selectRun(id),
-  info: () => {
-    const w = app.world!;
-    return {
-      t0: w.clock.tMin,
-      t1: w.clock.tMax,
-      startClock: w.run.manifest.run.start_clock,
-      frames: w.run.frames.count,
-    };
-  },
-  setClock: (clock: string) => app.world!.clock.seekClock(clock),
-  setTime: (t: number) => app.world!.clock.seek(t),
-  setSpeed: (x: number) => (app.world!.clock.speed = x),
-  play: () => {
-    if (!app.world!.clock.playing) app.togglePlay();
-  },
-  pause: () => {
-    if (app.world!.clock.playing) app.togglePlay();
-  },
-  preset: (p: CameraPreset) => app.rig.preset(p, false),
-  setColorMode: (m: ColorMode) => (app.colorMode = m),
-  /** Render time t now and return the canvas as a PNG data URL. */
-  renderAt: (t: number): string => {
-    app.world!.clock.playing = false;
-    app.world!.clock.seek(t);
-    for (let i = 0; i < 3; i++) app.update(); // let orbit damping settle
-    app.render();
-    return app.canvas.toDataURL('image/png');
-  },
-  /** Play `seconds` of simulation at `speed` while recording; resolves with base64 WebM. */
-  recordWebm: async (fromT: number, seconds: number, speed: number): Promise<string> => {
-    const c = app.world!.clock;
-    c.seek(fromT);
-    c.speed = speed;
-    app.recorder.start(app.canvas, 30);
-    c.playing = true;
-    await new Promise<void>((resolve) => {
-      const check = () =>
-        c.t >= fromT + seconds || !c.playing ? resolve() : requestAnimationFrame(check);
-      requestAnimationFrame(check);
-    });
-    c.playing = false;
-    return blobToBase64(await app.recorder.stop());
-  },
-  /** Measure rendering fps while playing for `ms` milliseconds. */
-  measureFps: async (
-    ms: number,
-    speed: number,
-  ): Promise<{
-    fps: number;
-    frames: number;
-    maxDrawn: number;
-    cpuMeanMs: number;
-    cpuMaxMs: number;
-  }> => {
-    const c = app.world!.clock;
-    c.speed = speed;
-    c.playing = true;
-    let frames = 0;
-    let maxDrawn = 0;
-    let cpuSum = 0;
-    let cpuMax = 0;
-    const t0 = performance.now();
-    await new Promise<void>((resolve) => {
-      const step = () => {
-        frames++;
-        maxDrawn = Math.max(maxDrawn, app.world!.sampler.out.count);
-        cpuSum += app.frameMs;
-        cpuMax = Math.max(cpuMax, app.frameMs);
-        if (performance.now() - t0 < ms) requestAnimationFrame(step);
-        else resolve();
-      };
-      requestAnimationFrame(step);
-    });
-    c.playing = false;
-    return {
-      fps: (frames * 1000) / (performance.now() - t0),
-      frames,
-      maxDrawn,
-      cpuMeanMs: cpuSum / frames,
-      cpuMaxMs: cpuMax,
-    };
-  },
-  /** Drawn vehicles at time t, projected back from 3D onto the axis (verification). */
-  drawnAt: (t: number) => {
-    const w = app.world!;
-    w.clock.playing = false;
-    w.clock.seek(t);
-    app.update();
-    return w.layer.drawn().map((d) => {
-      const p = w.frame.project(d.x, d.z);
-      return { id: d.id, s: p.s, lateral: p.lateral, inBay: w.sampler.out.inBay[d.index] };
-    });
-  },
-  /** Lamp state of the rendered signal at each time (true = red). */
-  signalAt: (times: number[]) => {
-    const w = app.world!;
-    w.clock.playing = false;
-    return times.map((t) => {
-      w.clock.seek(t);
-      app.update();
-      return w.props.signalShowsRed();
-    });
-  },
-  /** Stationing of drawn infrastructure, recovered from 3D positions. */
-  layoutCheck: () => {
-    const w = app.world!;
-    const L = w.layout;
-    const v = new THREE.Vector3();
-    const head = w.props.signalHead;
-    let signalS = NaN;
-    if (head) {
-      head.getWorldPosition(v);
-      signalS = w.frame.project(v.x, v.z).s;
-    }
-    const lanesAt = (s: number) => L.lanesAt(s);
-    return {
-      p2: L.p2,
-      p3: L.p3,
-      p4: L.p4,
-      lanes: { 1240: lanesAt(1240), 1250: lanesAt(1250), 1800: lanesAt(1800), 1945: lanesAt(1945) },
-      climbFraction: {
-        1247.7: L.climbFraction(1247.7),
-        1781.7: L.climbFraction(1781.7),
-        1860: L.climbFraction(1860),
-        1939.5: L.climbFraction(1939.5),
-      },
-      signalHeadS: signalS,
-      signalS: w.run.manifest.signal?.s_m ?? NaN,
-      fromOsm: w.run.manifest.axis !== null,
-    };
-  },
-  fps: () => app.fps,
-  /** Select a vehicle (shows its card); `follow` also attaches the camera. */
-  select: (id: number, follow = false) => {
-    app.selectedId = id;
-    if (follow) app.rig.follow(id);
-    app.update();
-    return app.world!.layer.indexOf(id) >= 0;
-  },
-  /** Ids of drawn vehicles of a type (data name), nearest to stationing `s` first. */
-  vehiclesOfKind: (name: string, s = 0) => {
-    const w = app.world!;
-    const code = w.run.manifest.vehicle_types.find((t) => t.name === name)?.code ?? -1;
-    const st = w.sampler.out;
-    const out: { id: number; s: number }[] = [];
-    for (let i = 0; i < st.count; i++)
-      if (st.kind[i] === code) out.push({ id: st.id[i], s: st.s[i] });
-    return out.sort((a, b) => Math.abs(a.s - s) - Math.abs(b.s - s));
-  },
-  /** Camera at stationing s (screenshots of one place, e.g. the start of the climbing lane). */
-  look: (s: number, back = 60, side = -30, up = 45) => app.rig.look({ s, back, side, up }),
-  /** Manifest of the run shown now (checks after a simulation from the panel). */
-  manifest: () => app.world!.run.manifest,
-};
-
-declare global {
-  interface Window {
-    __i43: typeof api;
-  }
-}
-window.__i43 = api;
-
 app.init().catch((e: unknown) => {
-  app.error = String(e);
   app.loading.textContent = `Chyba: ${String(e)}`;
   console.error(e);
 });

@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-import i43sim.cli as cli
-from i43sim.catalog import EDITABLE_PARAMS, apply_sets, parse_sets, scenario_catalog
-from i43sim.config import list_scenarios, load_scenario, scenario_variants
-from i43sim.export import read_meta
+import i43sim.support.cli as cli
+from i43sim.support.catalog import EDITABLE_PARAMS, apply_sets, parse_sets, scenario_catalog
+from i43sim.support.config import list_scenarios, load_scenario, scenario_variants
+from i43sim.support.export import read_meta
 
 
 def test_catalog_lists_all_scenarios_and_params() -> None:

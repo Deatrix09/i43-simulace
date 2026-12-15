@@ -1,6 +1,7 @@
 import type GUI from 'lil-gui';
 import type { Controller } from 'lil-gui';
 import type { SimCatalog, SimParam, SimScenario, SimValue } from '../data/types';
+import { setGuiButton } from './icons';
 import {
   exportPreset,
   importPresetFiles,
@@ -13,7 +14,7 @@ import {
   presetSummary,
 } from '../presets';
 
-/** Catalogue from the dev server, or null in the static build (no simulation possible). */
+/** Katalog z vývojového serveru, nebo null ve statickém buildu (kde nelze spouštět simulace). */
 export async function fetchCatalog(): Promise<SimCatalog | null> {
   try {
     const res = await fetch('./api/scenarios');
@@ -28,10 +29,10 @@ export async function fetchCatalog(): Promise<SimCatalog | null> {
 const optionLabel = (v: SimValue): string => (v === null ? 'z dat / profilu' : String(v));
 
 /**
- * Panel „Simulace“: choose scenario, variant and seed, change parameters and run the
- * simulation through the dev server; the finished run is loaded into the viewer.
- * Sub-folder „Uložené konfigurace“: the current setting can be saved under a name
- * (config/presets/<id>.json), loaded again, exported / imported as JSON or deleted.
+ * Panel „Simulace“: výběr scénáře, varianty a seedu, úprava parametrů a spuštění
+ * simulace přes vývojový server; hotový běh se rovnou načte do prohlížeče.
+ * Podsložka „Uložené konfigurace“: aktuální nastavení lze uložit pod názvem
+ * (config/presets/<id>.json), znovu načíst, exportovat / importovat jako JSON nebo smazat.
  */
 export class SimPanel {
   private folder: GUI;
@@ -46,10 +47,10 @@ export class SimPanel {
   private running = false;
   private paramsOpen = false;
   private presetsOpen = false;
-  /** the folder starts folded (running a simulation is the less common task) */
+  /** složka začíná sbalená (spouštění simulace je méně častá činnost) */
   private open = false;
   private readonly store = new PresetStore();
-  /** the newest PRESETS_SHOWN run presets (offered in the list) */
+  /** nejnovějších PRESETS_SHOWN uložených konfigurací běhů (nabízených v seznamu) */
   private presets: Preset[] = [];
   private presetTotal = 0;
   private presetIds = new Set<string>();
@@ -92,7 +93,7 @@ export class SimPanel {
     return Object.keys(this.params).filter((k) => this.params[k] !== v.params[k]).length;
   }
 
-  /** (Re)build the folder – lil-gui cannot replace select options in place. */
+  /** (Znovu)vystaví složku – lil-gui neumí nahradit položky selectu na místě. */
   private build(): void {
     this.folder.destroy();
     this.folder = this.gui.addFolder('Simulace');
@@ -145,9 +146,9 @@ export class SimPanel {
         this.build();
       },
     };
-    pf.add(actions, 'reset').name('↺ vrátit hodnoty varianty');
+    setGuiButton(pf.add(actions, 'reset'), 'rotateCcw', 'vrátit hodnoty varianty');
     this.buildPresets(f);
-    f.add(actions, 'run').name('▶ Spustit simulaci');
+    setGuiButton(f.add(actions, 'run'), 'play', 'Spustit simulaci');
     this.statusCtrl = f.add(this.state, 'status').name('stav').disable();
     if (sc?.description) f.domElement.title = sc.description;
   }
@@ -193,14 +194,16 @@ export class SimPanel {
           .catch(() => alert(cmd));
       },
     };
-    const again = g.add(actions, 'reload').name('↺ načíst vybranou znovu');
+    const again = g.add(actions, 'reload');
+    setGuiButton(again, 'rotateCcw', 'načíst vybranou znovu');
     if (!sel) again.disable();
     g.add(this.presetState, 'name').name('název');
-    g.add(actions, 'save').name('💾 uložit aktuální nastavení');
-    g.add(actions, 'exportJson').name('⤓ exportovat JSON');
-    g.add(actions, 'importJson').name('⤒ importovat JSON…');
-    g.add(actions, 'copy').name('⧉ kopírovat příkaz (CLI)');
-    const del = g.add(actions, 'remove').name('🗑 smazat vybranou');
+    setGuiButton(g.add(actions, 'save'), 'save', 'uložit aktuální nastavení');
+    setGuiButton(g.add(actions, 'exportJson'), 'download', 'exportovat JSON');
+    setGuiButton(g.add(actions, 'importJson'), 'upload', 'importovat JSON…');
+    setGuiButton(g.add(actions, 'copy'), 'copy', 'kopírovat příkaz (CLI)');
+    const del = g.add(actions, 'remove');
+    setGuiButton(del, 'trash', 'smazat vybranou');
     if (!sel) del.disable();
   }
 
@@ -209,23 +212,20 @@ export class SimPanel {
     return `${this.state.variant} seed ${Math.round(this.state.seed)}${n ? ` (${n} změn)` : ''}`;
   }
 
-  /** Current panel setting as a preset (only parameters changed against the variant). */
+  /** Aktuální nastavení panelu jako konfigurace (pouze parametry změněné oproti variantě). */
   private currentPreset(name: string): Preset {
     const v = this.scenario()?.variants.find((x) => x.label === this.state.variant);
     const set: Record<string, SimValue> = {};
     for (const [k, val] of Object.entries(this.params)) if (v && v.params[k] !== val) set[k] = val;
     return makePreset(name, {
-      run: {
-        scenario: this.state.scenario,
-        variant: this.state.variant,
-        seed: Math.round(this.state.seed),
-        set,
-      },
+      scenario: this.state.scenario,
+      variant: this.state.variant,
+      seed: Math.round(this.state.seed),
+      set,
     });
   }
 
   private applyPreset(p: Preset): void {
-    if (p.target !== 'run') return;
     const sc = this.catalog?.scenarios.find((s) => s.id === p.run.scenario);
     const v = sc?.variants.find((x) => x.label === p.run.variant) ?? sc?.variants[0];
     if (!sc || !v) {
@@ -245,13 +245,13 @@ export class SimPanel {
     this.presetState.name = p.name;
     this.build();
     this.setStatus(
-      `načteno „${p.name}“${unknown.length ? ` (neznámé: ${unknown.join(', ')})` : ''} – ▶ Spustit`,
+      `načteno „${p.name}“${unknown.length ? ` (neznámé: ${unknown.join(', ')})` : ''} – Spustit`,
     );
   }
 
   private async refreshPresets(): Promise<void> {
     try {
-      const all = await this.store.list('run');
+      const all = await this.store.list();
       this.presets = all.slice(0, PRESETS_SHOWN);
       this.presetTotal = all.length;
       this.presetIds = new Set(all.map((p) => p.id));
@@ -283,23 +283,16 @@ export class SimPanel {
   private async importPresets(): Promise<void> {
     const { presets, errors } = await importPresetFiles();
     let last: Preset | null = null;
-    let experiments = 0;
     for (const p of presets) {
       try {
-        const saved = await this.store.save(p);
-        if (saved.target === 'run') last = saved;
-        else experiments++;
+        last = await this.store.save(p);
       } catch (e) {
         errors.push(`${p.name}: ${String(e)}`);
       }
     }
     await this.refreshPresets();
     if (last) this.applyPreset(last);
-    const notes = [
-      experiments ? `${experiments} konfigurace experimentu najdeš na stránce Porovnání.` : '',
-      errors.length ? `Chyby:\n${errors.join('\n')}` : '',
-    ].filter(Boolean);
-    if (notes.length) alert(notes.join('\n\n'));
+    if (errors.length) alert(`Chyby:\n${errors.join('\n')}`);
   }
 
   private async removePreset(): Promise<void> {

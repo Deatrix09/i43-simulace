@@ -1,4 +1,4 @@
-/** PNG snapshots and WebM recording of the WebGL canvas. */
+/** Snímky PNG a nahrávání videa WebM z WebGL plátna. */
 
 export function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
@@ -11,21 +11,12 @@ export function download(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-/** Render, then read the canvas in the same task (works without preserveDrawingBuffer). */
+/** Vykreslí snímek a hned v téže úloze přečte plátno (funguje i bez preserveDrawingBuffer). */
 export function snapshot(canvas: HTMLCanvasElement, render: () => void): Promise<Blob> {
   render();
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob selhal'))), 'image/png'),
   );
-}
-
-export async function blobToBase64(blob: Blob): Promise<string> {
-  const buf = new Uint8Array(await blob.arrayBuffer());
-  let s = '';
-  for (let i = 0; i < buf.length; i += 0x8000) {
-    s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-  }
-  return btoa(s);
 }
 
 export function webmMimeType(): string {

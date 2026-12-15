@@ -2,24 +2,24 @@ import * as THREE from 'three';
 import type { AccessInfo, AxisInfo, Manifest } from '../data/types';
 
 /**
- * Road geometry.
+ * Geometrie silnice.
  *
- * RoadFrame maps stationing s [m] to world coordinates: x = east, z = −north (both metres from
- * P0), y = height above the lowest axis point × exaggeration. 1 world unit = 1 m.
- * The centre line comes from the OSM axis (data/raw/osa_i43.json → manifest.axis), heights from
- * DMR 5G. Without an axis the 18 points of usek.json are used (coarse polyline).
+ * RoadFrame mapuje staničení s [m] na světové souřadnice: x = východ, z = −sever (oboje v metrech od
+ * P0), y = výška nad nejnižším bodem osy × převýšení. 1 světová jednotka = 1 m.
+ * Osa vychází z OSM (data/raw/osa_i43.json → manifest.axis), výšky z DMR 5G.
+ * Bez osy se použije 18 bodů z usek.json (hrubá lomená čára).
  *
- * RoadLayout gives lateral offsets (positive = right of the driving direction towards Brno).
- * Lane widths are a visual assumption (not in the data); stationing of lane changes is data.
+ * RoadLayout udává příčné posuny (kladný = vpravo od směru jízdy na Brno).
+ * Šířky pruhů jsou vizuální předpoklad (nejsou v datech); staničení změn počtu pruhů pochází z dat.
  */
 
 const EARTH_R = 6_371_008.8;
-/** Visual lane width [m] – not in the data, only for drawing. */
+/** Vizuální šířka jízdního pruhu [m] – není v datech, slouží pouze k vykreslení. */
 export const LANE_W = 3.5;
-/** Visual taper before P2 where the climbing lane opens [m]. */
+/** Vizuální klín před P2, kde se otevírá stoupací pruh [m]. */
 export const OPEN_TAPER_M = 20;
 
-/** 0 → 1 with zero slope at both ends. */
+/** Přechod 0 → 1 s nulovým sklonem na obou koncích. */
 export function smoothstep(t: number): number {
   const x = Math.min(1, Math.max(0, t));
   return x * x * (3 - 2 * x);
@@ -63,7 +63,7 @@ export class RoadFrame {
   private readonly kx: number;
   private readonly ky: number;
 
-  /** Samples every 1 m; heights smoothed with an 11 m moving average (DMR noise). */
+  /** Vzorkování po 1 m; výšky vyhlazeny 11m klouzavým průměrem (šum DMR). */
   constructor(axis: AxisSamples, length: number, exaggeration = 1) {
     this.length = length;
     this.exaggeration = exaggeration;
@@ -130,23 +130,23 @@ export class RoadFrame {
     return [i, c - i];
   }
 
-  /** World (x, z) of a WGS 84 point, in the projection of the axis (map data, buildings). */
+  /** Světové (x, z) bodu ve WGS 84 v projekci osy (mapová data, budovy). */
   fromLatLon(lat: number, lon: number): [number, number] {
     return [(lon - this.lon0) * this.kx, -(lat - this.lat0) * this.ky];
   }
 
-  /** Height of the road surface [m above zRef] at s (without exaggeration). */
+  /** Výška povrchu vozovky [m nad zRef] ve staničení s (bez převýšení). */
   height(s: number): number {
     const [i, f] = this.idx(s);
     return this.h[i] + f * (this.h[i + 1] - this.h[i]) - this.zRef;
   }
 
-  /** Terrain height above sea level [m] at s (for display). */
+  /** Nadmořská výška terénu [m] ve staničení s (pro zobrazení). */
   altitude(s: number): number {
     return this.height(s) + this.zRef;
   }
 
-  /** World position of stationing s with lateral offset (right = +) and height above road. */
+  /** Světová pozice staničení s s příčným posunem (vpravo = +) a výškou nad vozovkou. */
   position(s: number, lateral: number, out: THREE.Vector3, above = 0): THREE.Vector3 {
     const [i, f] = this.idx(s);
     const tx = this.tx[i] + f * (this.tx[i + 1] - this.tx[i]);
@@ -166,7 +166,7 @@ export class RoadFrame {
     return out.set(x, this.height(s) * this.exaggeration + above, z);
   }
 
-  /** Unit horizontal driving direction at s. */
+  /** Jednotkový vodorovný směr jízdy ve staničení s. */
   tangent(s: number, out: THREE.Vector3): THREE.Vector3 {
     const [i, f] = this.idx(s);
     const tx = this.tx[i] + f * (this.tx[i + 1] - this.tx[i]);
@@ -174,14 +174,14 @@ export class RoadFrame {
     return out.set(tx, 0, tz).normalize();
   }
 
-  /** Unit direction including the grade (for tilting vehicles). */
+  /** Jednotkový směr včetně sklonu vozovky (pro naklápění vozidel). */
   direction(s: number, out: THREE.Vector3): THREE.Vector3 {
     this.tangent(s, out);
     const dh = (this.height(s + 2) - this.height(s - 2)) * this.exaggeration;
     return out.set(out.x * 4, dh, out.z * 4).normalize();
   }
 
-  /** Stationing of the axis sample nearest to a world point (x, z) and its lateral offset. */
+  /** Staničení nejbližšího vzorku osy ke světovému bodu (x, z) a jeho příčný posun. */
   project(x: number, z: number): { s: number; lateral: number } {
     let best = Infinity;
     let bi = 0;
@@ -199,7 +199,7 @@ export class RoadFrame {
   }
 }
 
-/** Lanes along the section: one opposite lane, lane 0 (right), lane 1 (left climbing lane). */
+/** Pruhy podél úseku: jeden protisměrný pruh, pruh 0 (pravý), pruh 1 (levý stoupací pruh). */
 export class RoadLayout {
   readonly p2: number;
   readonly p3: number;
@@ -215,9 +215,8 @@ export class RoadLayout {
   }
 
   /**
-   * Width share of the added right-hand lane: 0 (absent) … 1 (full). It opens in OPEN_TAPER_M
-   * before P2 and stays: the right lane runs on straight to the end of the section, it is the
-   * left lane that ends (P3–P4).
+   * Podíl šířky přidaného pravého pruhu: 0 (chybí) … 1 (plný). Otevírá se v úseku OPEN_TAPER_M
+   * před P2 a zůstává: pravý pruh pokračuje rovně až do konce úseku, končí naopak levý pruh (P3–P4).
    */
   climbFraction(s: number): number {
     if (s >= this.p2) return 1;
@@ -225,13 +224,13 @@ export class RoadLayout {
     return (s - (this.p2 - OPEN_TAPER_M)) / OPEN_TAPER_M;
   }
 
-  /** Progress through the end taper of the left lane: 0 up to P3, 1 from P4 on. */
+  /** Průběh koncového klínu levého pruhu: 0 až po P3, 1 od P4 dále. */
   taper(s: number): number {
     if (!(this.p4 > this.p3)) return s >= this.p4 ? 1 : 0;
     return Math.min(1, Math.max(0, (s - this.p3) / (this.p4 - this.p3)));
   }
 
-  /** Number of lanes in the driving direction used by the simulation at s. */
+  /** Počet jízdních pruhů ve směru jízdy použitý simulací ve staničení s. */
   lanesAt(s: number): number {
     return s >= this.p2 && s < this.p4 ? 2 : 1;
   }
@@ -248,14 +247,14 @@ export class RoadLayout {
    *    single lane is lane 0, the centre line is at LANE_W and the opposite lane at 0…LANE_W.
    */
 
-  /** Centre line offset: 0 up to P3, LANE_W from P4 on; smooth start, meets the taper edge
-   * tangentially at P4 (t·smoothstep² stays below the linear edge, so the wedge never inverts). */
+  /** Posun středové čáry: 0 až po P3, LANE_W od P4 dále; plynulý začátek, na okraji klínu v P4
+   * navazuje tečně (t·smoothstep² zůstává pod lineární hranou, takže se klín nikdy nepřevrátí). */
   centreLine(s: number): number {
     const t = this.taper(s);
     return LANE_W * t * smoothstep(t) ** 2;
   }
 
-  /** Outer edge of the opposite lane. */
+  /** Vnější okraj protisměrného pruhu. */
   left(s: number): number {
     return this.centreLine(s) - LANE_W;
   }
@@ -264,17 +263,17 @@ export class RoadLayout {
     return LANE_W * (1 + this.climbFraction(s));
   }
 
-  /** Line between lane 1 and lane 0 (and the left edge of lane 0 after P4): straight. */
+  /** Čára mezi pruhem 1 a pruhem 0 (a levý okraj pruhu 0 za P4): přímá. */
   laneLine(_s: number): number {
     return LANE_W;
   }
 
-  /** Left edge of the left lane: on the centre line up to P3, then diagonal to the lane line. */
+  /** Levý okraj levého pruhu: na středové čáře až po P3, pak šikmo k dělicí čáře pruhů. */
   leftLaneEdge(s: number): number {
     return LANE_W * this.taper(s);
   }
 
-  /** Width of the left lane: LANE_W up to P3, 0 at P4. */
+  /** Šířka levého pruhu: LANE_W až po P3, 0 v P4. */
   leftLaneWidth(s: number): number {
     return this.laneLine(s) - this.leftLaneEdge(s);
   }
@@ -289,7 +288,7 @@ export class RoadLayout {
   }
 }
 
-/** Ribbon between two lateral offset functions, sampled along s. */
+/** Pás mezi dvěma funkcemi příčného posunu, vzorkovaný podél s. */
 export function ribbon(
   frame: RoadFrame,
   s0: number,
@@ -319,7 +318,7 @@ export function ribbon(
   return g;
 }
 
-/** Many short quads (dashes, zebra stripes) merged into one geometry. */
+/** Mnoho krátkých čtyřúhelníků (přerušované čáry, pruhy přechodu) sloučených do jedné geometrie. */
 class QuadBatch {
   private pos: number[] = [];
   private idx: number[] = [];
@@ -327,7 +326,7 @@ class QuadBatch {
 
   constructor(private frame: RoadFrame) {}
 
-  /** Quad from s0 to s1 between two lateral offsets. */
+  /** Čtyřúhelník od s0 do s1 mezi dvěma příčnými posuny. */
   add(s0: number, s1: number, l0: number, l1: number, above: number): void {
     if (l0 > l1) [l0, l1] = [l1, l0]; // keep the winding (normal up) for either side
     const base = this.pos.length / 3;
@@ -343,7 +342,7 @@ class QuadBatch {
     this.idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
   }
 
-  /** Convex polygon of (s, lateral) points (fan triangulation; double-sided material). */
+  /** Konvexní mnohoúhelník bodů (s, příčný posun) (vějířová triangulace; oboustranný materiál). */
   poly(points: [number, number][], above: number): void {
     const base = this.pos.length / 3;
     for (const [s, l] of points) {
@@ -365,9 +364,9 @@ class QuadBatch {
 export interface Bay {
   stopName: string;
   stopS: number;
-  /** Front of a bus dwelling in the bay. */
+  /** Předek autobusu stojícího v zálivu. */
   frontS: number;
-  /** Lateral offset of the bus centre in the bay. */
+  /** Příčný posun středu autobusu v zálivu. */
   lateral: number;
 }
 
@@ -391,13 +390,13 @@ export function baysOf(m: Manifest, layout: RoadLayout): Bay[] {
     });
 }
 
-/** Where an access meets the road (queued cars line up on it). */
+/** Místo, kde se boční připojení napojuje na silnici (řadí se na něm čekající auta). */
 export interface Stub {
   name: string;
   s: number;
-  /** Lateral offset of the road edge at the access. */
+  /** Příčný posun okraje vozovky v místě připojení. */
   edge: number;
-  /** +1 = to the right of the driving direction, −1 = to the left. */
+  /** +1 = vpravo od směru jízdy, −1 = vlevo. */
   sign: number;
 }
 
@@ -415,9 +414,9 @@ export interface RoadMeshes {
 }
 
 /**
- * End of the climbing lane (the left lane ends): arrows "move right" (V 9b) in the left lane
- * before and at the start of the taper, and the hatched wedge (V 13) in P3–P4 between the
- * centre line and the narrowing left lane – solid edge along the taper, diagonal stripes.
+ * Konec stoupacího pruhu (končí levý pruh): šipky „zařaďte se vpravo“ (V 9b) v levém pruhu
+ * před začátkem a na začátku klínu a šrafovaný klín (V 13) v P3–P4 mezi středovou čarou
+ * a zužujícím se levým pruhem – plný okraj podél zúžení, šikmé pruhy.
  */
 function zipMarkings(frame: RoadFrame, layout: RoadLayout): THREE.BufferGeometry {
   const q = new QuadBatch(frame);
@@ -472,7 +471,7 @@ function zipMarkings(frame: RoadFrame, layout: RoadLayout): THREE.BufferGeometry
   return q.geometry();
 }
 
-/** Asphalt, markings, merge zone, bays, crossings and the II/379 stub. */
+/** Asfalt, vodorovné značení, připojovací úsek, zálivy, přechody a napojení II/379. */
 export function buildRoad(m: Manifest, frame: RoadFrame, layout: RoadLayout): RoadMeshes {
   const group = new THREE.Group();
   group.name = 'road';

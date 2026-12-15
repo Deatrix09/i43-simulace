@@ -5,20 +5,16 @@ import { textSprite } from './labels';
 import { type Bay, type RoadFrame, type RoadLayout } from './road';
 
 /**
- * Static props along the road: town signs (P0, P1, P5), the pedestrian signal at P6,
- * bus stops, chainage posts every 100 m and labels of key points.
- * Positions come from manifest.points / bus_stops; shapes and sizes are visual only.
+ * Statické prvky podél silnice: dopravní značky obcí (P0, P1, P5), semafor pro chodce v P6,
+ * autobusové zastávky, staničníky po 100 m a popisky klíčových bodů.
+ * Pozice pocházejí z manifest.points / bus_stops; tvary a rozměry jsou pouze vizuální.
  */
 
 export interface Props {
   group: THREE.Group;
   labels: THREE.Group;
-  /** Set the signal head: green, yellow, red, or red+yellow for vehicles. */
+  /** Nastaví návěst semaforu pro vozidla: zelená, žlutá, červená nebo červená+žlutá. */
   setSignal(aspect: SignalAspect): void;
-  /** World position of the signal head (verification). */
-  signalHead: THREE.Object3D | null;
-  /** State shown by the lamps right now (true = red lamp lit), for verification. */
-  signalShowsRed(): boolean;
 }
 
 const POLE_MAT = () => new THREE.MeshStandardMaterial({ color: 0x8b8d90, roughness: 0.5 });
@@ -54,8 +50,8 @@ function signPlate(name: string, end: boolean): THREE.Sprite {
 }
 
 /**
- * IP 19 "uspořádání jízdních pruhů": blue plate, the left lane bends into the right one.
- * A plane facing the approaching traffic (local −z) with a grey back.
+ * IP 19 „uspořádání jízdních pruhů“: modrá tabule, levý pruh se připojuje do pravého.
+ * Rovinná plocha otočená proti přijíždějícím vozidlům (lokální −z) se šedou zadní stranou.
  */
 function laneEndSign(poleMat: THREE.Material): THREE.Group {
   const c = document.createElement('canvas');
@@ -149,8 +145,6 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
 
   // pedestrian signal at P6 (head on the right before the crossing)
   let setSignal = (_aspect: SignalAspect) => {};
-  let signalHead: THREE.Object3D | null = null;
-  let signalShowsRed = () => false;
   if (m.signal) {
     const s = m.signal.s_m - 4;
     const g = new THREE.Group();
@@ -186,7 +180,6 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
     beacon.position.set(layout.right(s) + 1.2 - (layout.centreLine(s) + layout.right(s)) / 2, 9, 0);
     g.add(beacon);
     group.add(place(g, s, layout.right(s) + 1.2));
-    signalHead = head;
     setSignal = (aspect: SignalAspect) => {
       red.emissiveIntensity = aspect === 'red' || aspect === 'red_yellow' ? 3 : 0;
       amber.emissiveIntensity = aspect === 'yellow' || aspect === 'red_yellow' ? 3 : 0;
@@ -202,7 +195,6 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
       (beacon.material as THREE.MeshBasicMaterial).color.setHex(col);
     };
     setSignal('green');
-    signalShowsRed = () => red.emissiveIntensity > 0 && green.emissiveIntensity === 0;
   }
 
   // bus stops: shelter + name; bays come from road.ts
@@ -220,7 +212,7 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
     );
     back.position.set(-0.75, 1.2, 0); // away from the road (local -x = right)
     g.add(back);
-    const label = textSprite(`🚌 ${st.name}${st.bay_capacity ? '\nzáliv' : ''}`, {
+    const label = textSprite(`BUS · ${st.name}${st.bay_capacity ? '\nzáliv' : ''}`, {
       height: 2.2,
       background: 'rgba(255,255,255,0.9)',
       color: '#104281',
@@ -299,7 +291,7 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
   for (const a of m.accesses ?? []) {
     const sign = a.side === 'right' ? 1 : -1;
     const edge = sign > 0 ? layout.right(a.s_m) : layout.left(a.s_m);
-    const label = textSprite(a.parking ? `🅿 ${a.label}` : a.label, {
+    const label = textSprite(a.parking ? `P · ${a.label}` : a.label, {
       height: 2.0,
       background: 'rgba(10,79,163,0.92)',
       color: '#ffffff',
@@ -308,5 +300,5 @@ export function buildProps(m: Manifest, frame: RoadFrame, layout: RoadLayout, ba
     const latOffset = a.parking ? 22 : 20;
     labels.add(place(label, a.s_m + (a.parking ? 24 : 0), edge + sign * latOffset, above));
   }
-  return { group, labels, setSignal, signalHead, signalShowsRed: () => signalShowsRed() };
+  return { group, labels, setSignal };
 }

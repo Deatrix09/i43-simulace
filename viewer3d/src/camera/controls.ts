@@ -15,7 +15,7 @@ export const PRESET_LABELS: Record<CameraPreset, string> = {
   parking: 'Lipůvka: přechody a parkoviště',
 };
 
-/** A camera move between two views (positions and look-at targets). */
+/** Plynulý přelet kamery mezi dvěma pohledy (polohami a cíli zaměření). */
 export interface Flight {
   fromPos: THREE.Vector3;
   fromTarget: THREE.Vector3;
@@ -23,19 +23,19 @@ export interface Flight {
   toTarget: THREE.Vector3;
   t0: number;
   duration: number;
-  /** Extra height at mid-flight for long moves [m]. */
+  /** Dodatečné převýšení v polovině dlouhého přeletu [m]. */
   lift: number;
 }
 
-/** Ease in and out (cubic): starts and lands softly. */
+/** Kubické zrychlení a zpomalení (ease-in-out): plynulý rozjezd i dojezd. */
 export const easeInOutCubic = (p: number): number =>
   p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2;
 
 /**
- * Camera pose of a flight at progress p (0…1): the look-at point glides along a straight
- * line; the camera keeps its offset to it but turns and zooms smoothly (direction
- * interpolated, distance interpolated geometrically, i.e. an even zoom), and rises by
- * `lift`·sin(πp) on long moves so it never skims the ground.
+ * Poloha kamery během přeletu při pokroku p (0…1): cílový bod klouže po přímce;
+ * kamera si udržuje odstup, ale plynule se natáčí a přibližuje (směr je interpolován
+ * lineárně, vzdálenost geometricky pro rovnoměrný zoom) a při delších přesunech se
+ * zvedne o `lift`·sin(πp), aby nekopírovala terén příliš nízko.
  */
 export function flightPose(f: Flight, p: number, pos: THREE.Vector3, target: THREE.Vector3): void {
   const e = easeInOutCubic(Math.min(1, Math.max(0, p)));
@@ -57,10 +57,10 @@ const reducedMotion = (): boolean =>
   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 
 /**
- * Orbit camera with presets, a top view and following of one vehicle. In follow mode the
- * camera and its target move with the vehicle, so the user can still orbit around it.
- * Switching views flies the camera there (flightPose) unless the user prefers reduced
- * motion; grabbing the view with the mouse ends a flight at once.
+ * Orbitální kamera s předvolbami, pohledem shora a sledováním vybraného vozidla.
+ * V režimu sledování se kamera i cílový bod pohybují s vozidlem, takže kolem něj lze
+ * dál volně otáčet. Přepínání pohledů kameru plynule přesune (`flightPose`), pokud
+ * uživatel nepreferuje omezený pohyb; uchopení myší přelet okamžitě ukončí.
  */
 export class CameraRig {
   readonly controls: OrbitControls;
@@ -88,12 +88,7 @@ export class CameraRig {
     this.controls.addEventListener('start', () => (this.flight = null));
   }
 
-  /** Is the camera flying between views? */
-  get flying(): boolean {
-    return this.flight !== null;
-  }
-
-  /** Move to `pos` looking at `target`, flying there when `animate`. */
+  /** Přesune kameru na pozici `pos` se zaměřením na `target`; při `animate` plynulým přeletem. */
   private moveTo(pos: THREE.Vector3, target: THREE.Vector3, animate: boolean): void {
     const span = this.controls.target.distanceTo(target);
     if (!animate || reducedMotion() || (span < 0.5 && this.camera.position.distanceTo(pos) < 0.5)) {
@@ -124,7 +119,7 @@ export class CameraRig {
     return this.manifest.points.find((p) => p.kind === kind)?.s_m ?? fallback;
   }
 
-  /** Go to a fixed view around a stationing (flying there when `animate`). */
+  /** Přejde na pevný pohled u daného staničení (při `animate` plynulým přeletem). */
   preset(p: CameraPreset, animate = true): void {
     this.mode = this.mode === 'follow' ? 'orbit' : this.mode;
     const L = this.manifest.run.road_length_m;
@@ -149,7 +144,7 @@ export class CameraRig {
     this.look(views[p], animate);
   }
 
-  /** Camera `back` m behind, `side` m beside (− = left) and `up` m above stationing `s`. */
+  /** Umístí kameru `back` m za, `side` m vedle (− = vlevo) a `up` m nad staničením `s`. */
   look(v: { s: number; back: number; side: number; up: number }, animate = false): void {
     const target = this.frame.position(v.s, this.layout.right(v.s) - 3, new THREE.Vector3(), 0);
     const t = this.frame.tangent(v.s, this.tmp2);
@@ -165,7 +160,7 @@ export class CameraRig {
     this.moveTo(pos, target, animate);
   }
 
-  /** Look straight down on the current target (flying there when `animate`). */
+  /** Pohled kolmo shora na aktuální cíl (při `animate` plynulým přeletem). */
   top(animate = false): void {
     this.mode = 'top';
     const target = (this.flight?.toTarget ?? this.controls.target).clone();
@@ -187,7 +182,7 @@ export class CameraRig {
     this.controls.enableRotate = true;
   }
 
-  /** Called every frame with the followed vehicle's front position (or null if gone). */
+  /** Voláno každý snímek s polohou čela sledovaného vozidla (nebo null, pokud už úsek opustilo). */
   update(followPos: THREE.Vector3 | null, followDir: THREE.Vector3 | null): void {
     if (this.flight && this.mode !== 'follow') {
       const p = (performance.now() - this.flight.t0) / this.flight.duration;

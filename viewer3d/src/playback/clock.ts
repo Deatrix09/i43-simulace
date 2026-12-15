@@ -1,4 +1,4 @@
-/** Simulation clock: time `t` [s since start_clock], speed multiplier, play/pause, seek. */
+/** Simulační hodiny: čas `t` [s od start_clock], násobič rychlosti, přehrát/pauza a posun v čase. */
 
 export function clockToSeconds(clock: string): number {
   const parts = clock.trim().split(':').map(Number);
@@ -33,7 +33,7 @@ export class PlaybackClock {
     this.startClockS = clockToSeconds(startClock);
   }
 
-  /** Advance by `realDt` wall-clock seconds; stops at the end. */
+  /** Posune čas o `realDt` skutečných sekund; na konci běhu se zastaví. */
   tick(realDt: number): void {
     if (!this.playing) return;
     this.t += realDt * this.speed;
@@ -47,7 +47,7 @@ export class PlaybackClock {
     this.t = Math.min(this.tMax, Math.max(this.tMin, t));
   }
 
-  /** Jump to a wall-clock time such as "7:30"; returns false if it is outside the run. */
+  /** Skočí na reálný čas dne, např. „7:30“; vrátí false, pokud leží mimo rozsah běhu. */
   seekClock(clock: string): boolean {
     const t = clockToSeconds(clock) - this.startClockS;
     if (t < this.tMin - 1e-6 || t > this.tMax + 1e-6) return false;

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from i43sim import units
-from i43sim.ca.grade import (
+from i43sim.ca import (
     NO_CAP,
     GradeParams,
     apply_climb_cap,
@@ -14,7 +14,8 @@ from i43sim.ca.grade import (
     draw_climb_speed_kmh,
     round_cap,
 )
-from i43sim.config import (
+from i43sim.engine import SimulationEngine
+from i43sim.support.config import (
     SimulationConfig,
     deep_merge,
     load_default_config,
@@ -22,8 +23,7 @@ from i43sim.config import (
     load_inputs,
     load_road_data,
 )
-from i43sim.engine import SimulationEngine
-from i43sim.vehicles.types import VehicleKind
+from i43sim.vehicles import VehicleKind
 
 K = VehicleKind
 
@@ -128,11 +128,17 @@ def test_apply_cap_only_on_climb_and_only_capped() -> None:
 
 
 def test_default_config_matches_data_recommendation() -> None:
+    import json
+
+    from i43sim.support.config import INPUTS_FILE
+
     g = load_default_config().grade
-    rec = load_inputs().heavy_vehicles_on_grade.model_recommendation
-    assert tuple(g.loaded_climb_kmh) == tuple(rec.loaded_semitrailer_kmh)
-    assert tuple(g.other_climb_kmh) == tuple(rec.other_heavy_kmh)
-    assert g.loaded_share == rec.loaded_semitrailer_share
+    rec = json.loads(INPUTS_FILE.read_text(encoding="utf-8"))["heavy_vehicles_on_grade"][
+        "model_recommendation"
+    ]
+    assert tuple(g.loaded_climb_kmh) == tuple(rec["loaded_semitrailer_kmh"])
+    assert tuple(g.other_climb_kmh) == tuple(rec["other_heavy_kmh"])
+    assert g.loaded_share == rec["loaded_semitrailer_share"]
     assert (g.climb_start_point, g.climb_end_point) == ("P2", "P4")
 
 
@@ -196,7 +202,6 @@ def test_engine_grade_disabled() -> None:
     r = e.run().metrics
     assert e.grade is None
     assert math.isnan(r.climb_speed_slowed_kmh)
-    assert not any("sklon" in f for f in e.features_not_modelled)
 
 
 def test_engine_default_slows_heavy_vehicles() -> None:

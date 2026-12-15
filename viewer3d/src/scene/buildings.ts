@@ -2,21 +2,20 @@ import * as THREE from 'three';
 import type { RoadFrame } from './road';
 
 /**
- * Buildings and built-up areas along the section from OpenStreetMap
- * (public/map/buildings.json, made by scripts/fetch_buildings.py; © OpenStreetMap
- * contributors, ODbL). They only orient the viewer – where Lažany and Lipůvka are – and play
- * no part in the simulation.
+ * Budovy a zastavěná území podél úseku z OpenStreetMap
+ * (public/map/buildings.json; © přispěvatelé OpenStreetMap, ODbL). Slouží pouze pro orientaci
+ * diváka – kde leží Lažany a Lipůvka – a do simulace nijak nezasahují.
  *
- * * Footprints are the OSM rings (in Czechia mostly cadastre / RÚIAN imports), projected with
- *   the same local projection as the road axis (RoadFrame.fromLatLon).
- * * Heights: `building:levels` × 3 m or `height` when mapped, else by kind (house: one storey
- *   with an attic, garage / shed: 2.5 m, barn: 5 m, …). Houses and barns with a near-
- *   rectangular footprint get a gable roof along their long side, the rest a flat roof.
- * * The ground under a building is the road height at its stationing (the terrain beside the
- *   road is flat across, see terrain.ts), so buildings follow the vertical exaggeration.
- * * Cars stay visible: walls and roofs between the camera and the point it looks at are cut
- *   away with a screen-door (dither) pattern in the fragment shader – one draw call, no
- *   sorting of transparent faces.
+ * * Půdorysy tvoří polygony z OSM (v Česku převážně importy z katastru / RÚIAN), promítnuté
+ *   stejnou lokální projekcí jako osa silnice (RoadFrame.fromLatLon).
+ * * Výšky: `building:levels` × 3 m nebo `height`, pokud jsou zmapovány, jinak podle typu (dům:
+ *   jedno podlaží s podkrovím, garáž / kůlna: 2,5 m, stodola: 5 m, …). Domy a stodoly s téměř
+ *   obdélníkovým půdorysem dostávají sedlovou střechu podél delší strany, ostatní plochou střechu.
+ * * Terén pod budovou má výšku vozovky v jejím staničení (terén vedle silnice je příčně rovný,
+ *   viz terrain.ts), takže budovy sledují svislé převýšení.
+ * * Vozidla zůstávají viditelná: stěny a střechy mezi kamerou a bodem, na který se dívá, jsou
+ *   vyřezány rastrovacím (dither) vzorem ve fragment shaderu – jedno vykreslovací volání, bez
+ *   třídění průhledných ploch.
  */
 
 export interface MapBuilding {
@@ -49,10 +48,10 @@ export interface MapData {
 export type RoofKind = 'gable' | 'flat';
 
 export interface BuildingShape {
-  /** Wall height above the ground [m]. */
+  /** Výška stěny nad terénem [m]. */
   wall: number;
   roof: RoofKind;
-  /** Roof pitch for a gable roof [deg]. */
+  /** Sklon sedlové střechy [°]. */
   pitch: number;
   wallColor: number;
   roofColor: number;
@@ -82,14 +81,14 @@ const CHURCH = new Set(['chapel', 'church']);
 const PLASTER = [0xe8e1d2, 0xddd4c3, 0xefe9dc, 0xd9cfbd, 0xe4dccb];
 const TILES = [0x9a5a48, 0x8b4f3f, 0xa66a52, 0x5a5f66, 0x7a4a3c];
 
-/** Small deterministic hash of the OSM id (stable colours between reloads). */
+/** Malý deterministický hash OSM ID (stabilní barvy mezi načteními). */
 function hash(id: string): number {
   let h = 2166136261;
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
   return h >>> 0;
 }
 
-/** Signed area of a ring in the (x, z) plane [m²]. */
+/** Znaménková plocha polygonu v rovině (x, z) [m²]. */
 export function ringArea(pts: [number, number][]): number {
   let a = 0;
   for (let i = 0; i < pts.length; i++) {
@@ -100,7 +99,7 @@ export function ringArea(pts: [number, number][]): number {
   return a / 2;
 }
 
-/** Height, roof and colours of a building from its OSM tags and footprint area. */
+/** Výška, střecha a barvy budovy podle jejích OSM tagů a plochy půdorysu. */
 export function buildingShape(
   b: Pick<MapBuilding, 'id' | 'kind' | 'levels' | 'height'>,
   area: number,
@@ -134,17 +133,17 @@ export function buildingShape(
 export interface OrientedBox {
   cx: number;
   cz: number;
-  /** Unit vector of the long side. */
+  /** Jednotkový vektor delší strany. */
   ux: number;
   uz: number;
-  /** Half lengths along the long and the short side [m]. */
+  /** Poloviční délky podél delší a kratší strany [m]. */
   halfLong: number;
   halfShort: number;
-  /** Footprint area / box area (1 = rectangle). */
+  /** Plocha půdorysu / plocha opsaného obdélníku (1 = obdélník). */
   fill: number;
 }
 
-/** Oriented bounding box from the principal axes of the vertices (long side first). */
+/** Orientovaný ohraničující obdélník z hlavních os vrcholů (delší strana první). */
 export function orientedBox(pts: [number, number][]): OrientedBox {
   const n = pts.length;
   let cx = 0;
@@ -195,7 +194,7 @@ export function orientedBox(pts: [number, number][]): OrientedBox {
   };
 }
 
-/** Collects flat-shaded triangles with per-vertex colours. */
+/** Shromažďuje trojúhelníky s plochým stínováním a barvami na vrcholech. */
 class TriBatch {
   readonly pos: number[] = [];
   readonly col: number[] = [];
@@ -307,7 +306,7 @@ function addBuilding(batch: TriBatch, pts: [number, number][], y0: number, s: Bu
   }
 }
 
-/** Uniforms of the see-through cut (camera, the point it looks at, cone radius). */
+/** Uniformy průhledového výřezu (kamera, cílový bod pohledu, poloměr kužele). */
 export interface SeeThrough {
   camera: { value: THREE.Vector3 };
   target: { value: THREE.Vector3 };
@@ -315,8 +314,8 @@ export interface SeeThrough {
 }
 
 /**
- * Material whose fragments inside a cone from the camera to its target are dithered away,
- * so that buildings between the camera and the road never hide the vehicles there.
+ * Materiál, jehož fragmenty uvnitř kužele od kamery k jejímu cíli jsou rastrovaně vynechány,
+ * aby budovy mezi kamerou a silnicí nikdy nezakrývaly projíždějící vozidla.
  */
 export function seeThroughMaterial(u: SeeThrough): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
@@ -372,11 +371,11 @@ float bayer4(vec2 p) {
 export interface MapLayer {
   group: THREE.Group;
   uniforms: SeeThrough;
-  /** Call every frame with the camera and the point it looks at. */
+  /** Volat každý snímek s pozicí kamery a bodem, na který se dívá. */
   update(camera: THREE.Vector3, target: THREE.Vector3): void;
 }
 
-/** Buildings, built-up areas and village name labels as one group. */
+/** Budovy, zastavěná území a popisky názvů obcí jako jedna skupina. */
 export function buildMap(
   data: MapData,
   frame: RoadFrame,
@@ -455,7 +454,7 @@ export function buildMap(
   };
 }
 
-/** Villages along the section by stationing (Lažany up to the climbing lane, Lipůvka after). */
+/** Obce podél úseku podle staničení (Lažany až ke stoupacímu pruhu, Lipůvka za ním). */
 const VILLAGES: [string, number, number][] = [
   ['Lažany', 0, 1250],
   ['Lipůvka', 1900, 3000],

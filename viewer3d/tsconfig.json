@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "vite.config.ts", "sim-api.ts"]
+  "include": ["src", "vite.config.ts", "sim-api.ts", "sim-api.test.ts"]
 }

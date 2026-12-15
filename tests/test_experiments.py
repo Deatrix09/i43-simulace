@@ -6,8 +6,9 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
-import i43sim.cli as cli
-from i43sim.config import (
+import i43sim.support.cli as cli
+from i43sim.engine import SimulationEngine
+from i43sim.support.config import (
     SimulationConfig,
     Variant,
     deep_merge,
@@ -17,8 +18,7 @@ from i43sim.config import (
     load_scenario,
     scenario_variants,
 )
-from i43sim.engine import SimulationEngine
-from i43sim.experiments import (
+from i43sim.support.experiments import (
     compare_paired,
     confidence_interval,
     flat_metrics,
@@ -96,12 +96,12 @@ def test_underpass_reduces_delay_compared_with_the_signal() -> None:
 def test_cli_compare(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:  # type: ignore[no-untyped-def]
     import functools
 
-    import i43sim.store as store
+    import i43sim.support.report as report
 
     monkeypatch.setattr(cli, "OUTPUT_DIR", tmp_path)
     # never touch the real experiments / web page from a test
     monkeypatch.setattr(
-        store, "save_experiment", functools.partial(store.save_experiment, root=tmp_path / "exp")
+        report, "save_experiment", functools.partial(report.save_experiment, root=tmp_path / "exp")
     )
     monkeypatch.setattr(cli, "_rebuild_report", lambda: None)
     sets = ["window.warmup_s=60", "window.duration_s=600", "window.start_clock=07:00"]

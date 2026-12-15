@@ -10,8 +10,8 @@ import pandas as pd
 import pytest
 from scipy import stats
 
-from i43sim import store
-from i43sim.experiments import required_runs
+from i43sim.support import report
+from i43sim.support.experiments import required_runs
 
 
 def test_required_runs_matches_the_fhwa_formula() -> None:
@@ -33,9 +33,9 @@ def test_store_falls_back_to_pickle_when_parquet_is_blocked(
 
     monkeypatch.setattr(pd.DataFrame, "to_parquet", blocked)
     ref = pd.DataFrame({"clock": ["07:00", "07:10"], "delay_min": [5.0, 5.0]})
-    d = store.save_experiment(
+    d = report.save_experiment(
         "x", "validation", "t", [], [], extra={"reference": ref}, root=tmp_path
     )
     assert (d / "reference.pkl").exists() and not (d / "reference.parquet").exists()
-    loaded = store.load_experiment(d)
+    loaded = report.load_experiment(d)
     pd.testing.assert_frame_equal(loaded["reference"], ref)

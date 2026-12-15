@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from i43sim.ca.lanes import (
+from i43sim.ca import (
+    FREE_GAP,
     LEFT,
     RIGHT,
     LaneChangeParams,
@@ -13,8 +14,9 @@ from i43sim.ca.lanes import (
     lane_change_step,
     other_lane_gaps,
 )
-from i43sim.ca.nasch import FREE_GAP
-from i43sim.config import (
+from i43sim.engine import N_LANES, SimulationEngine
+from i43sim.road import build_road
+from i43sim.support.config import (
     SimulationConfig,
     deep_merge,
     load_default_config,
@@ -22,11 +24,8 @@ from i43sim.config import (
     load_inputs,
     load_road_data,
 )
-from i43sim.engine import N_LANES, SimulationEngine
-from i43sim.export import TrajectoryRecorder
-from i43sim.road.loader import build_road
-from i43sim.vehicles.fleet import TRAIT_LEFT_HEAVY, Fleet
-from i43sim.vehicles.types import VehicleKind, build_vehicle_types
+from i43sim.support.export import TrajectoryRecorder
+from i43sim.vehicles import TRAIT_LEFT_HEAVY, Fleet, VehicleKind, build_vehicle_types
 
 
 def a(*vals: int) -> np.ndarray:
@@ -280,8 +279,3 @@ def test_cars_continue_left_and_slow_vehicles_turn_right_at_p2() -> None:
     assert (cars["lane"] == LEFT).mean() > 0.7
     # a truck that does not fit into the full right lane goes straight on (left)
     assert (slow["lane"] == RIGHT).mean() > 0.5
-
-
-def test_engine_reports_lanes_as_modelled() -> None:
-    engine = SimulationEngine(config(), load_road_data(), load_inputs(), seed=1)
-    assert not any("pruh" in f for f in engine.features_not_modelled)

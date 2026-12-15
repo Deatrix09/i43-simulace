@@ -1,20 +1,23 @@
-"""i43sim – Nagel–Schreckenberg + SimPy microsimulation of I/43 Lažany → Lipůvka.
+"""i43sim – mikrosimulace Nagel–Schreckenberg + SimPy úseku I/43 Lažany → Lipůvka.
 
-Layers (bottom-up, each testable on its own):
+Jádro simulace:
+    units       – převody fyzikálních ↔ modelových jednotek
+    road        – úseky komunikace a mapy po buňkách (rychlostní limit, pruhy, sklon)
+    vehicles    – typy vozidel, vzorkování skladby a NumPy pole flotily
+    ca          – pravidla celulárního automatu (NaSch, dva pruhy/zip, omezení ve stoupání)
+    events      – procesy SimPy (příjezdy, chodecký semafor, autobusy, přechody, napojení)
+    subsystems  – řídicí subsystémy (chodci, autobusy/zálivy, vedlejší napojení)
+    metrics     – jízdní doba, kolony, propustnost, zastavení a řazení na zip
+    engine      – SimulationEngine propojující události SimPy, subsystémy a kroky CA
 
-    units      – the only place with unit conversions
-    schemas    – pydantic schemas of data/usek.json and data/vstupy.json
-    config     – YAML configs (default + scenarios S0–S7), loading of data files
-    road       – segments and per-cell maps (speed limit, lanes, grade)
-    vehicles   – vehicle types and the fleet (structure-of-arrays state)
-    ca         – cellular automaton rules (NaSch, lanes/merge, grade)
-    events     – SimPy processes (arrivals, buses, pedestrian signal)
-    engine     – SimPy environment stepping the CA every time step
-    metrics    – travel time, queue length, throughput, stops
-    experiments– replications, confidence intervals
-    ring       – layer 2 verification on a closed ring (fundamental diagram)
-    export     – trajectory files for analysis and the 3D viewer
-    viz        – space-time diagram, fundamental diagram, 2D animation
+Podpůrné moduly (``i43sim.support``):
+    schemas     – Pydantic schémata pro data/usek.json a data/vstupy.json
+    config      – konfigurace YAML (výchozí + scénáře S0–S12)
+    catalog     – upravitelné parametry scénářů a přepisy --set
+    export      – výstupy běhu (Parquet/NPZ/JSON) a binární export pro viewer3d
+    experiments – replikace, intervaly spolehlivosti, sweep, citlivost, validace
+    report      – ukládání experimentů a tvorba JSON pro viewer3d/compare.html
+    cli         – rozhraní Typer CLI (`i43`)
 """
 
 __version__ = "0.1.0"

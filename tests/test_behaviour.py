@@ -7,9 +7,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from i43sim.ca.lanes import LEFT, RIGHT, LaneChangeParams, MergeParams, MergeStrategy
-from i43sim.ca.lanes import lane_change_step as _lcs
-from i43sim.config import (
+from i43sim.ca import LEFT, RIGHT, LaneChangeParams, MergeParams, MergeStrategy
+from i43sim.ca import lane_change_step as _lcs
+from i43sim.engine import N_LANES, SimulationEngine
+from i43sim.road import build_road
+from i43sim.support.config import (
     SimulationConfig,
     deep_merge,
     load_default_config,
@@ -17,11 +19,15 @@ from i43sim.config import (
     load_inputs,
     load_road_data,
 )
-from i43sim.engine import N_LANES, SimulationEngine
-from i43sim.export import TrajectoryRecorder
-from i43sim.road.loader import build_road
-from i43sim.vehicles.fleet import TRAIT_CUT_IN, TRAIT_LEFT_HEAVY, TRAIT_SIDE_ROAD, Fleet
-from i43sim.vehicles.types import VehicleKind, build_vehicle_types
+from i43sim.support.export import TrajectoryRecorder
+from i43sim.vehicles import (
+    TRAIT_CUT_IN,
+    TRAIT_LEFT_HEAVY,
+    TRAIT_SIDE_ROAD,
+    Fleet,
+    VehicleKind,
+    build_vehicle_types,
+)
 
 TYPES = build_vehicle_types(load_inputs(), load_default_config().vehicles, 7.5)
 PARAMS = LaneChangeParams("asymmetric", 1, 1.0, trucks_keep_right=True)

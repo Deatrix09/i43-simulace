@@ -1,7 +1,7 @@
 /**
- * Types of the viewer export (`i43sim.export_viewer`, format "i43sim-viewer" v1).
- * All times are seconds since `run.start_clock`; all positions are stationing `s` [m]
- * from the Lažany town sign (P0) in the driving direction towards Brno.
+ * Datové typy exportu pro prohlížeč (`i43sim.export`, formát „i43sim-viewer“ v1).
+ * Všechny časy jsou v sekundách od `run.start_clock`; všechny polohy jsou ve staničení `s` [m]
+ * od cedule začátku obce Lažany (P0) ve směru jízdy na Brno.
  */
 
 export type ColumnType = 'u32' | 'i32' | 'f32' | 'u8';
@@ -73,7 +73,7 @@ export interface BayInterval {
   trip: string;
   vehicle_id: number;
   stop_s_m: number;
-  /** Front of the bus while it dwells (downstream edge of the stop cell). */
+  /** Čelo autobusu během stání na zastávce (výjezdová hrana buňky zastávky). */
   front_s_m: number;
   t_in_s: number;
   t_out_s: number;
@@ -81,12 +81,12 @@ export interface BayInterval {
 
 export interface SignalInfo {
   s_m: number;
-  /** Red for vehicles: [start, end) intervals [s]. */
+  /** Červená pro vozidla: intervaly [start, end) [s]. */
   red: [number, number][];
   presses_s: number[];
-  /** Yellow before red [s] (default 2). */
+  /** Žlutá před červenou [s] (výchozí 2). */
   yellow_s?: number;
-  /** Red + yellow at the end of red [s] (default 2). */
+  /** Červená + žlutá na konci červené [s] (výchozí 2). */
   red_yellow_s?: number;
 }
 
@@ -114,11 +114,10 @@ export interface CrossingInfo {
   width_m: number;
 }
 
-/** [crossing index, t_arrive, t_start, t_end, size, direction (+1 right→left), source] */
+/** [index přechodu, t_arrive, t_start, t_end, velikost skupiny, směr (+1 zprava→doleva), zdroj] */
 export type PedestrianRow = [number, number, number, number, number, number, number];
-/** [vehicle id, t, access index] */
+/** [id vozidla, t, index vjezdu/výjezdu] */
 export type TurnRow = [number, number, number];
-export const PED_SOURCES = ['walk', 'bus', 'parking'] as const;
 
 export interface Manifest {
   format: 'i43sim-viewer';
@@ -156,7 +155,7 @@ export interface RunIndexEntry {
   manifest: string;
 }
 
-/** Vehicle states of all frames, concatenated (CSR: rows of frame i = offsets[i]…offsets[i+1]). */
+/** Stavy vozidel všech snímků za sebou (CSR: řádky snímku i = offsets[i]…offsets[i+1]). */
 export interface Frames {
   t0: number;
   dt: number;
@@ -170,22 +169,22 @@ export interface Frames {
   lane: Uint8Array;
 }
 
-/** Per-vehicle data indexed by vehicle id (NaN / -1 for unknown ids). */
+/** Údaje jednotlivých vozidel indexované podle id vozidla (NaN / -1 pro neznámá id). */
 export interface VehicleTable {
   maxId: number;
   kind: Int8Array;
   tArrival: Float32Array;
   tEnter: Float32Array;
   tExit: Float32Array;
-  /** Driver behaviour flags at entry (TRAIT_*), 0 for runs exported before they existed. */
+  /** Příznaky chování řidiče při vjezdu (TRAIT_*), 0 u běhů exportovaných před jejich zavedením. */
   trait: Uint8Array;
-  /** Access index the vehicle joined from / turns into (−1 = none). */
+  /** Index vjezdu, ze kterého vozidlo přijelo / do kterého odbočuje (−1 = žádný). */
   origin: Int8Array;
   exit: Int8Array;
   trip: Map<number, string>;
 }
 
-/** Behaviour flags (src/i43sim/vehicles/fleet.py, TRAIT_*). */
+/** Příznaky chování řidiče (src/i43sim/vehicles.py, TRAIT_*). */
 export const TRAIT = {
   cutIn: 1,
   leftHeavy: 2,
@@ -193,11 +192,21 @@ export const TRAIT = {
   courteous: 8,
 } as const;
 
+/**
+ * Časové řady jednoho běhu (series.bin) načítané do HUD panelu 3D přehrávače.
+ * Klíče v `columns`:
+ * - `on_road` – počet vozidel aktuálně na vozovce
+ * - `entry_queue` – počet vozidel čekajících ve frontě před Lažany
+ * - `queue_m` / `queue_spojeni_m` / `queue_semafor_m` – délka kolony celkem / u spojení / u P6 [m]
+ * - `side_queue` – auta čekající na vedlejší silnici II/379
+ * - `pedestrians_on_road` / `pedestrians_waiting` – chodci na přechodech / čekající před přechodem
+ * - `parked` – počet zaparkovaných aut u zastávky Lipůvka
+ */
 export interface Series {
-  t0: number;
-  dt: number;
-  count: number;
-  columns: Record<string, Float32Array>;
+  t0: number; // čas prvního vzorku [s od start_clock]
+  dt: number; // krok mezi vzorky [s]
+  count: number; // počet kroků v řadě
+  columns: Record<string, Float32Array>; // jednotlivé časové řady (viz klíče výše)
 }
 
 export interface RunData {

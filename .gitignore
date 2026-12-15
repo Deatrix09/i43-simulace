@@ -24,8 +24,7 @@ htmlcov/
 coverage.xml
 
 # --- simulation outputs (large, reproducible from seed) ---
-outputs/*
-!outputs/.gitkeep
+outputs/
 *.parquet
 *.npz
 *.mp4
@@ -33,7 +32,10 @@ outputs/*
 # --- 3D viewer ---
 node_modules/
 viewer3d/dist/
+.npm-cache/
 viewer3d/.npm-cache/
+.wrangler/
+viewer3d/.wrangler/
 viewer3d/captures/
 viewer3d/test-results/
 # exported runs are large and reproducible; only the small sample is versioned

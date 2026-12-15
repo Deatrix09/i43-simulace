@@ -34,8 +34,8 @@ function rampRgb(): Uint8ClampedArray {
 const fmt = (x: number) => (Number.isFinite(x) ? `${Math.round(x)}` : '–');
 
 /**
- * Head-up display: status panel (clock, signal, counts, queues) top left; legend with
- * vehicle silhouettes and the space–time diagram bottom left (click = seek).
+ * Informační překryv (HUD): stavový panel (hodiny, semafor, počty vozidel, kolony) vlevo nahoře;
+ * legenda se siluetami vozidel a časoprostorový diagram vlevo dole (kliknutí = skok v čase).
  */
 export class Hud {
   private readonly status: HTMLElement;

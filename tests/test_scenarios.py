@@ -2,7 +2,7 @@
 
 import pytest
 
-from i43sim.config import (
+from i43sim.support.config import (
     ScenarioConfig,
     deep_merge,
     list_scenarios,
@@ -103,7 +103,7 @@ def test_s7_range() -> None:
     assert (sc.sweep.range.start, sc.sweep.range.stop) == (600, 1800)
     values = [v.config.demand.constant_vph for v in scenario_variants(sc)]
     assert values[0] == 600 and values[-1] == 1800 and len(values) == 13
-    with pytest.raises(ValueError, match="TODO"):
+    with pytest.raises(ValueError, match="step"):
         ScenarioConfig.model_validate(
             {
                 **sc.model_dump(),

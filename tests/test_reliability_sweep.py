@@ -10,10 +10,9 @@ import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
-from i43sim import cli
-from i43sim.experiments import VariantResult, flat_metrics
 from i43sim.metrics import MetricsCollector, QueueDefinition
-from i43sim.presets import command_args, parse_preset
+from i43sim.support import cli
+from i43sim.support.experiments import VariantResult, flat_metrics
 
 
 def _collector() -> MetricsCollector:
@@ -43,8 +42,8 @@ def test_percentiles_and_bus_trips() -> None:
 
 
 def test_engine_records_bus_trips_and_p95_profile() -> None:
-    from i43sim.config import load_inputs, load_road_data, load_scenario, scenario_variants
     from i43sim.engine import SimulationEngine
+    from i43sim.support.config import load_inputs, load_road_data, load_scenario, scenario_variants
 
     v = scenario_variants(load_scenario("S0"))[0]
     cfg = v.config.model_copy(deep=True)
@@ -91,11 +90,13 @@ def test_sweep_table_pairs_each_level_with_the_baseline() -> None:
     assert row["diff"].iloc[0] == pytest.approx(-190)
     base = t[(t["scenario"] == "S0") & (t["metric"] == "mean_delay_s")]
     assert base["diff"].isna().all()  # the baseline has no difference to itself
-    assert set(t["metric"]) <= set(__import__("i43sim.report").report.METRICS)
+    assert set(t["metric"]) <= set(
+        __import__("i43sim.support.report", fromlist=["METRICS"]).METRICS
+    )
 
 
 def test_cli_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
-    import i43sim.store as store
+    import i43sim.support.report as report
 
     saved: dict[str, Any] = {}
 
@@ -104,7 +105,7 @@ def test_cli_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
         saved.update(name=name, kind=kind, scenarios=scenarios, results=results, **kw)
         return Path(name)
 
-    monkeypatch.setattr(store, "save_experiment", fake_save)
+    monkeypatch.setattr(report, "save_experiment", fake_save)
     monkeypatch.setattr(cli, "_rebuild_report", lambda: None)
     args = ["sweep", "--from", "600", "--to", "1000", "--step", "400", "-n", "2", "-j", "1",
             "--set", "window.warmup_s=60", "--set", "window.duration_s=600"]  # fmt: skip
@@ -118,11 +119,3 @@ def test_cli_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
     assert saved["params"]["levels"] == [600, 1000]
     bad = CliRunner().invoke(cli.app, ["sweep", "--from", "900", "--to", "600"])
     assert bad.exit_code == 1
-
-
-def test_sweep_preset_command() -> None:
-    p = parse_preset({
-        "format": "i43-preset", "version": 1, "name": "Bod zlomu", "target": "experiment",
-        "experiment": {"kind": "sweep", "scenarios": ["S0", "S9"], "runs": 5, "set": {}},
-    })  # fmt: skip
-    assert command_args(p) == ["sweep", "-s", "S0", "-s", "S9", "-n", "5"]

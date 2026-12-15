@@ -17,9 +17,8 @@ export default tseslint.config(
     },
   },
   {
-    // scripts run in Node and pass callbacks to page.evaluate (browser globals)
-    files: ['scripts/**/*.mjs', 'eslint.config.js'],
-    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+    files: ['eslint.config.js'],
+    languageOptions: { globals: globals.node },
   },
   prettier,
 );

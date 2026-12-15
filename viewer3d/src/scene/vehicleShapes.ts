@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
- * Low-poly vehicle bodies, one geometry per type, in metres. Origin = front-bottom-centre,
- * +z = driving direction (the body extends to −length), +x = left, +y = up.
- * Vertex colours are multiplied with the per-instance colour: body parts are white (take the
- * type / speed colour), glass and tyres stay dark so the silhouettes read at any colour.
- * Lengths come from the data; widths, heights and proportions are visual only.
+ * Low-poly karoserie vozidel, jedna geometrie na typ, v metrech. Počátek = předek-dole-střed,
+ * +z = směr jízdy (karoserie sahá do −délka), +x = vlevo, +y = nahoru.
+ * Barvy vrcholů se násobí barvou instance: díly karoserie jsou bílé (přebírají barvu
+ * typu / rychlosti), skla a pneumatiky zůstávají tmavé, aby byly siluety čitelné v každé barvě.
+ * Délky pocházejí z dat; šířky, výšky a proporce jsou pouze vizuální.
  */
 
 const BODY = 1.0;
@@ -91,7 +91,7 @@ function bus(L: number): THREE.BufferGeometry {
   ]);
 }
 
-/** Geometry for a vehicle type (data name from vstupy.json) of the given length [m]. */
+/** Geometrie pro daný typ vozidla (datový název z vstupy.json) o zadané délce [m]. */
 export function vehicleGeometry(name: string, length: number): THREE.BufferGeometry {
   switch (name) {
     case 'auto':

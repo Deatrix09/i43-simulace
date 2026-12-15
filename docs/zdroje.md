@@ -1,15 +1,8 @@
 # Zdroje
 
-Původní podklady jsou uložené v `data/raw/`:
-
-| Soubor | Obsah |
-|---|---|
-| `zadani.pdf` | podrobné zadání projektu (model, parametry, scénáře S0–S7, postup) |
-| `podklady_I43.pdf` | změřené podklady o úseku, stav k 13. 11. 2026 |
-| `usek_data.json` | strojově čitelné úseky, body, stoupání, sčítání a mapy buněk |
-| `vstupni_data.json` | intenzity, mix vozidel, typy vozidel, kamiony ve stoupání, autobusy |
-
-`data/usek.json` a `data/vstupy.json` z nich vznikají skriptem `scripts/convert_raw.py`.
+Model vychází z podkladů zpracovaných do `data/usek.json` (úseky, body, stoupání, mapy buněk),
+`data/vstupy.json` (intenzity, mix vozidel, typy vozidel, autobusy) a `data/osa_i43.json` (osa
+silnice I/43 pro 3D přehrávač).
 
 ## Data
 
@@ -19,12 +12,11 @@ Původní podklady jsou uložené v `data/raw/`:
 * IDS JMK – GTFS KORDIS JMK: kordis-jmk.cz/gtfs/gtfs.zip (CC BY 4.0), staženo 13. 11. 2026
 * OpenStreetMap, API 0.6 (© přispěvatelé OSM, ODbL)
 * ČÚZK – DMR 5G a Ortofoto ČR: ags.cuzk.cz
-* Osa I/43 pro 3D přehrávač (`data/raw/osa_i43.json`, `scripts/fetch_axis.py`, staženo 13. 11. 2026):
+* Osa I/43 pro 3D přehrávač (`data/osa_i43.json`, staženo 13. 11. 2026):
   řetěz cest `ref=43` z OSM API 0.6 (`map?bbox`) od uzlu 464716696 (P0) k uzlu 3339688939 (P8),
   převzorkováno po 10 m, výšky z DMR 5G (ImageServer `identify`, ags.cuzk.cz/arcgis2). Kontrola:
   všech 17 bodů `usek.json` v modelu leží na ose do 0,1 m (odsun i staničení).
-* Budovy pro 3D přehrávač (`data/raw/budovy_osm.json`, `viewer3d/public/map/buildings.json`,
-  `scripts/fetch_buildings.py`, staženo 6. 12. 2026): OSM přes Overpass API, všechny
+* Budovy pro 3D přehrávač (`viewer3d/public/map/buildings.json`, staženo 6. 12. 2026): OSM přes Overpass API, všechny
   `building=*` a `landuse=residential` do 260 m od osy (658 budov, 2 obytné zóny); půdorysy
   v ČR pocházejí převážně z importů RÚIAN (ČÚZK). © přispěvatelé OpenStreetMap, ODbL –
   přehrávač uvádí zdroj v pravém dolním rohu. Google Mapy nelze použít (data nejsou volná
@@ -57,7 +49,7 @@ Původní podklady jsou uložené v `data/raw/`:
 
 * Vlastní pozorování (11/2026): zastávky Lažany, rozcestí Újezd (na znamení), Lažany a Lipůvka jsou v zálivu; v Lipůvce malý záliv u křižovatky hned za semaforem, při více autobusech druhý zasahuje do vozovky; tlačítko na přechodu se nejvíc mačká 7:00–8:30 (zastávka, škola); kolona v pondělí (někdy v úterý) začíná v půlce Lažan, někdy už před nimi, a táhne se do Lipůvky – proměnlivé podle dne a týdne.
 
-* Vlastní pozorování (11/2026, model v `docs/architektura.md`, oddíl 13): někteří řidiči se zprava „vřezávají“ už před zipem; kamiony i autobusy jezdí levým stoupacím pruhem a zařazují se až na konci; tlačítko se nejčastěji mačká 6:45–8:00 (děti do školy, nejvíc autobusů); z vedlejší silnice zprava u semaforu (II/379) přijíždějí auta a hlavně kamioňáci a autobusáci je pouštějí i na zelenou.
+* Vlastní pozorování (11/2026): někteří řidiči se zprava „vřezávají“ už před zipem; kamiony i autobusy jezdí levým stoupacím pruhem a zařazují se až na konci; tlačítko se nejčastěji mačká 6:45–8:00 (děti do školy, nejvíc autobusů); z vedlejší silnice zprava u semaforu (II/379) přijíždějí auta a hlavně kamioňáci a autobusáci je pouštějí i na zelenou.
 * Zadavatel (11/2026): časy zdržení z DP Londin 2022 (tab. 3, Google Maps) pocházejí z doby covidu, byly tehdy kvůli covidu menší než dnes a v současnosti je nelze ověřit. Projekt je bere **striktně jen jako srovnání s daty z reálného měření**, ne jako ověření ani kalibraci modelu.
 * Zadavatel (11/2026, model v oddílu 14): naproti zastávce Lipůvka je parkoviště s odbočkou doleva asi 10 m před semaforem; u prvního přechodu v Lipůvce je místní komunikace vlevo (velmi málo aut odbočuje i vyjíždí, část řidičů je pouští); chodci přecházejí na obou přechodech, nejvíc 6:45–8:15; simulovat 6–10 h, podíl kamionů 13 %, poptávka ve špičce 6:45–8:15 ×1,8, nejnižší 9–10 h.
 * Vlastní pozorování z 13. 11. 2026 (podklady §6): nejhorší provoz 6:30–8:30, Po/Út horší, zpoždění autobusu Lysice → Brno.
