@@ -16,6 +16,8 @@ Proč tato kombinace?
 
 ## 2. Vizualizace celé simulační pipeline
 
+![Jak spolupracují SimPy a celulární automat](simpy_ca_spoluprace.jpg)
+
 ```mermaid
 flowchart TD
     subgraph INIT["1. Příprava běhu (SimulationEngine.setup)"]
@@ -179,3 +181,69 @@ Díky oddělení proudů platí, že když v S9 vypnete semafor, **přijedou na 
   *Jako samostatný SimPy proces (`signal_controller`), který spí na `env.event()`. Stisk tlačítka ho probudí, respektuje minimální dobu zelené od minulé červené i zpoždění před červenou, a po dobu `red_duration_s` zablokuje buňku přechodu P6 pro celulární automat.*
 * **„Jak zajišťujete, že srovnání scénářů není jen náhodný šum?“**
   *Párovými replikacemi se stejnými seedy (Common Random Numbers) přes 9 oddělených generátorů náhodných čísel a výpočtem 95% Studentových intervalů spolehlivosti rozdílu.*
+
+---
+
+## 9. Rozdělení rolí: SimPy vs. CA (rychlé srovnání)
+
+Jakmile je auto jednou na silnici, **veškerý jeho pohyb** dělá výhradně celulární automat (CA) — včetně brzdění, zastavování, rozjíždění a náhodného zpomalení řidiče.
+
+* **SimPy = „hodiny a okolní svět kolem silnice“**
+  * Kdy přijede nové auto na vstup I/43 nebo z vedlejší silnice (II/379, místní ulice).
+  * Kdy vyjede autobus podle jízdního řádu.
+  * Kdy přijde chodec, kdy dojde cestující z busu/parkoviště k přechodu a kdy se semafor P6 přepne na červenou / zelenou.
+  * Samotný **tik hodin** – každou sekundu (`k + 0,5 s`) spustí jeden krok CA.
+* **CA (NumPy) = „chování všech aut na silnici“**
+  * Rozjíždění (zrychlení), brzdění podle mezery a zastavování (v koloně i před červenou).
+  * Náhodné zpomalení řidiče (`p_slowdown` – 3. pravidlo NaSch).
+  * Změny pruhů, předjíždění, zip 1:1 a „vřezávači“.
+  * Zpomalení naložených kamionů ve stoupání a fyzický posun všech aut o 1 krok.
+
+*(Příklad na semaforu: SimPy jen přepne semafor v `11,38 s` na červenou. V `11,50 s` se spustí krok CA, uvidí blokovanou buňku P6 a **sám CA** nechá auta před ní zabrzdit, zastavit a po rozsvícení zelené se zase rozjet.)*
+
+---
+
+## 10. Schéma celulárního automatu
+
+![Schéma celulárního automatu Nagel–Schreckenberg pro I/43 Lažany → Lipůvka](celularni_automat_schema.jpg)
+
+*Silnice rozdělená na buňky po `7,5 m` (osobní auto = 1 buňka, autobus = 2 buňky, souprava = 3 buňky), zúžení `P4 – zip 1:1`, blokovaná buňka u semaforu `P6` a 4 pravidla jednoho kroku NaSch (`Δt = 1 s`).*
+
+---
+
+## 11. Prvky SHO (Systém hromadné obsluhy) v simulaci
+
+Celý koridor se chová jako **otevřená síť několika na sebe navazujících SHO** (*příchody požadavků → fronta → obsluha → odchod*):
+
+| Uzel SHO | Požadavky (příchody) | Fronta | Obsluha (obslužná linka) |
+| --- | --- | --- | --- |
+| **1. Chodecký semafor P6** | Auta i skupiny chodců | Kolona aut před P6 + `crossing.waiting` | Střídavé pouštění: zelená pro auta, pevná červená (`red_duration_s`) pro chodce, **na vyžádání** s min. odstupem zelené (`min_green_gap_s`). |
+| **2. Vstup před Lažany (P0)** | Nehomogenní Poissonův proud `λ(t)` | `entry_queue` (FIFO) | Uvolnění první vstupní buňky na silnici. Když kolona naroste až k P0, auta čekají ve frontě před modelem. |
+| **3. Vedlejší silnice II/379 (P7) a místní vjezdy** | Poissonův přítok z vedlejších směrů | `access.queue` (FIFO) | Akceptace bezpečné mezery na hlavní I/43 (příp. puštění zdvořilým řidičem `TRAIT_COURTEOUS`); u levých vjezdů navíc mezera v protisměru. |
+| **4. Autobusové zastávky a zálivy** | Spoje IDS JMK dle jízdního řádu | Při plném zálivu přetečení do jízdního pruhu | `k` míst v zálivu (`bay_capacity`, např. 1), doba obsluhy = doba stanicování `dwell_time_s` (rovnoměrné rozdělení). |
+| **5. Zúžení pruhu – zip (P4)** | Auta ze dvou pruhů (levý + pravý) | Kolona před koncem levého pruhu (`queue_spojeni_m`) | Jedna společná výstupní „linka“ (jednopruh za P4) s pravidlem střídání 1:1 (`zip_compliance`). |
+| **6. Odbočování vlevo z I/43 (např. P+R parkoviště)** | Auta odbočující vlevo | Auta jedoucí za čekajícím vozidlem | Čekání na kritickou mezeru ve virtuálním protisměru (`OncomingStream`, `critical_gap_left_from_major_s`). |
+| **7. Neřízené přechody (zebry)** | Skupiny chodců | `crossing.waiting` | Samotné přecházení (`šířka / rychlost chůze`) po nalezení bezpečné mezery (`zebra_safe`), čímž se dočasně blokuje vozovka. |
+
+**Vzájemné ovlivňování front (blocking):** Pokud se zahltí semafor P6, kolona se může zpětně přelít přes zúžení P4 až do vstupní fronty před Lažany (`entry_queue`). Proto pouhá úprava zipu nestačí, dokud zůstává úzkým hrdlem semafor P6.
+
+---
+
+## 12. Velikost buňky a rychlosti v celulárním automatu
+
+V rámci jednoho běhu mají **všechny buňky po celé délce silnice vždy stejnou velikost** (v jednom místě nemohou být menší než v jiném). Auta se nepohybují jen o 1 buňku za sekundu, ale o **`v` buněk za sekundu** podle své aktuální celočíselné rychlosti `v` (`0` až `v_max`).
+
+### Výchozí mřížka `7,5 m` (`config/default.yaml`, všechny scénáře `S0–S12`)
+Celý úsek `2 737,5 m` má **365 buněk** (standardní hodnota pro NaSch ≈ délka osobního auta + minimální odstup v koloně). Při kroku `Δt = 1 s` platí **1 buňka/s = 7,5 m/s = 27 km/h**:
+
+| Rychlost `v` | Posun za 1 s | Odpovídající rychlost | Kdy v simulaci |
+| --- | --- | --- | --- |
+| `v = 0` | 0 buněk (`0 m`) | `0 km/h` | stání v koloně / na červené |
+| `v = 1` | 1 buňka (`7,5 m`) | `27 km/h` | rozjezd / pomalá jízda v koloně |
+| `v = 2` | 2 buňky (`15 m`) | `54 km/h` | obec (limit 50 km/h) |
+| `v = 3` | 3 buňky (`22,5 m`) | `81 km/h` | mimo obec (limit 90 km/h, kamion 80 km/h) |
+
+### Jemnější varianta `2,5 m`, délky vozidel a stoupání
+* **Jemnější mřížka `2,5 m`** (**1 095 buněk**, `1 buňka/s = 9 km/h`) se zapíná globálně pro celý běh (`--cell-length 2.5` / `--set grid.cell_length_m=2.5` nebo v panelu *Simulace* ve 3D prohlížeči). Odpovídající limity: `50 km/h → v_max = 6`, `80 km/h → v_max = 9`, `90 km/h → v_max = 10` buněk/s.
+* **Delší vozidla** zabírají více po sobě jdoucích buněk (např. při `7,5 m`: auto = 1, autobus = 2, souprava = 3; při `2,5 m` např. souprava = 8 buněk).
+* **Kamiony ve stoupání** (např. `40 km/h` = `1,48` buňky/s při `7,5 m`) používají **stochastické zaokrouhlování** – v jednotlivých sekundách střídají `v = 1` a `v = 2`, takže v průměru drží přesně `40 km/h`.
